@@ -2,7 +2,8 @@ import type { PictureDef } from './types';
 
 /**
  * Picture 2 (level 1): a round potion bottle with a cork.
- * 20 x 26. Outline k = HP 9. Soft glow l around S inside the liquid = HP 1.
+ * 20 x 26. Outline k = HP 9. Soft glow l around S inside the liquid = HP 1: the whole
+ * 7 x 7 start view plus a rim one cell further out (3-cell bulges left, right and below), so it reads as a round glow.
  */
 export const picture2: PictureDef = {
   id: 'p2',
@@ -28,14 +29,14 @@ export const picture2: PictureDef = {
     '.....kggwgggggk.....',
     '...kkggggggggggkk...',
     '..kgwwgggggggggggk..',
-    '.kmwmmmmmmmmlmmmmdk.',
-    '.kmwmmlmlllmmmmmmdk.',
-    'kmwmmmmlllllmmmmmddk',
-    'kmwmmmmllSllmmmmmddk',
-    'kmwmmmmlllllmmmmmddk',
+    '.kmwmmlllllllmmmmdk.',
+    '.kmwmmlllllllmmmmdk.',
+    'kmwmmlllllllllmmmddk',
+    'kmwmmllllSllllmmmddk',
+    'kmwmmlllllllllmmmddk',
+    'kmwmmmlllllllmmmmddk',
+    'kmmmmmlllllllmmmmddk',
     'kmwmmmmmlllmmmmmmddk',
-    'kmmmmmmmmmmmmmmmmddk',
-    'kmwmmmmmmmmmmmmmmddk',
     'kmmmmmmmmmmmmmmmdddk',
     '.kmmmmmmmmmmmmmdddk.',
     '.kmmmmmmmmmmmmddddk.',

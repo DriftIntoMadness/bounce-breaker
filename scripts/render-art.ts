@@ -27,6 +27,11 @@ interface PictureRules {
   softCount?: [number, number];
   /** HP-1 pixels must lie within this Chebyshev distance of S, or null for anywhere. */
   softRadius: number | null;
+  /**
+   * The zoomed-in start view (every cell within START_VIEW_RADIUS of S, S excluded):
+   * 'pixels' = no empty cells, 'soft' = every cell an HP-1 pixel, null = no rule.
+   */
+  startView: 'pixels' | 'soft' | null;
   /** S within this many cells of the grid centre. */
   startMaxOffset: number;
   paletteSize: [number, number];
@@ -37,9 +42,11 @@ const RULES: Record<string, PictureRules> = {
     width: [8, 12],
     height: [10, 14],
     pixels: [50, 70],
+    totalHp: [70, 100],
     allowedHp: [1, 2],
     outlineHp: null,
     softRadius: null,
+    startView: 'pixels',
     startMaxOffset: 1,
     paletteSize: [3, 5],
   },
@@ -48,10 +55,13 @@ const RULES: Record<string, PictureRules> = {
     width: [18, 22],
     height: [24, 28],
     pixels: [300, 420],
+    totalHp: [1400, 2000],
     allowedHp: [1, 2, 3, 6, 9],
     outlineHp: [6, 9],
-    softCount: [15, 30],
-    softRadius: 3,
+    // 48 cells of the 7 x 7 start view plus a rounded rim one cell further out.
+    softCount: [55, 75],
+    softRadius: 4,
+    startView: 'soft',
     startMaxOffset: 2,
     paletteSize: [4, 7],
   },
@@ -65,12 +75,16 @@ const RULES: Record<string, PictureRules> = {
     outlineHp: [12],
     softCount: [30, 50],
     softRadius: 3,
+    startView: null,
     startMaxOffset: 2,
     paletteSize: [4, 8],
   },
 };
 
 const CELL_PX = 16;
+/** Cells on each side of S in the first, zoomed-in view (CAMERA_MARGIN_CELLS in the phase 2b spec). */
+const START_VIEW_RADIUS = 3;
+const START_CELL_PX = 32;
 const BG: Rgb = [0x14, 0x10, 0x1f];
 const FRAME: Rgb = [0x3b, 0x31, 0x56];
 const WHITE: Rgb = [0xff, 0xff, 0xff];
@@ -298,6 +312,19 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
         errors.push(`palette '${k}' hp ${palette[k].hp} not allowed (use ${rules.allowedHp.join(', ')})`);
       }
     }
+    if (rules.startView) {
+      for (let dy = -START_VIEW_RADIUS; dy <= START_VIEW_RADIUS; dy++) {
+        for (let dx = -START_VIEW_RADIUS; dx <= START_VIEW_RADIUS; dx++) {
+          if (!dx && !dy) continue;
+          const x = s.x + dx;
+          const y = s.y + dy;
+          if (!isPixel(at(x, y))) errors.push(`start view: cell (${x}, ${y}) near S is empty`);
+          else if (rules.startView === 'soft' && hpAt(x, y) !== 1) {
+            errors.push(`start view: cell (${x}, ${y}) near S has HP ${hpAt(x, y)}, needs HP 1`);
+          }
+        }
+      }
+    }
     if (rules.softCount && !inRange(softCount, rules.softCount)) {
       errors.push(`${softCount} HP-1 pixels, needs ${fmt(rules.softCount)}`);
     }
@@ -365,6 +392,33 @@ function render(pic: PictureDef, cellColor: (ch: string) => Rgb): Image {
   return img;
 }
 
+/** The first, zoomed-in view: (2r+1) x (2r+1) cells around S, frame cells drawn as in the game. */
+function renderStart(pic: PictureDef, s: { x: number; y: number }, cellColor: (ch: string) => Rgb): Image {
+  const h = pic.rows.length;
+  const w = pic.rows[0].length;
+  const n = 2 * START_VIEW_RADIUS + 1;
+  const img = new Image(n * START_CELL_PX, n * START_CELL_PX, BG);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x = s.x - START_VIEW_RADIUS + i;
+      const y = s.y - START_VIEW_RADIUS + j;
+      const px = i * START_CELL_PX;
+      const py = j * START_CELL_PX;
+      const inside = x >= 0 && y >= 0 && x < w && y < h;
+      const frame = !inside && x >= -1 && y >= -1 && x <= w && y <= h;
+      if (frame) img.rect(px, py, START_CELL_PX, START_CELL_PX, FRAME);
+      if (!inside) continue;
+      const ch = pic.rows[y][x];
+      if (isPixel(ch)) img.rect(px, py, START_CELL_PX, START_CELL_PX, cellColor(ch));
+      if (ch === 'S') {
+        const dot = START_CELL_PX / 4;
+        img.rect(px + (START_CELL_PX - dot) / 2, py + (START_CELL_PX - dot) / 2, dot, dot, WHITE);
+      }
+    }
+  }
+  return img;
+}
+
 function hpShade(hp: number, maxHp: number): Rgb {
   // HP 1 -> near white, max HP -> dark grey.
   const t = maxHp > 1 ? (hp - 1) / (maxHp - 1) : 0;
@@ -399,7 +453,12 @@ for (const pic of PICTURES) {
       writeFileSync(`${OUT_DIR}/${pic.id}.png`, render(pic, color).png());
       writeFileSync(`${OUT_DIR}/${pic.id}-hp.png`, render(pic, (ch) => hpShade(pic.palette[ch]?.hp ?? maxHp, maxHp)).png());
       writeFileSync(`${OUT_DIR}/${pic.id}-dim.png`, render(pic, (ch) => scale(color(ch), DIM_BRIGHTNESS)).png());
-      console.log(`  wrote ${OUT_DIR}/${pic.id}.png, ${pic.id}-hp.png, ${pic.id}-dim.png`);
+      let extra = '';
+      if (stats.start) {
+        writeFileSync(`${OUT_DIR}/${pic.id}-start.png`, renderStart(pic, stats.start, color).png());
+        extra = `, ${pic.id}-start.png`;
+      }
+      console.log(`  wrote ${OUT_DIR}/${pic.id}.png, ${pic.id}-hp.png, ${pic.id}-dim.png${extra}`);
     } catch (e) {
       errors.push(`could not render: ${(e as Error).message}`);
     }

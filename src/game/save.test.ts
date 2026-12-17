@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import { picture1 } from '../levels/picture1';
+import { makeDirection, regroupDirection } from './direction';
+import { Game } from './game';
+import { loadPicture } from './picture';
+import {
+  applySave,
+  loadGame,
+  LocalSaveStore,
+  MemorySaveStore,
+  parseSave,
+  SAVE_KEY,
+  saveToJson,
+  serializeSave,
+  type StorageLike,
+} from './save';
+
+const pic1 = loadPicture(picture1);
+
+class FakeStorage implements StorageLike {
+  readonly map = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.map.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.map.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.map.delete(k);
+  }
+}
+
+/** A game with some progress: balls of both classes, tree levels, damaged pixels, stats. */
+function playedGame(): Game {
+  const g = new Game(pic1);
+  g.tapBuy(3, 3);
+  g.coins = 1e6;
+  g.buyNode('power');
+  g.buyNode('heavyUnlock');
+  g.buyNode('speed');
+  g.buyNode('coinValue');
+  g.select('heavy');
+  g.tapBuy(20, 30);
+  g.select('basic');
+  g.tapBuy(1, 1);
+  for (let i = 0; i < 1200; i++) g.step();
+  g.select('heavy');
+  return g;
+}
+
+describe('save format (criterion 26)', () => {
+  it('serializes every field of version 1', () => {
+    const g = playedGame();
+    const s = serializeSave(g, 1766000000000);
+    expect(s.v).toBe(1);
+    expect(s.savedAt).toBe(1766000000000);
+    expect(s.coins).toBe(g.coins);
+    expect(s.picture.id).toBe('p1');
+    expect(s.picture.tier).toBe(1);
+    expect(s.picture.hp).toHaveLength(28 * 36);
+    expect(s.balls).toEqual({ basic: 2, heavy: 1 });
+    expect(s.selected).toBe('heavy');
+    expect(s.seenHeavy).toBe(true);
+    expect(s.hintDone).toBe(true);
+    expect(s.tree).toEqual({ power: 1, heavyUnlock: 1, heavyImpact: 0, speed: 1, coinValue: 1, bulk: 0 });
+    expect(Object.keys(s.stats).sort()).toEqual(
+      ['ballsBought', 'coinsEarned', 'picturesCleared', 'pixelsBroken', 'playSeconds', 'taps'].sort(),
+    );
+    expect(s.stats.ballsBought).toBe(3);
+    expect(s.stats.taps).toBe(3);
+    expect(s.settings).toEqual({});
+    expect(JSON.parse(saveToJson(g, 1))).toEqual({ ...s, savedAt: 1 });
+  });
+
+  it('LocalSaveStore uses only the namespaced key (plus backups)', async () => {
+    const st = new FakeStorage();
+    const store = new LocalSaveStore(st);
+    expect(await store.load()).toBeNull();
+    await store.save('{"v":1}');
+    expect([...st.map.keys()]).toEqual([SAVE_KEY]);
+    expect(SAVE_KEY).toBe('bounce-breaker:save');
+    expect(await store.load()).toBe('{"v":1}');
+    await store.backup('corrupt', 'x');
+    expect(st.map.get('bounce-breaker:save-corrupt')).toBe('x');
+    await store.clear();
+    expect(st.map.has(SAVE_KEY)).toBe(false);
+  });
+
+  it('LocalSaveStore.load never throws when storage is unavailable', async () => {
+    const broken: StorageLike = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    expect(await new LocalSaveStore(broken).load()).toBeNull();
+  });
+});
+
+describe('save round trip (criterion 27)', () => {
+  it('restores coins, balls, selection, tree, tier, stats and every pixel HP; balls regroup', async () => {
+    const g = playedGame();
+    const store = new MemorySaveStore();
+    await store.save(saveToJson(g, 123));
+
+    const h = new Game(pic1);
+    expect(await loadGame(store, h)).toBe('ok');
+    expect(h.coins).toBe(g.coins);
+    expect(Array.from(h.owned)).toEqual(Array.from(g.owned));
+    expect(h.selected).toBe('heavy');
+    expect(h.seenHeavy).toBe(true);
+    expect(h.hintDone).toBe(true);
+    expect(Array.from(h.tree)).toEqual(Array.from(g.tree));
+    expect(h.derived).toEqual(g.derived);
+    expect(h.tier).toBe(g.tier);
+    expect(h.stats).toEqual(g.stats);
+    expect(h.pixelsLeft).toBe(g.pixelsLeft);
+    for (let r = 0; r < 36; r++) for (let c = 0; c < 28; c++) expect(h.pixelHp(c, r)).toBe(g.pixelHp(c, r));
+
+    const d = makeDirection();
+    for (let i = 0; i < h.balls.count; i++) {
+      expect(h.balls.x[i]).toBe(h.board.startX);
+      expect(h.balls.y[i]).toBe(h.board.startY);
+      regroupDirection(i, d);
+      expect(h.balls.angle[i]).toBeCloseTo(d.angleDeg, 12);
+      expect(h.balls.sx[i]).toBe(d.sx);
+      expect(h.balls.sy[i]).toBe(d.sy);
+    }
+  });
+
+  it('a save with 0 pixels left is rebuilt one tier higher on load', () => {
+    const g = new Game(pic1);
+    g.tapBuy(0, 0);
+    const s = serializeSave(g, 0);
+    s.picture.tier = 3;
+    s.picture.hp = s.picture.hp.map(() => 0);
+    const h = new Game(pic1);
+    applySave(h, s as unknown as Record<string, unknown>);
+    expect(h.tier).toBe(4);
+    expect(h.pixelsLeft).toBe(h.pixelsTotal);
+    expect(h.bannerVisible).toBe(false);
+  });
+});
+
+describe('loading rules (criterion 29)', () => {
+  it('missing key → fresh game', async () => {
+    const h = new Game(pic1);
+    h.coins = 5;
+    expect(await loadGame(new MemorySaveStore(), h)).toBe('missing');
+    expect(h.coins).toBe(0);
+  });
+
+  it('not JSON → fresh, raw copied to -corrupt, no exception', async () => {
+    const store = new MemorySaveStore();
+    await store.save('not json');
+    const h = new Game(pic1);
+    expect(await loadGame(store, h)).toBe('corrupt');
+    expect(store.items.get('bounce-breaker:save-corrupt')).toBe('not json');
+    expect(h.coins).toBe(0);
+    expect(h.totalBalls).toBe(0);
+  });
+
+  it('JSON without a number v → corrupt', () => {
+    for (const raw of ['[]', '42', 'null', '{"coins":5}', '{"v":"1"}', '{"v":0}']) {
+      expect(parseSave(raw)).toEqual({ status: 'corrupt', data: null, backupSuffix: 'corrupt' });
+    }
+  });
+
+  it('v = 99 → fresh, raw copied to -backup-v99', async () => {
+    const store = new MemorySaveStore();
+    const raw = '{"v":99,"coins":1e9}';
+    await store.save(raw);
+    const h = new Game(pic1);
+    expect(await loadGame(store, h)).toBe('too-new');
+    expect(store.items.get('bounce-breaker:save-backup-v99')).toBe(raw);
+    expect(h.coins).toBe(0);
+  });
+
+  it('wrong-length hp keeps coins, balls and tree and rebuilds the picture at the saved tier', async () => {
+    const g = playedGame();
+    const s = serializeSave(g, 0);
+    s.picture.tier = 3;
+    s.picture.hp = s.picture.hp.slice(0, 100);
+    const store = new MemorySaveStore();
+    await store.save(JSON.stringify(s));
+    const h = new Game(pic1);
+    expect(await loadGame(store, h)).toBe('ok');
+    expect(h.coins).toBe(g.coins);
+    expect(Array.from(h.owned)).toEqual(Array.from(g.owned));
+    expect(Array.from(h.tree)).toEqual(Array.from(g.tree));
+    expect(h.tier).toBe(3);
+    expect(h.pixelsLeft).toBe(h.pixelsTotal);
+    for (let i = 0; i < h.board.hp.length; i++) expect(h.board.hp[i]).toBe(pic1.baseHp[i]! * 27);
+  });
+
+  it('unknown picture id → picture rebuilt at the saved tier', () => {
+    const s = serializeSave(playedGame(), 0);
+    s.picture.id = 'p99';
+    s.picture.tier = 2;
+    const h = new Game(pic1);
+    applySave(h, s as unknown as Record<string, unknown>);
+    expect(h.tier).toBe(2);
+    expect(h.pixelsLeft).toBe(h.pixelsTotal);
+  });
+
+  it('cleans bad values: unknown tree ids, levels clamped, balls ≤ 300, bad coins → 0, missing fields → defaults', () => {
+    const h = new Game(pic1);
+    applySave(h, {
+      v: 1,
+      coins: -5,
+      tree: { power: 1e9, speed: -3, bulk: 2.7, wings: 4, root: 0 },
+      balls: { basic: 250, heavy: 250 },
+      selected: 'heavy',
+      stats: { taps: 'x', pixelsBroken: 12 },
+    });
+    expect(h.coins).toBe(0);
+    expect(h.nodeLevel('power')).toBe(100);
+    expect(h.nodeLevel('speed')).toBe(0);
+    expect(h.nodeLevel('bulk')).toBe(2);
+    expect(h.nodeLevel('root')).toBe(1);
+    expect(h.totalBalls).toBe(300);
+    expect(h.owned[0]).toBe(250);
+    expect(h.owned[1]).toBe(50);
+    expect(h.selected).toBe('basic'); // heavy is locked
+    expect(h.stats.taps).toBe(0);
+    expect(h.stats.pixelsBroken).toBe(12);
+    expect(h.tier).toBe(1);
+    expect(h.pixelsLeft).toBe(h.pixelsTotal);
+
+    for (const coins of [NaN, Infinity, '7', null]) {
+      applySave(h, { v: 1, coins });
+      expect(h.coins).toBe(0);
+    }
+  });
+
+  it('clamps hp values to 0..max HP and keeps empty cells empty', () => {
+    const s = serializeSave(new Game(pic1), 0);
+    const startIdx = pic1.startRow * 28 + pic1.startCol;
+    const pixelIdx = pic1.baseHp.findIndex((v) => v > 0);
+    s.picture.hp[startIdx] = 50;
+    s.picture.hp[pixelIdx] = 1e9;
+    const h = new Game(pic1);
+    applySave(h, s as unknown as Record<string, unknown>);
+    expect(h.board.hp[startIdx]).toBe(0);
+    expect(h.board.hp[pixelIdx]).toBe(pic1.baseHp[pixelIdx]);
+  });
+});

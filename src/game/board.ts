@@ -1,0 +1,132 @@
+import { collapseThreshold, tierHpMult } from './economy';
+import type { Picture } from './picture';
+
+/** Far in the past: "never hit". */
+export const NEVER = -1e9;
+
+/**
+ * Pixel state of the current picture at the current tier: HP per cell,
+ * max HP, last-hit time (for the hit flash) and a dirty list so the renderer
+ * only redraws cells whose HP changed. All arrays are allocated once.
+ * Coordinates: cell (c, r) spans [c, c+1] × [r, r+1]; outside the grid is the frame (solid).
+ */
+export class Board {
+  readonly picture: Picture;
+  readonly width: number;
+  readonly height: number;
+  /** Centre of the start cell, grid units. */
+  readonly startX: number;
+  readonly startY: number;
+  readonly pixelsTotal: number;
+  /** Collapse starts when pixelsLeft ≤ this (and > 0). */
+  readonly collapseAt: number;
+  tier = 1;
+  /** Current HP per cell (0 = empty or broken). */
+  readonly hp: Float64Array;
+  /** Max HP per cell at the current tier (0 for empty cells). */
+  readonly maxHp: Float64Array;
+  /** Game time of the last ball hit per cell (NEVER if not hit). */
+  readonly lastHit: Float64Array;
+  pixelsLeft = 0;
+  /** Sum of max HP of all pixels at the current tier. */
+  totalMaxHp = 0;
+
+  /** Cells whose HP changed since the renderer last called clearDirty(). */
+  readonly dirtyList: Int32Array;
+  dirtyCount = 0;
+  private readonly dirtyFlag: Uint8Array;
+  /** Bumped whenever every cell changed (rebuild, load, reset): the renderer redraws everything. */
+  version = 0;
+
+  constructor(picture: Picture) {
+    this.picture = picture;
+    this.width = picture.width;
+    this.height = picture.height;
+    this.startX = picture.startCol + 0.5;
+    this.startY = picture.startRow + 0.5;
+    this.pixelsTotal = picture.pixelCount;
+    this.collapseAt = collapseThreshold(picture.pixelCount);
+    const n = picture.width * picture.height;
+    this.hp = new Float64Array(n);
+    this.maxHp = new Float64Array(n);
+    this.lastHit = new Float64Array(n).fill(NEVER);
+    this.dirtyList = new Int32Array(n);
+    this.dirtyFlag = new Uint8Array(n);
+    this.rebuild(1);
+  }
+
+  /** Restores every pixel to full HP for `tier`. */
+  rebuild(tier: number): void {
+    this.setTier(tier);
+    this.hp.set(this.maxHp);
+    this.pixelsLeft = this.pixelsTotal;
+    this.lastHit.fill(NEVER);
+    this.allChanged();
+  }
+
+  /** Sets tier and max HP without touching current HP (used by loading). */
+  setTier(tier: number): void {
+    this.tier = tier;
+    const mult = tierHpMult(tier);
+    const base = this.picture.baseHp;
+    for (let i = 0; i < base.length; i++) this.maxHp[i] = base[i]! * mult;
+    this.totalMaxHp = this.picture.totalBaseHp * mult;
+  }
+
+  /** Loads HP values (already validated: 0 ≤ hp ≤ maxHp, empty cells 0) and recounts pixels left. */
+  loadHp(values: ArrayLike<number>): void {
+    let left = 0;
+    for (let i = 0; i < this.hp.length; i++) {
+      const v = values[i]!;
+      this.hp[i] = v;
+      if (v > 0) left++;
+    }
+    this.pixelsLeft = left;
+    this.lastHit.fill(NEVER);
+    this.allChanged();
+  }
+
+  get collapsing(): boolean {
+    return this.pixelsLeft > 0 && this.pixelsLeft <= this.collapseAt;
+  }
+
+  /** HP of cell (c, r); 0 if empty or outside the grid. */
+  cellHp(c: number, r: number): number {
+    if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 0;
+    return this.hp[r * this.width + c]!;
+  }
+
+  /** True if a box centred at (x, y) with half-size h overlaps the frame or any pixel. */
+  overlapsSolid(x: number, y: number, h: number): boolean {
+    const c0 = Math.floor(x - h);
+    const c1 = Math.ceil(x + h) - 1;
+    const r0 = Math.floor(y - h);
+    const r1 = Math.ceil(y + h) - 1;
+    if (c0 < 0 || r0 < 0 || c1 >= this.width || r1 >= this.height) return true;
+    const w = this.width;
+    const hp = this.hp;
+    for (let r = r0; r <= r1; r++) {
+      const row = r * w;
+      for (let c = c0; c <= c1; c++) if (hp[row + c]! > 0) return true;
+    }
+    return false;
+  }
+
+  markDirty(i: number): void {
+    if (this.dirtyFlag[i] === 0) {
+      this.dirtyFlag[i] = 1;
+      this.dirtyList[this.dirtyCount++] = i;
+    }
+  }
+
+  /** Called by the renderer after redrawing the dirty cells. */
+  clearDirty(): void {
+    for (let k = 0; k < this.dirtyCount; k++) this.dirtyFlag[this.dirtyList[k]!] = 0;
+    this.dirtyCount = 0;
+  }
+
+  private allChanged(): void {
+    this.clearDirty();
+    this.version++;
+  }
+}

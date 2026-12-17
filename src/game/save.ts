@@ -1,0 +1,280 @@
+import { HP_EPSILON, TREE_NODES } from '../config/balance';
+import { CLS_BASIC, CLS_HEAVY, type BallClass } from './economy';
+import type { Game, GameStats } from './game';
+import { freshTreeLevels, NODE_ROOT, nodeIndex } from './tree';
+
+/** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
+export const SAVE_KEY = 'bounce-breaker:save';
+/** Current save format version. */
+export const SAVE_VERSION = 1;
+/** Highest tier accepted from a save (keeps tier³ HP finite). */
+const MAX_SAVED_TIER = 1e6;
+
+/** Where the save JSON lives. Phase 2: localStorage; phase 5: Capacitor Preferences; phase 6: cloud. */
+export interface SaveStore {
+  /** The saved JSON, or null if there is none. Never throws for a missing/unreadable store. */
+  load(): Promise<string | null>;
+  save(json: string): Promise<void>;
+  clear(): Promise<void>;
+  /** Keeps a copy of an unusable save under "<key>-<suffix>" (e.g. "corrupt", "backup-v99"). */
+  backup(suffix: string, raw: string): Promise<void>;
+}
+
+/** The subset of the Web Storage API LocalSaveStore needs (injectable for tests). */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** SaveStore on localStorage, key `bounce-breaker:save`; backups go to `bounce-breaker:save-<suffix>`. */
+export class LocalSaveStore implements SaveStore {
+  constructor(
+    private readonly storage?: StorageLike,
+    readonly key: string = SAVE_KEY,
+  ) {}
+
+  private get s(): StorageLike {
+    return this.storage ?? globalThis.localStorage;
+  }
+
+  async load(): Promise<string | null> {
+    try {
+      return this.s.getItem(this.key);
+    } catch {
+      return null;
+    }
+  }
+  async save(json: string): Promise<void> {
+    this.s.setItem(this.key, json);
+  }
+  async clear(): Promise<void> {
+    this.s.removeItem(this.key);
+  }
+  async backup(suffix: string, raw: string): Promise<void> {
+    this.s.setItem(`${this.key}-${suffix}`, raw);
+  }
+}
+
+/** In-memory SaveStore (tests, ?nosave=1). `items` holds the main key and backups. */
+export class MemorySaveStore implements SaveStore {
+  readonly items = new Map<string, string>();
+  constructor(readonly key: string = SAVE_KEY) {}
+  async load(): Promise<string | null> {
+    return this.items.get(this.key) ?? null;
+  }
+  async save(json: string): Promise<void> {
+    this.items.set(this.key, json);
+  }
+  async clear(): Promise<void> {
+    this.items.delete(this.key);
+  }
+  async backup(suffix: string, raw: string): Promise<void> {
+    this.items.set(`${this.key}-${suffix}`, raw);
+  }
+}
+
+/** Save format version 1 (docs/specs/phase2-core.md "Save"). */
+export interface SaveDataV1 {
+  v: 1;
+  savedAt: number;
+  coins: number;
+  picture: { id: string; tier: number; hp: number[] };
+  balls: { basic: number; heavy: number };
+  selected: BallClass;
+  seenHeavy: boolean;
+  hintDone: boolean;
+  tree: Record<string, number>;
+  stats: GameStats;
+  settings: Record<string, unknown>;
+}
+
+/** Snapshot of the game as save data. `now` = ms timestamp (Date.now()). */
+export function serializeSave(game: Game, now: number): SaveDataV1 {
+  const tree: Record<string, number> = {};
+  for (let i = 0; i < TREE_NODES.length; i++) if (i !== NODE_ROOT) tree[TREE_NODES[i]!.id] = game.tree[i]!;
+  return {
+    v: SAVE_VERSION,
+    savedAt: now,
+    coins: game.coins,
+    picture: { id: game.picture.id, tier: game.board.tier, hp: Array.from(game.board.hp) },
+    balls: { basic: game.owned[CLS_BASIC]!, heavy: game.owned[CLS_HEAVY]! },
+    selected: game.selected,
+    seenHeavy: game.seenHeavy,
+    hintDone: game.hintDone,
+    tree,
+    stats: { ...game.stats },
+    settings: { ...game.settings },
+  };
+}
+
+export function saveToJson(game: Game, now: number): string {
+  return JSON.stringify(serializeSave(game, now));
+}
+
+type Obj = Record<string, unknown>;
+
+/**
+ * Migrations: MIGRATIONS[n] turns a version-n object into version n+1.
+ * Add one per format change; never break old saves.
+ */
+const MIGRATIONS: Record<number, (o: Obj) => Obj> = {};
+
+export type ParseStatus = 'missing' | 'ok' | 'corrupt' | 'too-new';
+
+export interface ParsedSave {
+  status: ParseStatus;
+  /** Current-version object when status = 'ok' (fields not yet validated; applySave does that). */
+  data: Obj | null;
+  /** When set, the raw string must be copied to backup key "<key>-<suffix>" before starting fresh. */
+  backupSuffix: string | null;
+}
+
+function isObj(x: unknown): x is Obj {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+/** First half of the loading rules: JSON, version check, migrations. Never throws. */
+export function parseSave(raw: string | null): ParsedSave {
+  if (raw === null) return { status: 'missing', data: null, backupSuffix: null };
+  let o: unknown;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
+  }
+  if (!isObj(o) || typeof o.v !== 'number' || !Number.isInteger(o.v) || o.v < 1) {
+    return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
+  }
+  if (o.v > SAVE_VERSION) return { status: 'too-new', data: null, backupSuffix: `backup-v${o.v}` };
+  let cur: Obj = o;
+  try {
+    while ((cur.v as number) < SAVE_VERSION) {
+      const m = MIGRATIONS[cur.v as number];
+      if (!m) return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
+      cur = m(cur);
+    }
+  } catch {
+    return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
+  }
+  return { status: 'ok', data: cur, backupSuffix: null };
+}
+
+function num(x: unknown, fallback: number): number {
+  return typeof x === 'number' && Number.isFinite(x) ? x : fallback;
+}
+function nonNeg(x: unknown): number {
+  const v = num(x, 0);
+  return v > 0 ? v : 0;
+}
+function bool(x: unknown): boolean {
+  return x === true;
+}
+
+/**
+ * Second half of the loading rules: puts a parsed (current-version) save
+ * into `game`, field by field. Missing or bad fields take fresh defaults;
+ * unknown tree ids are ignored; levels clamped to 0..max; ball counts
+ * clamped to a 300 total; bad coins → 0; unknown picture id or wrong hp
+ * length → picture rebuilt at the saved tier. Balls regroup. A save with 0
+ * pixels left is rebuilt one tier higher immediately. Never throws.
+ */
+export function applySave(game: Game, data: Obj): void {
+  game.reset();
+
+  // Tree first: the selected class and prices depend on it.
+  const levels = freshTreeLevels();
+  const tree = isObj(data.tree) ? data.tree : {};
+  for (const id of Object.keys(tree)) {
+    const i = nodeIndex(id);
+    if (i < 0 || i === NODE_ROOT) continue;
+    const lv = Math.floor(num(tree[id], 0));
+    levels[i] = Math.max(0, Math.min(TREE_NODES[i]!.max, lv));
+  }
+  game.tree.set(levels);
+  game.refreshDerived();
+
+  game.coins = nonNeg(data.coins);
+
+  // Picture.
+  const board = game.board;
+  const pic = isObj(data.picture) ? data.picture : {};
+  const tierRaw = Math.floor(num(pic.tier, 1));
+  const tier = tierRaw >= 1 ? Math.min(tierRaw, MAX_SAVED_TIER) : 1;
+  const hp = pic.hp;
+  const n = board.width * board.height;
+  if (
+    pic.id === game.picture.id &&
+    Array.isArray(hp) &&
+    hp.length === n &&
+    hp.every((v) => typeof v === 'number' && Number.isFinite(v))
+  ) {
+    board.setTier(tier);
+    const vals = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const max = board.maxHp[i]!;
+      const v = hp[i] as number;
+      vals[i] = max === 0 || v <= HP_EPSILON ? 0 : Math.min(v, max);
+    }
+    board.loadHp(vals);
+  } else {
+    board.rebuild(tier);
+  }
+
+  // Balls (counts only; they regroup).
+  const balls = isObj(data.balls) ? data.balls : {};
+  game.setBallCounts(nonNeg(balls.basic), nonNeg(balls.heavy));
+
+  game.selected = 'basic';
+  if (data.selected === 'heavy') game.select('heavy');
+  game.seenHeavy = bool(data.seenHeavy);
+  game.hintDone = bool(data.hintDone) || game.balls.count > 0;
+
+  const st = isObj(data.stats) ? data.stats : {};
+  const s = game.stats;
+  s.pixelsBroken = nonNeg(st.pixelsBroken);
+  s.coinsEarned = nonNeg(st.coinsEarned);
+  s.picturesCleared = nonNeg(st.picturesCleared);
+  s.ballsBought = nonNeg(st.ballsBought);
+  s.taps = nonNeg(st.taps);
+  s.playSeconds = nonNeg(st.playSeconds);
+
+  game.settings = isObj(data.settings) ? { ...data.settings } : {};
+
+  if (board.pixelsLeft === 0) game.rebuildNextTier();
+}
+
+export type LoadOutcome = ParseStatus;
+
+/**
+ * Loads the save from `store` into `game` following every loading rule.
+ * Unusable saves are copied to a backup key first, then the game starts
+ * fresh. Never throws; returns what happened.
+ */
+export async function loadGame(store: SaveStore, game: Game): Promise<LoadOutcome> {
+  let raw: string | null;
+  try {
+    raw = await store.load();
+  } catch {
+    raw = null;
+  }
+  const parsed = parseSave(raw);
+  if (parsed.backupSuffix !== null && raw !== null) {
+    try {
+      await store.backup(parsed.backupSuffix, raw);
+    } catch {
+      // Storage full or unavailable: still start fresh, never crash.
+    }
+  }
+  if (parsed.status === 'ok' && parsed.data) {
+    try {
+      applySave(game, parsed.data);
+    } catch {
+      game.reset();
+      return 'corrupt';
+    }
+  } else {
+    game.reset();
+  }
+  return parsed.status;
+}

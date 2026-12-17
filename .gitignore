@@ -1,0 +1,35 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Android / Capacitor build outputs
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/captures/
+*.apk
+*.aab
+
+# Signing keys and secrets: never commit these
+*.keystore
+*.jks
+keystore.properties
+.env
+.env.*
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+.claude/settings.local.json
+
+# Test output
+qa/screenshots/
+qa/art/
+test-results/
+playwright-report/
+qa/explore*

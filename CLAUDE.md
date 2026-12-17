@@ -53,7 +53,7 @@ Headless logic (no DOM) is separated from the browser layer so tests and the sim
 - `e2e/` – Playwright (Pixel 7 portrait); `helpers.ts` fails tests on console errors
 - `.github/workflows/deploy.yml` – on push to `main`: check + e2e, then deploy `dist/` to GitHub Pages
 
-Debug URL params: `seed`, `speed` (1–16), `autoplay=1`, `coins=N`, `balls=N`, `tier=N`, `nosave=1`.
+Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`.
 
 ## GitHub
 
@@ -67,18 +67,21 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1`, `coins=N`, `balls=N`, 
 
 - **Phase 2 (2026-12-17)**: new core design chosen by the user (tap buys a ball that bounces forever, mirror physics, skill tree, Heavy class), picture 1 (gift box), headless logic + sim (P1–P7 pass), screens/HUD/tree/pause/settings, save v1. QA PASS (3 rounds), review APPROVE (2 rounds).
 
+- **Phase 2b/2c (2026-12-17/18)**, owner-driven redesign: camera zoom (starts 7 cells around S, auto zoom-out, pinch, Show all/Follow), Summon button (16-sector "most picture left" direction, hold to repeat), bomb as a recharging skill, synthesized sounds, 17 maps (heart tutorial + gift + 15 new), roguelite run loop (wallet resets per run, balls wear 1 HP per bounce and break, run fails when out of balls, all earned coins go to the bank, permanent skill tree between runs, 2 tiers per map then loop, budget(T) HP normalisation), save v3. Sim P1–P8 pass (tier 30 ~52–57 min, first fail ~tier 26). Gate: QA PASS, review fixes applied (re-check pending at time of writing).
+
 ### Next
-- Waiting for the owner's phase 2 playtest. Questions put to him: (1) collapse of the last 10% of pixels OK? (2) picture rebuilds one tier harder OK until more pictures exist? (3) Heavy balls stop drilling from tier 2 on (QA finding) — proposed fix: heavy damage scales with the tier HP multiplier, or heavy always breaks pixels below X% HP; his call. (4) Real-phone FPS and feel.
-- Phase 3: juice (GAME_DESIGN.md "Feel and juice"), hold-to-buy.
+- Owner playtest of the run loop. Open taste questions from the designer: (1) bank all earned coins vs only leftovers, (2) frame bounces wear balls, (3) first failure ~tier 26 vs an earlier "teaching" failure ~tier 10, (4) tree only between runs. Also: 1 s whole-picture intro before zoom-in, 25 s bomb recharge, "Level/Tier" naming.
+- Phase 3: juice (particles, shake, combos, haptics). Hold-to-buy exists already (Summon hold).
 
 ### Known issues / to handle later (from phase 1 review)
-- TEMPORARY "+1B (test)" coins button (owner's request, 2026-12-17): `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
+- TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
 - Phase 2: keep physics in fixed game units (cells), convert to pixels only when drawing, so a resize or browser zoom never changes physics state (the placeholder rescales the ball position on resize and drifts on desktop zoom).
 - Phase 2: HUD must respect top/left/right safe areas too (`--safe-top` etc., like `--safe-bottom` in `src/style.css`); notches can overlap with `viewport-fit=cover`.
 - Phase 2: namespace localStorage keys (`bounce-breaker:save`); the `driftintomadness.github.io` origin is shared by all of the account's Pages sites.
 - Phase 2/5: web (PWA) and the Capacitor app are different origins, so saves won't carry over between them; decide in the SaveStore spec.
 - Phase 5: set `android.minWebViewVersion` >= 84 in `capacitor.config` (ResizeObserver with device-pixel-content-box) or guard `typeof ResizeObserver`.
 - Phase 5: `env(safe-area-inset-*)` can read 0 in edge-to-edge Android WebViews; verify on a device and use Capacitor's safe-area values if needed.
-- Heavy balls barely drill from tier 2 on (see Next).
+- Painting map (tier 9) clears faster than others (low-HP sky); consider rebalancing its art.
+- The very end of a lost run (few worn balls chipping) can feel slow; designer couldn't fix it by numbers alone.
 - No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.
 - Dev server URL is `http://<ip>:5173/bounce-breaker/` (not `/`).

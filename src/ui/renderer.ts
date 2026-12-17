@@ -329,11 +329,6 @@ export class Renderer {
       ctx.drawImage(sprites[BOMB_SPRITE]!, Math.round(x - hs), Math.round(y - hs));
     }
     this.drawBreakRings(gx, gy, cell);
-    if (this.th > 0 && this.tw > 0) {
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = BG;
-      ctx.fillRect(this.tx0, this.ty0, this.tw, this.th);
-    }
     const age = this.game.gameTime - bomb.ringTime;
     if (age >= 0 && age < BOMB_RING_S) {
       const k = age / BOMB_RING_S;
@@ -344,6 +339,12 @@ export class Renderer {
       ctx.arc(gx + bomb.ringX * cell, gy + bomb.ringY * cell, Math.max(0.5, bomb.ringRadius * k * cell), 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+    // Clear the tool row last, so no ring or sprite ever draws under its buttons.
+    if (this.th > 0 && this.tw > 0) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = BG;
+      ctx.fillRect(this.tx0, this.ty0, this.tw, this.th);
     }
   }
 
@@ -356,7 +357,7 @@ export class Renderer {
     let first = true;
     for (let j = 0; j < n; j++) {
       const k = (fx.head - 1 - j) % BALL_BREAK_FX_CAPACITY;
-      // Float32 times can read a hair after gameTime; anything clearly in the future is stale (after a reset).
+      // Anything clearly in the future is stale (after a reset).
       const raw = t - fx.time[k]!;
       if (raw < -0.01) continue;
       const age = raw < 0 ? 0 : raw;

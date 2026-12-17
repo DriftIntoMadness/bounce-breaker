@@ -1,7 +1,7 @@
-import { DEFAULT_LAUNCH_ANGLE_DEG, HP_EPSILON, MAX_SUBSTEP_CELLS, STALL_BOUNCES, STEP_HZ } from '../config/balance';
+import { HP_EPSILON, MAX_SUBSTEP_CELLS, STALL_BOUNCES, STEP_HZ } from '../config/balance';
 import type { BallPool } from './balls';
 import type { Board } from './board';
-import { nudgeAngle } from './direction';
+import { nudgeAngle, RESCUE_ANGLE_DEG } from './direction';
 
 /** Game seconds per fixed step. */
 export const STEP_S = 1 / STEP_HZ;
@@ -12,8 +12,8 @@ export const HIT_BROKE = 2;
 
 /** Receives pixel hits from the physics (the Game applies damage, coins, flash, clear). */
 export interface HitSink {
-  /** Damage pixel cell i (which has HP > 0). Returns HIT_DAMAGED / HIT_BROKE flags. */
-  hitCell(i: number, damage: number): number;
+  /** Damage pixel cell i (which has HP > 0) by a ball of class `cls`. Returns HIT_DAMAGED / HIT_BROKE flags. */
+  hitCell(i: number, damage: number, cls: number): number;
   /** A ball was found overlapping a solid cell at the start of a step and moved to the start cell. */
   onRescue(): void;
 }
@@ -35,7 +35,7 @@ let damaged = false;
  * Returns true only if every blocking cell was a pixel and every one broke
  * (so a plowing ball may continue). The frame never breaks.
  */
-function hitBox(board: Board, sink: HitSink, x: number, y: number, h: number, damage: number): boolean {
+function hitBox(board: Board, sink: HitSink, x: number, y: number, h: number, damage: number, cls: number): boolean {
   const c0 = Math.floor(x - h);
   const c1 = Math.ceil(x + h) - 1;
   const r0 = Math.floor(y - h);
@@ -52,7 +52,7 @@ function hitBox(board: Board, sink: HitSink, x: number, y: number, h: number, da
       }
       const i = r * w + c;
       if (!(hp[i]! > 0)) continue;
-      const f = sink.hitCell(i, damage);
+      const f = sink.hitCell(i, damage, cls);
       if ((f & HIT_DAMAGED) !== 0) damaged = true;
       if ((f & HIT_BROKE) === 0) allBroke = false;
     }
@@ -83,7 +83,7 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
         // Default launch direction; the speed always comes from the class stats.
         pool.sx[b] = 1;
         pool.sy[b] = -1;
-        pool.setAngle(b, DEFAULT_LAUNCH_ANGLE_DEG);
+        pool.setAngle(b, RESCUE_ANGLE_DEG);
       }
       sink.onRescue();
     }
@@ -109,9 +109,9 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
       const by = board.overlapsSolid(x, ny, h);
       let flipX = false;
       let flipY = false;
-      if (bx && !(hitBox(board, sink, nx, y, h, damage) && plows)) flipX = true;
-      if (by && !(hitBox(board, sink, x, ny, h, damage) && plows)) flipY = true;
-      if (!bx && !by && !(hitBox(board, sink, nx, ny, h, damage) && plows)) {
+      if (bx && !(hitBox(board, sink, nx, y, h, damage, cls) && plows)) flipX = true;
+      if (by && !(hitBox(board, sink, x, ny, h, damage, cls) && plows)) flipY = true;
+      if (!bx && !by && !(hitBox(board, sink, nx, ny, h, damage, cls) && plows)) {
         // Exact corner: only the diagonal cell blocks. Go straight back.
         flipX = true;
         flipY = true;
@@ -120,7 +120,7 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
       let ty = flipY ? y : ny;
       if (!flipX && !flipY && board.overlapsSolid(tx, ty, h)) {
         // Only after a heavy plow: a diagonal cell still blocks the full move.
-        if (!(hitBox(board, sink, tx, ty, h, damage) && plows)) {
+        if (!(hitBox(board, sink, tx, ty, h, damage, cls) && plows)) {
           // Flip an axis the ball did not plow through (a plowed axis is never flipped):
           // plowed y only → flip x; plowed x only (or both) → flip y.
           const keepY = by && !bx;

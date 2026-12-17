@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LEVELS } from '../config/balance';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection } from './direction';
 import { tierHpMult } from './economy';
 import { Game } from './game';
+import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import {
   applySave,
@@ -35,26 +37,28 @@ class FakeStorage implements StorageLike {
 /** A game with some progress: balls of both classes, tree levels, damaged pixels, stats. */
 function playedGame(): Game {
   const g = new Game(pic1);
-  g.tapBuy(3, 3);
+  g.summon();
   g.coins = 1e6;
   g.buyNode('power');
   g.buyNode('heavyUnlock');
   g.buyNode('speed');
   g.buyNode('coinValue');
   g.select('heavy');
-  g.tapBuy(20, 30);
+  g.summon();
   g.select('basic');
-  g.tapBuy(1, 1);
+  g.summon();
   for (let i = 0; i < 1200; i++) g.step();
   g.select('heavy');
   return g;
 }
 
 describe('save format (criterion 26)', () => {
-  it('serializes every field of version 1', () => {
+  it('serializes every field of version 2', () => {
     const g = playedGame();
     const s = serializeSave(g, 1766000000000);
-    expect(s.v).toBe(1);
+    expect(s.v).toBe(2);
+    expect(s.level).toBe(0);
+    expect(s.bomb).toEqual({ cooldown: 0 });
     expect(s.savedAt).toBe(1766000000000);
     expect(s.coins).toBe(g.coins);
     expect(s.picture.id).toBe('p1');
@@ -64,13 +68,24 @@ describe('save format (criterion 26)', () => {
     expect(s.selected).toBe('heavy');
     expect(s.seenHeavy).toBe(true);
     expect(s.hintDone).toBe(true);
-    expect(s.tree).toEqual({ power: 1, heavyUnlock: 1, heavyImpact: 0, speed: 1, coinValue: 1, bulk: 0 });
+    expect(s.tree).toEqual({
+      power: 1,
+      heavyUnlock: 1,
+      heavyImpact: 0,
+      speed: 1,
+      coinValue: 1,
+      bulk: 0,
+      bombUnlock: 0,
+      blastPower: 0,
+      blastRadius: 0,
+      recharge: 0,
+    });
     expect(Object.keys(s.stats).sort()).toEqual(
-      ['ballsBought', 'coinsEarned', 'picturesCleared', 'pixelsBroken', 'playSeconds', 'taps'].sort(),
+      ['ballsBought', 'bombsLaunched', 'coinsEarned', 'picturesCleared', 'pixelsBroken', 'playSeconds', 'taps'].sort(),
     );
     expect(s.stats.ballsBought).toBe(3);
     expect(s.stats.taps).toBe(3);
-    expect(s.settings).toEqual({});
+    expect(s.settings).toEqual({ sound: true });
     expect(JSON.parse(saveToJson(g, 1))).toEqual({ ...s, savedAt: 1 });
   });
 
@@ -133,7 +148,7 @@ describe('save round trip (criterion 27)', () => {
 
   it('a save with 0 pixels left is rebuilt one tier higher on load', () => {
     const g = new Game(pic1);
-    g.tapBuy(0, 0);
+    g.summon();
     const s = serializeSave(g, 0);
     s.picture.tier = 3;
     s.picture.hp = s.picture.hp.map(() => 0);
@@ -294,22 +309,20 @@ describe('applySave failure keeps the raw save', () => {
 });
 
 describe('migrations', () => {
-  // Pattern for a future format change: bump SAVE_VERSION to 2, add MIGRATIONS[1]
-  // that returns a v2 object (setting v: 2), and keep v1 saves loading.
-  const v2Migrations: Migrations = {
-    1: (o) => ({ ...o, v: 2, renamedCoins: o.coins }),
+  const v3Migrations: Migrations = {
+    1: (o) => ({ ...o, v: 2 }),
+    2: (o) => ({ ...o, v: 3, renamedCoins: o.coins }),
   };
 
-  it('a v1 save is migrated to v2 (skeleton for future save changes)', () => {
+  it('pattern for a future format change: a v2 save is migrated to v3', () => {
     const raw = saveToJson(playedGame(), 0);
-    const p = parseSave(raw, v2Migrations, 2);
+    const p = parseSave(raw, v3Migrations, 3);
     expect(p.status).toBe('ok');
     expect(p.backupSuffix).toBeNull();
-    expect(p.data!.v).toBe(2);
+    expect(p.data!.v).toBe(3);
     expect(p.data!.renamedCoins).toBe(JSON.parse(raw).coins);
-    // A v2 save passes through untouched; a v3 save is too new.
-    expect(parseSave('{"v":2,"x":1}', v2Migrations, 2).data).toEqual({ v: 2, x: 1 });
-    expect(parseSave('{"v":3}', v2Migrations, 2).status).toBe('too-new');
+    expect(parseSave('{"v":3,"x":1}', v3Migrations, 3).data).toEqual({ v: 3, x: 1 });
+    expect(parseSave('{"v":4}', v3Migrations, 3).status).toBe('too-new');
   });
 
   it('a missing migration is corrupt', () => {
@@ -341,5 +354,141 @@ describe('migrations', () => {
       2: (o) => ({ ...o, v: 3, b: (o.a as number) + 1 }),
     };
     expect(parseSave('{"v":1}', chain, 3).data).toEqual({ v: 3, a: 1, b: 2 });
+  });
+});
+
+// ------------------------------------------------------------ phase 2b: levels, v1 → v2 (criterion 21)
+
+const allLevels = (): Game => new Game(loadLevelPictures());
+
+/** A v1 save as phase 2 wrote it (gift picture). */
+function v1Save(tier: number, hpOf: (max: number, i: number) => number): Record<string, unknown> {
+  const pic = loadPicture(picture1);
+  const mult = tierHpMult(tier);
+  return {
+    v: 1,
+    savedAt: 5,
+    coins: 1234.5,
+    picture: { id: 'p1', tier, hp: Array.from(pic.baseHp, (b, i) => hpOf(b * mult, i)) },
+    balls: { basic: 17, heavy: 2 },
+    selected: 'heavy',
+    seenHeavy: true,
+    hintDone: true,
+    tree: { power: 3, heavyUnlock: 1, heavyImpact: 2, speed: 1, coinValue: 1, bulk: 0 },
+    stats: { pixelsBroken: 900, coinsEarned: 5000, picturesCleared: 2, ballsBought: 19, taps: 40, playSeconds: 600 },
+    settings: {},
+  };
+}
+
+describe('save v2 and the v1 migration (criterion 21)', () => {
+  it('a v1 save on p1 tier 3 loads as level 2, tier 3, same HP, coins, balls, tree, stats; Sound on; bomb cooldown 0', async () => {
+    const raw = v1Save(3, (max, i) => (i % 3 === 0 ? 0 : max / 2));
+    const store = new MemorySaveStore();
+    await store.save(JSON.stringify(raw));
+    const g = allLevels();
+    expect(await loadGame(store, g)).toBe('ok');
+    expect(g.level).toBe(2);
+    expect(g.levelId).toBe('p1');
+    expect(g.tier).toBe(3);
+    expect(Array.from(g.board.hp)).toEqual((raw.picture as { hp: number[] }).hp);
+    expect(g.coins).toBe(1234.5);
+    expect(g.owned[0]).toBe(17);
+    expect(g.owned[1]).toBe(2);
+    expect(g.selected).toBe('heavy');
+    expect(g.nodeLevel('power')).toBe(3);
+    expect(g.nodeLevel('heavyImpact')).toBe(2);
+    expect(g.nodeLevel('bombUnlock')).toBe(0);
+    expect(g.stats.picturesCleared).toBe(2);
+    expect(g.stats.bombsLaunched).toBe(0);
+    expect(g.stats.playSeconds).toBe(600);
+    expect(g.settings.sound).toBe(true);
+    expect(g.bomb.cooldown).toBe(0);
+    expect(g.hintDone).toBe(true);
+    // The next write is v2.
+    const out = serializeSave(g, 1);
+    expect(out.v).toBe(2);
+    expect(out.level).toBe(2);
+  });
+
+  it('a v1 save with 0 pixels left loads as level 2 at tier 4', async () => {
+    const store = new MemorySaveStore();
+    await store.save(JSON.stringify(v1Save(3, () => 0)));
+    const g = allLevels();
+    await loadGame(store, g);
+    expect(g.level).toBe(2);
+    expect(g.tier).toBe(4);
+    expect(g.pixelsLeft).toBe(g.pixelsTotal);
+  });
+
+  it('a v2 save with level 7 is clamped to the last level; bad levels → 0', () => {
+    const g = allLevels();
+    g.setLevel(2);
+    const s = serializeSave(g, 0) as unknown as Record<string, unknown>;
+    s.level = 7;
+    const h = allLevels();
+    applySave(h, s);
+    expect(h.level).toBe(2);
+    expect(h.levelId).toBe('p1');
+    for (const bad of [undefined, 'x', -3]) {
+      applySave(h, { ...s, level: bad });
+      expect(h.level).toBe(0);
+    }
+  });
+
+  it('a v2 save whose picture does not match its level rebuilds that level at tier 1 (levels 0–1)', () => {
+    const g = allLevels();
+    g.setLevel(2);
+    g.setTier(3);
+    const s = serializeSave(g, 0) as unknown as Record<string, unknown>;
+    for (const level of [0, 1]) {
+      const h = allLevels();
+      applySave(h, { ...s, level });
+      expect(h.level).toBe(level);
+      expect(h.levelId).toBe(LEVELS[level]!.id);
+      expect(h.tier).toBe(1);
+      expect(h.pixelsLeft).toBe(h.pixelsTotal);
+      expect(h.coins).toBe(g.coins);
+    }
+  });
+
+  it('round trip mid level 1 keeps level, tier, HP, bomb cooldown and Sound; v 99 is backed up', async () => {
+    const g = allLevels();
+    g.setLevel(1);
+    g.tree[1] = 1; // power
+    g.coins = 1e6;
+    expect(g.buyNode('bombUnlock')).toBe('bought');
+    g.setBallCounts(20, 0);
+    for (let i = 0; i < 600; i++) g.step();
+    g.launchBomb();
+    for (let i = 0; i < 2000 && g.bomb.active; i++) g.step();
+    expect(g.bomb.cooldown).toBeGreaterThan(0);
+    g.settings.sound = false;
+    const store = new MemorySaveStore();
+    await store.save(saveToJson(g, 0));
+    const h = allLevels();
+    await loadGame(store, h);
+    expect(h.level).toBe(1);
+    expect(Array.from(h.board.hp)).toEqual(Array.from(g.board.hp));
+    expect(h.bomb.cooldown).toBeCloseTo(g.bomb.cooldown, 9);
+    expect(h.bombState).toBe('cooling');
+    expect(h.settings.sound).toBe(false);
+    h.reset();
+    expect(h.settings.sound).toBe(false); // Reset progress keeps the Sound setting
+    expect(h.level).toBe(0);
+
+    const store2 = new MemorySaveStore();
+    await store2.save('{"v":99}');
+    expect(await loadGame(store2, allLevels())).toBe('too-new');
+    expect(store2.items.get(`${SAVE_KEY}-backup-v99`)).toBe('{"v":99}');
+  });
+
+  it('a bomb in flight is saved as ready', () => {
+    const g = allLevels();
+    g.tree[1] = 1;
+    g.coins = 1e6;
+    g.buyNode('bombUnlock');
+    expect(g.launchBomb()).toBe('launched');
+    const s = serializeSave(g, 0);
+    expect(s.bomb.cooldown).toBe(0);
   });
 });

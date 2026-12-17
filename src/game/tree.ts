@@ -1,5 +1,11 @@
 import {
   BALL_SPEED,
+  BLAST_POWER_PER_LEVEL,
+  BLAST_RADIUS_PER_LEVEL,
+  BOMB_COOLDOWN_S,
+  BOMB_DAMAGE_MULT,
+  BOMB_RADIUS_BASE,
+  RECHARGE_PER_LEVEL,
   BULK_DISCOUNT_PER_LEVEL,
   COIN_VALUE_PER_LEVEL,
   HEAVY_DAMAGE_MULT,
@@ -35,6 +41,10 @@ export const NODE_HEAVY_IMPACT = idx('heavyImpact');
 export const NODE_SPEED = idx('speed');
 export const NODE_COIN_VALUE = idx('coinValue');
 export const NODE_BULK = idx('bulk');
+export const NODE_BOMB_UNLOCK = idx('bombUnlock');
+export const NODE_BLAST_POWER = idx('blastPower');
+export const NODE_BLAST_RADIUS = idx('blastRadius');
+export const NODE_RECHARGE = idx('recharge');
 
 /** Parent index per node (−1 for the root). */
 const PARENT = TREE_NODES.map((n) => (n.parent === null ? -1 : idx(n.parent)));
@@ -93,6 +103,13 @@ export interface DerivedStats {
   coinMult: number;
   priceMult: number;
   heavyUnlocked: boolean;
+  bombUnlocked: boolean;
+  /** HP each cell in the blast loses. */
+  bombDamage: number;
+  /** Blast radius, cells. */
+  bombRadius: number;
+  /** Recharge time, game seconds. */
+  bombCooldown: number;
 }
 
 export function makeDerived(): DerivedStats {
@@ -105,6 +122,10 @@ export function makeDerived(): DerivedStats {
     coinMult: 0,
     priceMult: 0,
     heavyUnlocked: false,
+    bombUnlocked: false,
+    bombDamage: 0,
+    bombRadius: 0,
+    bombCooldown: 0,
   };
 }
 
@@ -122,6 +143,27 @@ export function heavyDamage(power: number, impactLevel: number): number {
   return Math.floor(x + Math.max(1, Math.abs(x)) * HEAVY_FLOOR_EPS);
 }
 
+/** Bomb damage with the given Power and Blast Power level: floor(Power × 5 × (1 + 0.25 × level)). */
+export function bombDamage(power: number, blastPowerLevel: number): number {
+  const x = power * BOMB_DAMAGE_MULT * (1 + BLAST_POWER_PER_LEVEL * blastPowerLevel);
+  return Math.floor(x + Math.max(1, Math.abs(x)) * HEAVY_FLOOR_EPS);
+}
+
+/** Blast radius (cells) at a Blast Radius level. */
+export function bombRadius(level: number): number {
+  return round9(BOMB_RADIUS_BASE + BLAST_RADIUS_PER_LEVEL * level);
+}
+
+/** Bomb cooldown (game seconds) at a Recharge level. */
+export function bombCooldown(level: number): number {
+  return round9(BOMB_COOLDOWN_S * RECHARGE_PER_LEVEL ** level);
+}
+
+/** Rounds away float noise (1.6 + 3 × 0.4 = 2.8000000000000003 → 2.8). */
+function round9(x: number): number {
+  return Math.round(x * 1e9) / 1e9;
+}
+
 /** Recomputes derived stats from tree levels into `out`. */
 export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedStats {
   const power = 1 + POWER_PER_LEVEL * levels[NODE_POWER]!;
@@ -134,5 +176,9 @@ export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedSt
   out.coinMult = 1 + COIN_VALUE_PER_LEVEL * levels[NODE_COIN_VALUE]!;
   out.priceMult = BULK_DISCOUNT_PER_LEVEL ** levels[NODE_BULK]!;
   out.heavyUnlocked = levels[NODE_HEAVY_UNLOCK]! >= 1;
+  out.bombUnlocked = levels[NODE_BOMB_UNLOCK]! >= 1;
+  out.bombDamage = bombDamage(power, levels[NODE_BLAST_POWER]!);
+  out.bombRadius = bombRadius(levels[NODE_BLAST_RADIUS]!);
+  out.bombCooldown = bombCooldown(levels[NODE_RECHARGE]!);
   return out;
 }

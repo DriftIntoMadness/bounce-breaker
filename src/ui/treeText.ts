@@ -8,7 +8,7 @@ import {
   type TreeNodeId,
 } from '../config/balance';
 import type { Game } from '../game/game';
-import { heavyDamage } from '../game/tree';
+import { bombCooldown, bombDamage, bombRadius, heavyDamage } from '../game/tree';
 import { STR } from '../text/strings';
 
 /** "1.3", "1.0", "1.15": two decimals with one trailing zero dropped. */
@@ -56,5 +56,17 @@ export function nodeEffect(game: Game, id: TreeNodeId): string {
       return maxed
         ? e.heavyImpactMax(heavyDamage(power, lv))
         : e.heavyImpact(heavyDamage(power, lv), heavyDamage(power, lv + 1));
+    case 'bombUnlock':
+      return maxed ? e.bombUnlocked : e.bombUnlock;
+    case 'blastPower':
+      return maxed ? e.blastPowerMax(bombDamage(power, lv)) : e.blastPower(bombDamage(power, lv), bombDamage(power, lv + 1));
+    case 'blastRadius': {
+      const r = (l: number): string => bombRadius(l).toFixed(1);
+      return maxed ? e.blastRadiusMax(r(lv)) : e.blastRadius(r(lv), r(lv + 1));
+    }
+    case 'recharge': {
+      const c = (l: number): string => bombCooldown(l).toFixed(1);
+      return maxed ? e.rechargeMax(c(lv)) : e.recharge(c(lv), c(lv + 1));
+    }
   }
 }

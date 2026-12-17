@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BULK_DISCOUNT_PER_LEVEL } from '../config/balance';
-import { Rng } from '../core/rng';
 import { picture1 } from '../levels/picture1';
 import { AutosaveScheduler } from './autosave';
-import { botTap, chooseBotAction, makeBotAction } from './bot';
+import { botTurn, chooseBotAction, makeBotAction } from './bot';
 import { ballPrice, CLS_BASIC, CLS_HEAVY } from './economy';
 import { Game } from './game';
 import { loadPicture } from './picture';
-import { NODE_BULK, NODE_COIN_VALUE, NODE_HEAVY_IMPACT, NODE_HEAVY_UNLOCK, NODE_POWER, NODE_SPEED, nodeCostAt, nodeDef } from './tree';
+import { NODE_BULK, NODE_COIN_VALUE, NODE_HEAVY_IMPACT, NODE_HEAVY_UNLOCK, NODE_POWER, NODE_SPEED, nodeCostAt, nodeDef, nodeIndex } from './tree';
 
 const pic1 = loadPicture(picture1);
 
@@ -24,7 +23,7 @@ describe('bot policy', () => {
     const g = new Game(pic1);
     const a = makeBotAction();
     expect(chooseBotAction(g, a)).toMatchObject({ kind: 'ball', cls: CLS_BASIC, cost: 0 });
-    g.tapBuy(0, 0);
+    g.summon();
     g.coins = ball1 - 1;
     expect(chooseBotAction(g, a).kind).toBe('none');
     g.coins = power0; // ball < power < speed, coin value: both affordable, the ball is cheaper
@@ -54,6 +53,7 @@ describe('bot policy', () => {
     g.tree[NODE_COIN_VALUE] = nodeDef(NODE_COIN_VALUE).max;
     const bulkMax = nodeDef(NODE_BULK).max;
     g.tree[NODE_BULK] = bulkMax;
+    for (const id of ['bombUnlock', 'blastPower', 'blastRadius', 'recharge']) g.tree[nodeIndex(id)] = nodeDef(nodeIndex(id)).max;
     g.refreshDerived();
     const heavy0 = ballPrice(CLS_HEAVY, 0, BULK_DISCOUNT_PER_LEVEL ** bulkMax);
     // Preconditions: the first heavy ball is cheaper than the next basic ball and Heavy Impact level 0.
@@ -65,22 +65,32 @@ describe('bot policy', () => {
     expect(chooseBotAction(g, makeBotAction()).kind).not.toBe('ball');
   });
 
-  it('botTap counts the tap, aims inside the grid and is deterministic per seed', () => {
-    const run = (seed: number): number[] => {
+  it('botTurn summons (counting taps), is deterministic, and launches the Bomb whenever it is ready', () => {
+    const run = (): number[] => {
       const g = new Game(pic1);
-      const rng = new Rng(seed);
       const a = makeBotAction();
       for (let s = 0; s < 120 * 60; s++) {
-        if (s % 60 === 0) botTap(g, rng, a);
+        if (s % 60 === 0) botTurn(g, a);
         g.step();
       }
       return [g.coins, g.totalBalls, g.stats.taps, g.pixelsLeft];
     };
-    const r1 = run(1);
-    expect(r1[2]).toBe(120);
+    const r1 = run();
     expect(r1[1]).toBeGreaterThan(1);
-    expect(run(1)).toEqual(r1);
-    expect(run(2)).not.toEqual(r1);
+    expect(r1[2]).toBe(r1[1]); // every summon here succeeded (the bot only summons what it can afford)
+    expect(run()).toEqual(r1);
+
+    const g = new Game(pic1);
+    g.tree[NODE_POWER] = 1;
+    g.coins = 1e6;
+    expect(g.buyNode('bombUnlock')).toBe('bought');
+    g.coins = 0;
+    const a = makeBotAction();
+    botTurn(g, a);
+    expect(a.bombLaunched).toBe(true);
+    expect(g.bombState).toBe('flying');
+    botTurn(g, a);
+    expect(a.bombLaunched).toBe(false);
   });
 });
 

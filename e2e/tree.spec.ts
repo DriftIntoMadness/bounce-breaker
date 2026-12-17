@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, frames, game, gridPoint, open, SHOTS, snapshot, syncTap, test } from './helpers';
+import { expect, frames, game, open, SHOTS, snapshot, syncSummon, test } from './helpers';
 
 const node = (page: Page, id: string) => page.locator(`button.node[data-node="${id}"]`);
 
@@ -11,34 +11,45 @@ async function buy(page: Page, id: string): Promise<number> {
   return before - (await game(page)).coins;
 }
 
-test('tree screen layout and initial node states (criterion 22)', async ({ page }) => {
+test('tree screen layout with the Bomb nodes and initial node states (phase 2 criterion 22, 2b criterion 24)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1');
   await page.locator('#btn-tree').tap();
   await expect(page.locator('#tree-screen')).toBeVisible();
   expect((await game(page)).screen).toBe('tree');
-  await expect(page.locator('button.node')).toHaveCount(7);
-  await expect(page.locator('#tree-screen svg line')).toHaveCount(6);
+  await expect(page.locator('button.node')).toHaveCount(11);
+  await expect(page.locator('#tree-screen svg line')).toHaveCount(10);
 
-  // Rows: root bottom centre; Power / Speed / Coin Value above it; Heavy Balls above Power,
-  // Bulk Discount above Coin Value; Heavy Impact above Heavy Balls.
+  // 4 columns: row 1 Power (1), Speed (3), Coin Value (4); row 2 Heavy (1), Bomb (2), Bulk (4);
+  // row 3 Heavy Impact (1), Blast Power (2), Recharge (3); row 4 Blast Radius (2). Root at the bottom centre.
   const box = async (id: string) => (await node(page, id).boundingBox())!;
-  const [root, power, speed, coin, heavy, bulk, impact] = await Promise.all(
-    ['root', 'power', 'speed', 'coinValue', 'heavyUnlock', 'bulk', 'heavyImpact'].map(box),
-  );
-  for (const b of [root, power, speed, coin, heavy, bulk, impact]) {
-    expect(b.width).toBeGreaterThanOrEqual(64);
-    expect(b.height).toBeGreaterThanOrEqual(64);
+  const ids = ['root', 'power', 'speed', 'coinValue', 'heavyUnlock', 'bombUnlock', 'bulk', 'heavyImpact', 'blastPower', 'recharge', 'blastRadius'];
+  const b = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await box(id)] as const)));
+  for (const id of ids) {
+    expect(b[id]!.width, id).toBeGreaterThanOrEqual(64);
+    expect(b[id]!.height, id).toBeGreaterThanOrEqual(64);
   }
-  expect(power.y).toBeLessThan(root.y);
-  expect(Math.abs(speed.x - root.x)).toBeLessThan(1);
-  expect(power.x).toBeLessThan(speed.x);
-  expect(coin.x).toBeGreaterThan(speed.x);
-  expect(Math.abs(heavy.x - power.x)).toBeLessThan(1);
-  expect(heavy.y).toBeLessThan(power.y);
-  expect(Math.abs(bulk.x - coin.x)).toBeLessThan(1);
-  expect(bulk.y).toBeLessThan(coin.y);
-  expect(Math.abs(impact.x - heavy.x)).toBeLessThan(1);
-  expect(impact.y).toBeLessThan(heavy.y);
+  const same = (a: string, c: string, k: 'x' | 'y') => expect(Math.abs(b[a]![k] - b[c]![k]), `${a} ${k} ${c}`).toBeLessThan(1);
+  same('power', 'speed', 'y');
+  same('speed', 'coinValue', 'y');
+  same('heavyUnlock', 'bombUnlock', 'y');
+  same('bombUnlock', 'bulk', 'y');
+  same('heavyImpact', 'blastPower', 'y');
+  same('blastPower', 'recharge', 'y');
+  same('power', 'heavyUnlock', 'x');
+  same('heavyUnlock', 'heavyImpact', 'x');
+  same('bombUnlock', 'blastPower', 'x');
+  same('blastPower', 'blastRadius', 'x');
+  same('coinValue', 'bulk', 'x');
+  same('speed', 'recharge', 'x');
+  expect(b.power!.y).toBeLessThan(b.root!.y);
+  expect(b.heavyUnlock!.y).toBeLessThan(b.power!.y);
+  expect(b.heavyImpact!.y).toBeLessThan(b.heavyUnlock!.y);
+  expect(b.blastRadius!.y).toBeLessThan(b.blastPower!.y);
+  expect(b.power!.x).toBeLessThan(b.bombUnlock!.x);
+  expect(b.bombUnlock!.x).toBeLessThan(b.speed!.x);
+  expect(b.speed!.x).toBeLessThan(b.coinValue!.x);
+  // Inside the screen width (no horizontal scrolling).
+  for (const id of ids) expect(b[id]!.x + b[id]!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   for (const id of ['power', 'speed', 'coinValue']) {
     await expect(node(page, id)).toHaveAttribute('data-state', 'unaffordable');
@@ -49,12 +60,17 @@ test('tree screen layout and initial node states (criterion 22)', async ({ page 
     ['heavyUnlock', 'Power'],
     ['heavyImpact', 'Heavy Balls'],
     ['bulk', 'Coin Value'],
+    ['bombUnlock', 'Power'],
+    ['blastPower', 'Bomb'],
+    ['blastRadius', 'Blast Power'],
+    ['recharge', 'Bomb'],
   ]) {
     await expect(node(page, id!)).toHaveAttribute('data-state', 'locked');
     await expect(node(page, id!).locator('.node-needs')).toHaveText(`Needs ${parent}`);
     await expect(node(page, id!).locator('.node-level')).toHaveText('Lv 0');
   }
   await expect(page.locator('#tree-dot')).toBeHidden();
+  await page.screenshot({ path: `${SHOTS}/tree-with-bomb-nodes.png` });
 });
 
 test('buying nodes deducts the cost, updates derived stats and stops at max (criteria 23, 24)', async ({ page }) => {
@@ -140,8 +156,7 @@ test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls
   await expect(chip.locator('.chip-new')).toBeHidden();
   expect((await game(page)).selected).toBe('heavy');
 
-  const p = await gridPoint(page, 0.85, 0.1);
-  const r = await syncTap(page, p.x, p.y);
+  const r = await syncSummon(page);
   expect(r.result).toBe('bought');
   const g = await game(page);
   expect(g.ballsByClass.heavy).toBe(1);
@@ -155,16 +170,16 @@ test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls
   await frames(page, 2);
   const px = await page.evaluate(() => {
     const w = window as unknown as {
-      __game: { layout: { gridDevX?: number; grid: { x: number; y: number }; dpr: number; cellPx: number }; ballsSnapshot(): { x: number; y: number }[] };
+      __game: { camera: { originX: number; originY: number; cellPx: number }; ballsSnapshot(): { x: number; y: number }[] };
     };
     const g = w.__game;
     const b = g.ballsSnapshot()[0]!;
     const c = document.getElementById('game') as HTMLCanvasElement;
     const ctx = c.getContext('2d')!;
-    const gx = Math.round(g.layout.grid.x * g.layout.dpr);
-    const gy = Math.round(g.layout.grid.y * g.layout.dpr);
+    const gx = g.camera.originX;
+    const gy = g.camera.originY;
     const at = (dx: number, dy: number) => {
-      const d = ctx.getImageData(Math.round(gx + (b.x + dx) * g.layout.cellPx), Math.round(gy + (b.y + dy) * g.layout.cellPx), 1, 1).data;
+      const d = ctx.getImageData(Math.round(gx + (b.x + dx) * g.camera.cellPx), Math.round(gy + (b.y + dy) * g.camera.cellPx), 1, 1).data;
       return [d[0], d[1], d[2]];
     };
     return { centre: at(0, 0), ring: [at(0.27, 0), at(-0.27, 0), at(0, 0.27), at(0, -0.27)] };
@@ -195,8 +210,7 @@ test('chip prices are bright when FREE or affordable and dimmed when unaffordabl
   await page.locator('#tree-close').tap();
   await frames(page, 2);
 
-  const p = await gridPoint(page, 0.8, 0.2);
-  expect((await syncTap(page, p.x, p.y)).result).toBe('bought');
+  expect((await syncSummon(page)).result).toBe('bought');
   await frames(page, 2);
   const g = await game(page);
   expect(g.nextPrice.basic).toBe(50);

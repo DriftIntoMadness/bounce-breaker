@@ -6,24 +6,33 @@ import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
 import { nodeEffect } from './treeText';
 
-/** Grid position of each node: column 0–2 (left to right), row 0–3 (bottom to top). Spec "Skill tree screen". */
+/**
+ * Grid position of each node: column 0–3 (left to right), row 0–4 (bottom to
+ * top). Spec phase 2b "Tree layout" (its columns 1–4 are 0–3 here; the root
+ * sits at the bottom centre, between columns 1 and 2).
+ */
 export const NODE_POS: Record<TreeNodeId, { col: number; row: number }> = {
-  root: { col: 1, row: 0 },
+  root: { col: 1.5, row: 0 },
   power: { col: 0, row: 1 },
-  speed: { col: 1, row: 1 },
-  coinValue: { col: 2, row: 1 },
+  speed: { col: 2, row: 1 },
+  coinValue: { col: 3, row: 1 },
   heavyUnlock: { col: 0, row: 2 },
-  bulk: { col: 2, row: 2 },
+  bombUnlock: { col: 1, row: 2 },
+  bulk: { col: 3, row: 2 },
   heavyImpact: { col: 0, row: 3 },
+  blastPower: { col: 1, row: 3 },
+  recharge: { col: 2, row: 3 },
+  blastRadius: { col: 1, row: 4 },
 };
 
-const COL_W = 118;
-const ROW_H = 108;
-const NODE_W = 108;
-const NODE_H = 84;
-const PAD = 16;
-const ROWS = 4;
-const AREA_W = COL_W * 3;
+const COLS = 4;
+const COL_W = 86;
+const ROW_H = 100;
+const NODE_W = 80;
+const NODE_H = 80;
+const PAD = 12;
+const ROWS = 5;
+const AREA_W = COL_W * COLS;
 const AREA_H = PAD * 2 + (ROWS - 1) * ROW_H + NODE_H;
 
 function nodeCenter(id: TreeNodeId): { x: number; y: number } {
@@ -70,7 +79,7 @@ export class TreeScreen {
   constructor(
     parent: HTMLElement,
     private readonly game: Game,
-    private readonly handlers: { onClose(): void; onBuy(id: TreeNodeId): void },
+    private readonly handlers: { onClose(): void; onBuy(id: TreeNodeId): void; onNode?(): void },
   ) {
     this.root = el('div', 'screen tree-screen', parent);
     this.root.id = 'tree-screen';
@@ -117,7 +126,10 @@ export class TreeScreen {
         svg.appendChild(line);
       }
       const c = nodeCenter(id);
-      const b = button('node', area, '', () => this.select(view));
+      const b = button('node', area, '', () => {
+        this.handlers.onNode?.();
+        this.select(view);
+      });
       b.dataset.node = id;
       b.style.left = `${c.x - NODE_W / 2}px`;
       b.style.top = `${c.y - NODE_H / 2}px`;

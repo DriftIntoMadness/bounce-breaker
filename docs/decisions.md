@@ -2,6 +2,10 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-17 – Previews deploy when `npm run check` + `npm run e2e:smoke` pass; the full e2e suite runs in the same workflow but no longer blocks deploys.**
+  Why: the owner wants a live preview after every engineering piece; work in progress can have failing long tests while the game itself runs fine. Phase gates still require the full suite (docs/TEAM.md).
+  Undo: remove `continue-on-error: true` from the "Full e2e" step in `.github/workflows/deploy.yml`.
+
 - **2026-12-17 – Switched to the faster team rules (new TEAM_SETUP.md):** fast lane per task (builder + `check:fast` + `e2e:smoke`, then commit), QA and review together only at gates. Rules copied to `docs/TEAM.md`; agent files updated. `.claude/settings.json` still has only the deny list (see below).
 - **2026-12-17 – Playwright's preview server runs with `--bypass-lock`.**
   Why: a stray `vite preview` on this PC held Vite's project lock and stopped local browser tests from starting. Our tests use their own port (4180), so the lock adds nothing.

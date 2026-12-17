@@ -1,29 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { launchDirection, makeDirection, nudgeAngle, regroupDirection, screenAngleDeg, DEG } from './direction';
+import { SUMMON_SECTORS } from '../config/balance';
+import {
+  clampDirection,
+  DEG,
+  directionScreenAngle,
+  eligibleSectors,
+  makeDirection,
+  nudgeAngle,
+  regroupDirection,
+  screenAngleDeg,
+  sectorOf,
+  summonDirection,
+  summonOffsetDeg,
+} from './direction';
 
-/** Screen angle (0 = right, 90 = up) of a launch from (10, 10) toward (tx, ty). */
-function launchAngle(tx: number, ty: number): number {
-  const d = launchDirection(10, 10, tx, ty, makeDirection());
-  return screenAngleDeg(d.sx * Math.cos(d.angleDeg * DEG), d.sy * Math.sin(d.angleDeg * DEG));
+/** Screen angle of the vector at screen angle a after the 10° clamp. */
+function clamped(a: number): number {
+  return directionScreenAngle(clampDirection(Math.cos(a * DEG), -Math.sin(a * DEG), makeDirection()));
 }
 
-/** Tap point at screen angle a (degrees), distance r from (10, 10). */
-function at(a: number, r = 5): [number, number] {
-  return [10 + r * Math.cos(a * DEG), 10 - r * Math.sin(a * DEG)];
+/** Sector counts with the given non-zero entries. */
+function counts(entries: Record<number, number>): Int32Array {
+  const c = new Int32Array(SUMMON_SECTORS);
+  for (const [k, v] of Object.entries(entries)) c[Number(k)] = v;
+  return c;
 }
 
-describe('launch direction (criterion 5)', () => {
-  it('follows the start → tap vector in all four quadrants', () => {
-    for (const a of [37, 63, 120, 170 - 25, 200, 250, 290, 333]) {
-      expect(launchAngle(...at(a))).toBeCloseTo(a, 6);
-    }
-  });
+/** Shortest distance (degrees) of a screen angle to an axis. */
+function axisDistance(a: number): number {
+  const m = ((a % 90) + 90) % 90;
+  return Math.min(m, 90 - m);
+}
 
-  it('snaps to exactly 10° from an axis when closer than 10°', () => {
+describe('10° axis clamp', () => {
+  it('snaps to exactly 10° from an axis when closer than 10°, same quadrant', () => {
     const cases: Array<[number, number]> = [
-      [0, 10], // exactly right → right, slightly up
+      [0, 10],
       [5, 10],
-      [-5 + 360, 350],
+      [355, 350],
       [85, 80],
       [95, 100],
       [175, 170],
@@ -31,28 +45,74 @@ describe('launch direction (criterion 5)', () => {
       [265, 260],
       [275, 280],
       [359.9, 350],
+      [37, 37],
+      [200, 200],
     ];
-    for (const [a, want] of cases) {
-      expect(Math.abs(launchAngle(...at(a)) - want)).toBeLessThan(0.01);
+    for (const [a, want] of cases) expect(Math.abs(clamped(a) - want)).toBeLessThan(0.01);
+  });
+});
+
+describe('summon direction rule (criterion 13)', () => {
+  it('sectors are 22.5° slices counter-clockwise from right, y flipped', () => {
+    expect(sectorOf(11, 9.99, 10, 10)).toBe(0); // just above right
+    expect(sectorOf(10.1, 9, 10, 10)).toBe(3); // nearly straight up (84°)
+    expect(sectorOf(9, 9, 10, 10)).toBe(6); // up-left 135°
+    expect(sectorOf(11, 10.01, 10, 10)).toBe(15); // just below right
+  });
+
+  it('only live sector j → angle within ±9° of j × 22.5° + 11.25°, then clamped', () => {
+    const d = makeDirection();
+    for (let j = 0; j < SUMMON_SECTORS; j++) {
+      for (let n = 0; n < 20; n++) {
+        const raw = summonDirection(n, counts({ [j]: 5 }), d);
+        expect(Math.abs(raw - (j * 22.5 + 11.25))).toBeLessThanOrEqual(9 + 1e-9);
+        expect(directionScreenAngle(d)).toBeCloseTo(clamped(raw), 9);
+        expect(axisDistance(directionScreenAngle(d))).toBeGreaterThanOrEqual(10 - 1e-9);
+      }
     }
   });
 
-  it('treats exact axis taps as specified (zero x positive, zero y negative)', () => {
-    expect(launchAngle(20, 10)).toBeCloseTo(10, 9); // horizontal right → right and slightly up
-    expect(launchAngle(0, 10)).toBeCloseTo(170, 9); // horizontal left → left and slightly up
-    expect(launchAngle(10, 0)).toBeCloseTo(80, 9); // straight up → up, slightly right
-    expect(launchAngle(10, 20)).toBeCloseTo(280, 9); // straight down → down, slightly right
+  it('three equal sectors a < b < c are cycled a, b, c, a', () => {
+    const c = counts({ 2: 40, 7: 40, 12: 40, 5: 10 });
+    const d = makeDirection();
+    const sector = (n: number): number => Math.floor(summonDirection(n, c, d) / 22.5 + 1e-9);
+    // Offsets stay inside the sector (|offset| < 11.25°).
+    expect([0, 1, 2, 3].map(sector)).toEqual([2, 7, 12, 2]);
   });
 
-  it('uses 60° up-right inside the 0.5-cell dead zone', () => {
-    expect(launchAngle(10, 10)).toBeCloseTo(60, 9);
-    expect(launchAngle(10.3, 10.3)).toBeCloseTo(60, 9);
-    expect(launchAngle(9.6, 10.2)).toBeCloseTo(60, 9);
-    expect(launchAngle(10, 10.51)).toBeCloseTo(280, 9); // just outside: normal rule
+  it('a sector with less than half the fullest count is never chosen; ties go to the lower index; max 3', () => {
+    const out = new Int32Array(3);
+    expect(eligibleSectors(counts({ 1: 100, 4: 49, 9: 50 }), out)).toBe(2);
+    expect(Array.from(out.slice(0, 2))).toEqual([1, 9]);
+    expect(eligibleSectors(counts({ 3: 10, 1: 10, 8: 10, 0: 10, 15: 12 }), out)).toBe(3);
+    expect(Array.from(out)).toEqual([15, 0, 1]);
+    expect(eligibleSectors(counts({}), out)).toBe(0);
   });
 
-  it('accepts taps outside the grid', () => {
-    expect(launchAngle(-100, -100)).toBeCloseTo(135, 6);
+  it('offset for n = (frac(n × 0.618034) − 0.5) × 18°', () => {
+    for (let n = 0; n < 50; n++) {
+      const f = (n * 0.618034) % 1;
+      expect(Math.abs(summonOffsetDeg(n) - (f - 0.5) * 18)).toBeLessThan(0.01);
+    }
+  });
+
+  it('with no live pixels the angle is n × 137.508°, clamped', () => {
+    const d = makeDirection();
+    const r = makeDirection();
+    for (let n = 0; n < 10; n++) {
+      summonDirection(n, counts({}), d);
+      regroupDirection(n, r);
+      expect(directionScreenAngle(d)).toBeCloseTo(directionScreenAngle(r), 9);
+      expect(directionScreenAngle(d)).toBeCloseTo(clamped((n * 137.508) % 360), 9);
+    }
+  });
+
+  it('never closer than 10° to an axis', () => {
+    const d = makeDirection();
+    for (let n = 0; n < 200; n++) {
+      summonDirection(n, counts({ [n % 16]: 3, [(n * 7) % 16]: 3 }), d);
+      expect(axisDistance(directionScreenAngle(d))).toBeGreaterThanOrEqual(10 - 1e-9);
+    }
   });
 });
 

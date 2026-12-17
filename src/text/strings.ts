@@ -6,18 +6,30 @@
 import type { TreeNodeId } from '../config/balance';
 
 export const STR = {
-  hint: 'Tap to launch a ball',
+  hint: 'Tap Summon!',
   need: (price: string): string => `Need ${price}`,
   maxBalls: 'Max balls',
+
+  summon: 'Summon',
+  bomb: 'Bomb',
+  bombFlying: 'Bomb…',
+  bombSeconds: (s: number): string => `${s}s`,
+  readyIn: (s: number): string => `Ready in ${s}s`,
+  showAll: 'Show all',
+  follow: 'Follow',
+  sound: (on: boolean): string => `Sound: ${on ? 'On' : 'Off'}`,
 
   free: 'FREE',
   max: 'MAX',
   newLabel: 'NEW',
   classNames: { basic: 'Basic', heavy: 'Heavy' } as const,
 
-  progress: (percent: number, tier: number): string => `${percent}% · Tier ${tier}`,
+  /** Level numbers are 0-based as the owner named them; the tier shows on the last level only. */
+  progress: (percent: number, level: number, tier: number | null): string =>
+    tier === null ? `${percent}% · Level ${level}` : `${percent}% · Level ${level} · Tier ${tier}`,
 
-  cleared: 'Picture cleared!',
+  levelCleared: (level: number, tier: number | null): string =>
+    tier === null ? `Level ${level} cleared!` : `Level ${level} · Tier ${tier} cleared!`,
   clearBonus: (bonus: string): string => `+${bonus}`,
 
   pauseLabel: 'Pause',
@@ -31,7 +43,7 @@ export const STR = {
   confirmReset: 'Delete all progress? This cannot be undone.',
   cancel: 'Cancel',
   delete: 'Delete',
-  buildLine: (buildTime: string): string => `phase 2 · build ${buildTime} UTC`,
+  buildLine: (buildTime: string): string => `phase 2b · build ${buildTime} UTC`,
 
   treeTitle: 'Skill tree',
   close: 'Close',
@@ -50,6 +62,10 @@ export const STR = {
     speed: 'Speed',
     coinValue: 'Coin Value',
     bulk: 'Bulk Discount',
+    bombUnlock: 'Bomb',
+    blastPower: 'Blast Power',
+    blastRadius: 'Blast Radius',
+    recharge: 'Recharge',
   } satisfies Record<TreeNodeId, string>,
 
   effects: {
@@ -67,5 +83,13 @@ export const STR = {
     heavyUnlocked: 'Heavy balls unlocked',
     heavyImpact: (now: number, next: number): string => `Heavy damage ${now} → ${next}`,
     heavyImpactMax: (now: number): string => `Heavy damage ${now}`,
+    bombUnlock: 'Unlocks the Bomb: blows up pixels around its first hit',
+    bombUnlocked: 'Bomb unlocked',
+    blastPower: (now: number, next: number): string => `Bomb damage ${now} → ${next}`,
+    blastPowerMax: (now: number): string => `Bomb damage ${now}`,
+    blastRadius: (now: string, next: string): string => `Blast radius ${now} → ${next}`,
+    blastRadiusMax: (now: string): string => `Blast radius ${now}`,
+    recharge: (now: string, next: string): string => `Recharge ${now}s → ${next}s`,
+    rechargeMax: (now: string): string => `Recharge ${now}s`,
   },
 } as const;

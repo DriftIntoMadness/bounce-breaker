@@ -1,14 +1,28 @@
 import type { BallClass } from '../game/economy';
 import { formatNumber } from '../game/format';
-import type { Game } from '../game/game';
+import type { BombState, Game } from '../game/game';
 import { STR } from '../text/strings';
+import type { Camera } from './camera';
 import { button, el, place, setText, show } from './dom';
-import type { GameLayout } from './layout';
+import type { GameLayout, Rect } from './layout';
+import type { TapMessages } from './tapMessages';
 
 export interface HudHandlers {
   onPause(): void;
   onTree(): void;
   onSelect(cls: BallClass): void;
+  onZoom(): void;
+}
+
+/** Progress bar text: "37% · Level 1", with " · Tier T" on the last level. */
+export function progressText(game: Game): string {
+  return STR.progress(Math.floor(game.progress), game.level, game.onLastLevel ? game.tier : null);
+}
+
+/** Banner title for the level/tier that was just cleared. */
+export function bannerText(game: Game): string {
+  const last = game.bannerLevel === game.levelCount - 1;
+  return STR.levelCleared(game.bannerLevel, last ? game.bannerTier : null);
 }
 
 /** Price label of a chip: "FREE", a number or "MAX". */
@@ -62,12 +76,35 @@ export class Hud {
   private readonly chips: Chip[];
   private readonly hint: HTMLElement;
   private readonly banner: HTMLElement;
+  private readonly bannerTitle: HTMLElement;
   private readonly bannerBonus: HTMLElement;
+  /** Summon and Bomb buttons (the app attaches pointer handlers). */
+  readonly summon: HTMLButtonElement;
+  private readonly summonDot: HTMLElement;
+  private readonly summonPrice: HTMLElement;
+  readonly bomb: HTMLButtonElement;
+  private readonly bombSub: HTMLElement;
+  private readonly bombFill: HTMLElement;
+  readonly zoom: HTMLButtonElement;
+  private readonly message: HTMLElement;
+  private layoutRef: GameLayout | null = null;
 
   private lastCoins = -1;
+  private lastProgress = '';
   private lastPct = -1;
-  private lastTier = -1;
   private lastBonus = -1;
+  private lastSummonPrice: number | null | undefined = undefined;
+  private lastSummonCls = '';
+  private lastPoor: boolean | null = null;
+  private lastBombState: BombState | null = null;
+  private lastBombSecs = -1;
+  private lastBombFill = -1;
+  private lastZoom: string | null | undefined = undefined;
+  private lastMessage = '';
+  private lastMessageX = NaN;
+  private lastLevel = -1;
+  private lastTier = -1;
+  private lastBannerKey = -1;
 
   constructor(parent: HTMLElement, handlers: HudHandlers) {
     const root = el('div', 'hud', parent);
@@ -116,11 +153,40 @@ export class Hud {
       return { cls, root: b, count, price, badge, lastCount: -1, lastPrice: undefined, lastState: null, lastSelected: null, lastNew: null };
     });
 
+    this.summon = el('button', 'summon-btn', root);
+    this.summon.type = 'button';
+    this.summon.id = 'btn-summon';
+    el('span', 'summon-title', this.summon, STR.summon);
+    const sub = el('span', 'summon-sub', this.summon);
+    this.summonDot = el('span', 'summon-dot', sub);
+    this.summonPrice = el('span', 'summon-price', sub);
+    this.summonPrice.id = 'summon-price';
+
+    this.bomb = el('button', 'bomb-btn', root);
+    this.bomb.type = 'button';
+    this.bomb.id = 'btn-bomb';
+    el('span', 'bomb-title', this.bomb, STR.bomb);
+    this.bombSub = el('span', 'bomb-sub', this.bomb);
+    this.bombSub.id = 'bomb-sub';
+    this.bombFill = el('span', 'bomb-fill', this.bomb);
+    this.bombFill.id = 'bomb-fill';
+    this.bomb.hidden = true;
+
+    this.zoom = button('zoom-btn', root, STR.showAll, handlers.onZoom);
+    this.zoom.id = 'btn-zoom';
+    this.zoom.hidden = true;
+
+    this.message = el('div', 'message', parent);
+    this.message.id = 'message';
+    this.message.hidden = true;
+
     this.hint = el('div', 'hint', parent, STR.hint);
     this.hint.id = 'hint';
+    el('span', 'hint-arrow', this.hint, '▼');
     this.banner = el('div', 'banner', parent);
     this.banner.id = 'banner';
-    el('div', 'banner-title', this.banner, STR.cleared);
+    this.bannerTitle = el('div', 'banner-title', this.banner);
+    this.bannerTitle.id = 'banner-title';
     this.bannerBonus = el('div', 'banner-bonus', this.banner);
     this.banner.hidden = true;
   }
@@ -135,11 +201,24 @@ export class Hud {
     place(this.tree, l.buttons.tree);
     place(this.chips[0]!.root, l.buttons.chipBasic);
     if (l.buttons.chipHeavy) place(this.chips[1]!.root, l.buttons.chipHeavy);
-    place(this.hint, { x: l.playArea.x, y: l.bottomBar.y - 44, w: l.playArea.w, h: 36 });
-    place(this.banner, { x: l.grid.x, y: l.grid.y + l.grid.h / 2 - 60, w: l.grid.w, h: 120 });
+    place(this.summon, l.buttons.summon);
+    if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
+    place(this.zoom, l.buttons.zoom);
+    place(this.hint, l.hint);
+    const p = l.playArea;
+    place(this.banner, { x: p.x, y: p.y + p.h / 2 - 60, w: p.w, h: 120 });
+    this.layoutRef = l;
+    this.lastMessage = '';
   }
 
-  update(game: Game): void {
+  /** Where the message for the given button goes. */
+  messageRect(bomb: boolean): Rect | null {
+    const l = this.layoutRef;
+    if (!l) return null;
+    return bomb ? l.bombMessageRect : l.messageRect;
+  }
+
+  update(game: Game, camera: Camera, messages: TapMessages): void {
     const coins = Math.floor(game.coins);
     if (coins !== this.lastCoins) {
       this.lastCoins = coins;
@@ -147,11 +226,15 @@ export class Hud {
     }
 
     const pct = Math.floor(game.progress);
-    const tier = game.tier;
-    if (pct !== this.lastPct || tier !== this.lastTier) {
+    if (pct !== this.lastPct || game.level !== this.lastLevel || game.tier !== this.lastTier) {
       this.lastPct = pct;
-      this.lastTier = tier;
-      setText(this.progressText, STR.progress(pct, tier));
+      this.lastLevel = game.level;
+      this.lastTier = game.tier;
+      const text = progressText(game);
+      if (text !== this.lastProgress) {
+        this.lastProgress = text;
+        setText(this.progressText, text);
+      }
       this.progressFill.style.transform = `scaleX(${pct / 100})`;
     }
 
@@ -192,9 +275,81 @@ export class Hud {
 
     const banner = game.bannerVisible;
     show(this.banner, banner);
-    if (banner && game.bannerBonus !== this.lastBonus) {
-      this.lastBonus = game.bannerBonus;
-      setText(this.bannerBonus, STR.clearBonus(formatNumber(game.bannerBonus)));
+    if (banner) {
+      if (game.bannerBonus !== this.lastBonus) {
+        this.lastBonus = game.bannerBonus;
+        setText(this.bannerBonus, STR.clearBonus(formatNumber(game.bannerBonus)));
+      }
+      // Rebuilt only when the cleared level/tier changes (one string per clear).
+      const key = game.bannerLevel * 1e7 + game.bannerTier;
+      if (key !== this.lastBannerKey) {
+        this.lastBannerKey = key;
+        setText(this.bannerTitle, bannerText(game));
+      }
+    }
+
+    // Summon: selected class dot + its next price; 60% opacity when not affordable.
+    const price = game.nextPrice(game.selected);
+    if (price !== this.lastSummonPrice) {
+      this.lastSummonPrice = price;
+      setText(this.summonPrice, priceLabel(price));
+    }
+    if (game.selected !== this.lastSummonCls) {
+      this.lastSummonCls = game.selected;
+      this.summonDot.classList.toggle('heavy', game.selected === 'heavy');
+    }
+    const poor = price !== null && (price < 0 || price > game.coins);
+    if (poor !== this.lastPoor) {
+      this.lastPoor = poor;
+      this.summon.classList.toggle('poor', poor);
+    }
+
+    // Bomb.
+    const bs = game.bombState;
+    show(this.bomb, bs !== 'locked');
+    if (bs !== this.lastBombState) {
+      this.lastBombState = bs;
+      this.bomb.dataset.state = bs;
+      if (bs !== 'cooling') {
+        setText(this.bombSub, bs === 'flying' ? '…' : '');
+        this.lastBombSecs = -1;
+        this.lastBombFill = -1;
+        this.bombFill.style.transform = 'scaleX(0)';
+      }
+    }
+    if (bs === 'cooling') {
+      const left = game.bomb.cooldown;
+      const secs = Math.ceil(left);
+      if (secs !== this.lastBombSecs) {
+        this.lastBombSecs = secs;
+        setText(this.bombSub, STR.bombSeconds(secs));
+      }
+      const total = game.bomb.cooldownTotal > 0 ? game.bomb.cooldownTotal : 1;
+      const fill = Math.round((1 - left / total) * 200) / 200;
+      if (fill !== this.lastBombFill) {
+        this.lastBombFill = fill;
+        this.bombFill.style.transform = `scaleX(${fill})`;
+      }
+    }
+
+    // Zoom button.
+    const z = camera.zoomButton;
+    if (z !== this.lastZoom) {
+      this.lastZoom = z;
+      show(this.zoom, z !== null);
+      if (z !== null) setText(this.zoom, z === 'follow' ? STR.follow : STR.showAll);
+    }
+
+    // Summon / Bomb message.
+    const text = messages.latestText;
+    if (text !== this.lastMessage || (text !== '' && messages.x[0] !== this.lastMessageX)) {
+      this.lastMessage = text;
+      this.lastMessageX = messages.x[0]!;
+      show(this.message, text !== '');
+      if (text !== '') {
+        setText(this.message, text);
+        place(this.message, { x: messages.x[0]!, y: messages.y[0]!, w: messages.w, h: messages.h });
+      }
     }
   }
 
@@ -203,7 +358,15 @@ export class Hud {
     this.lastCoins = -1;
     this.lastPct = -1;
     this.lastTier = -1;
+    this.lastLevel = -1;
     this.lastBonus = -1;
+    this.lastBannerKey = -1;
+    this.lastSummonPrice = undefined;
+    this.lastSummonCls = '';
+    this.lastPoor = null;
+    this.lastBombState = null;
+    this.lastZoom = undefined;
+    this.lastMessage = '';
     for (const c of this.chips) {
       c.lastCount = -1;
       c.lastPrice = undefined;

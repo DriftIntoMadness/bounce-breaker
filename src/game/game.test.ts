@@ -13,7 +13,7 @@ import {
   STEP_HZ,
 } from '../config/balance';
 import { picture1 } from '../levels/picture1';
-import { DEG, makeDirection, regroupDirection } from './direction';
+import { makeDirection, regroupDirection, screenAngleDeg } from './direction';
 import { ballPrice, CLS_BASIC, CLS_HEAVY, tierHpMult } from './economy';
 import { Game } from './game';
 import { loadPicture } from './picture';
@@ -42,6 +42,7 @@ function leavePixels(g: Game, keep: number): number[] {
     }
   }
   g.board.pixelsLeft = kept.length;
+  g.board.recount();
   return kept;
 }
 
@@ -59,9 +60,9 @@ describe('first launch and buying', () => {
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
   });
 
-  it('first tap buys the free ball at the start-cell centre aimed at the tap (criterion 4)', () => {
+  it('first summon buys the free ball at the start-cell centre in the summon direction (criterion 12)', () => {
     const g = fresh();
-    expect(g.tapBuy(g.board.startX + 3, g.board.startY - 3)).toBe('bought');
+    expect(g.summon()).toBe('bought');
     expect(g.totalBalls).toBe(1);
     expect(g.coins).toBe(0);
     expect(g.hintDone).toBe(true);
@@ -69,17 +70,17 @@ describe('first launch and buying', () => {
     const [b] = g.ballsSnapshot();
     expect(b!.x).toBe(g.board.startX);
     expect(b!.y).toBe(g.board.startY);
-    expect(Math.atan2(-b!.vy, b!.vx) / DEG).toBeCloseTo(45, 9);
+    expect(screenAngleDeg(b!.vx, b!.vy)).toBeCloseTo(g.lastSummonAngleDeg, 9);
     expect(g.nextPrice('basic')).toBe(basicPrice(1));
     expect(g.nextPrice('basic')).toBeGreaterThan(0);
   });
 
   it('too poor: nothing changes (criterion 7)', () => {
     const g = fresh();
-    g.tapBuy(0, 0);
+    g.summon();
     const poor = basicPrice(1) - 0.1;
     g.coins = poor;
-    expect(g.tapBuy(0, 0)).toBe('too-poor');
+    expect(g.summon()).toBe('too-poor');
     expect(g.coins).toBe(poor);
     expect(g.totalBalls).toBe(1);
     expect(g.events.purchases).toBe(1);
@@ -87,12 +88,12 @@ describe('first launch and buying', () => {
 
   it('coins exactly equal to the price: succeeds and coins become 0; buying deducts the price (criterion 6)', () => {
     const g = fresh();
-    g.tapBuy(0, 0);
+    g.summon();
     g.coins = basicPrice(1);
-    expect(g.tapBuy(0, 0)).toBe('bought');
+    expect(g.summon()).toBe('bought');
     expect(g.coins).toBe(0);
     g.coins = 1000;
-    g.tapBuy(0, 0);
+    g.summon();
     expect(g.coins).toBe(1000 - basicPrice(2));
   });
 
@@ -101,18 +102,18 @@ describe('first launch and buying', () => {
     g.setBallCounts(1000, 0);
     expect(g.totalBalls).toBe(MAX_BALLS);
     g.coins = 1e300;
-    expect(g.tapBuy(1, 1)).toBe('max');
+    expect(g.summon()).toBe('max');
     expect(g.totalBalls).toBe(MAX_BALLS);
     expect(g.nextPrice('basic')).toBe(-1);
   });
 
   it('10 quick taps with coins for exactly 4 balls buy 4, coins never negative (criterion 10)', () => {
     const g = fresh();
-    g.tapBuy(0, 0);
+    g.summon();
     g.coins = basicPrice(1) + basicPrice(2) + basicPrice(3) + basicPrice(4);
     let bought = 0;
     for (let i = 0; i < 10; i++) {
-      if (g.tapBuy(i, 0) === 'bought') bought++;
+      if (g.summon() === 'bought') bought++;
       expect(g.coins).toBeGreaterThanOrEqual(0);
     }
     expect(bought).toBe(4);
@@ -139,15 +140,15 @@ describe('heavy class (criterion 25)', () => {
     expect(g.select('heavy')).toBe(true);
     expect(g.seenHeavy).toBe(true);
     g.coins = heavy(0) + heavy(1);
-    expect(g.tapBuy(5, 5)).toBe('bought');
-    expect(g.tapBuy(5, 5)).toBe('bought');
+    expect(g.summon()).toBe('bought');
+    expect(g.summon()).toBe('bought');
     expect(g.coins).toBe(0);
     expect(g.owned[1]).toBe(2);
     expect(g.ballsSnapshot().every((b) => b.cls === 'heavy')).toBe(true);
     expect(g.nextPrice('heavy')).toBe(heavy(2));
     g.setBallCounts(MAX_BALLS - 2, 2);
     g.coins = 1e300;
-    expect(g.tapBuy(5, 5)).toBe('max');
+    expect(g.summon()).toBe('max');
     expect(g.nextPrice('heavy')).toBe(-1);
   });
 });
@@ -190,7 +191,7 @@ describe('skill tree purchases (criteria 22–23)', () => {
 
   it('Bulk Discount updates prices immediately', () => {
     const g = fresh();
-    g.tapBuy(0, 0);
+    g.summon();
     g.coins = nodeCostAt(NODE_COIN_VALUE, 0) + nodeCostAt(NODE_BULK, 0) + nodeCostAt(NODE_BULK, 1);
     expect(g.nextPrice('basic')).toBe(basicPrice(1));
     expect(g.buyNode('coinValue')).toBe('bought');
@@ -275,14 +276,14 @@ describe('progress, collapse, clear', () => {
     }
   });
 
-  it('taps during the banner buy balls that regroup at the rebuild', () => {
+  it('summons during the banner buy balls that regroup at the rebuild', () => {
     const g = makeGame(10, 10, 5, 5, [[1, 1]], 1);
-    g.tapBuy(0, 0);
+    g.summon();
     const pixels = Array.from(g.board.hp.keys()).filter((i) => g.board.hp[i]! > 0);
     for (const i of pixels) g.hitCell(i, 100);
     expect(g.bannerVisible).toBe(true);
     g.coins = basicPrice(1);
-    expect(g.tapBuy(9, 9)).toBe('bought');
+    expect(g.summon()).toBe('bought');
     for (let i = 0; i < 300; i++) g.step();
     expect(g.tier).toBe(2);
     expect(g.balls.prevX[1]).toBe(g.board.startX);
@@ -305,7 +306,7 @@ describe('progress, collapse, clear', () => {
 
   it('reset returns to the fresh state', () => {
     const g = fresh();
-    g.tapBuy(0, 0);
+    g.summon();
     g.coins = 1e6;
     g.buyNode('power');
     g.setTier(4);

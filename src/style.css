@@ -73,7 +73,8 @@ body {
 
 .hud > *,
 .hint,
-.banner {
+.banner,
+.message {
   position: absolute;
   box-sizing: border-box;
 }
@@ -290,6 +291,108 @@ button {
   color: var(--coin);
 }
 
+/* ------------------------------------------------------------ Summon, Bomb, zoom, messages */
+
+.summon-btn,
+.bomb-btn {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  touch-action: none;
+}
+.summon-btn {
+  background: var(--accent);
+  border: 3px solid #c98a14;
+  color: #2a1a05;
+}
+.summon-btn.poor {
+  opacity: 0.6;
+}
+.summon-title,
+.bomb-title {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+}
+.summon-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.summon-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #2a1a05;
+}
+.summon-dot.heavy {
+  background: #5a5f6e;
+  border-color: #c9cfdb;
+}
+.bomb-btn {
+  background: #ff8a2a;
+  border: 3px solid #5a1e00;
+  color: #2a0d00;
+}
+.bomb-btn[data-state='flying'],
+.bomb-btn[data-state='cooling'],
+.bomb-btn[data-state='blocked'] {
+  background: #4a3a52;
+  border-color: #6a5a72;
+  color: #d8cbe0;
+}
+.bomb-sub {
+  font-size: 15px;
+  font-weight: 800;
+  min-height: 1em;
+  position: relative;
+}
+.bomb-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 6px;
+  background: #ff8a2a;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.zoom-btn {
+  position: absolute;
+  border-radius: 12px;
+  background: rgba(45, 36, 71, 0.9);
+  border: 2px solid var(--btn-line);
+  font-size: 15px;
+  font-weight: 800;
+  padding: 0 8px;
+}
+.message {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 2px 0 var(--bg), 0 0 6px var(--bg);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hint-arrow {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 20px;
+}
+
 /* ------------------------------------------------------------ screens */
 
 .screen {
@@ -438,10 +541,10 @@ button {
   line-height: 1.15;
 }
 .node-name {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   text-align: center;
-  white-space: nowrap;
+  line-height: 1.05;
 }
 .node-level {
   font-size: 12px;
@@ -454,7 +557,7 @@ button {
   color: var(--coin);
 }
 .node-needs {
-  font-size: 10.5px;
+  font-size: 10px;
   white-space: nowrap;
   color: var(--muted);
 }

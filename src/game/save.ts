@@ -1,12 +1,12 @@
-import { HP_EPSILON, TREE_NODES } from '../config/balance';
+import { HP_EPSILON, LEVELS, TREE_NODES } from '../config/balance';
 import { CLS_BASIC, CLS_HEAVY, type BallClass } from './economy';
-import type { Game, GameStats } from './game';
+import { clampLevel, type Game, type GameStats } from './game';
 import { freshTreeLevels, NODE_ROOT, nodeIndex } from './tree';
 
 /** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 /** Highest tier accepted from a save (keeps tier^TIER_HP_EXPONENT HP finite). */
 const MAX_SAVED_TIER = 1e6;
 
@@ -74,37 +74,43 @@ export class MemorySaveStore implements SaveStore {
   }
 }
 
-/** Save format version 1 (docs/specs/phase2-core.md "Save"). */
-export interface SaveDataV1 {
-  v: 1;
+/** Save format version 2 (docs/specs/phase2b-camera-summon-levels-sound.md "Save v2"). */
+export interface SaveDataV2 {
+  v: 2;
   savedAt: number;
   coins: number;
+  /** Index into LEVELS. */
+  level: number;
   picture: { id: string; tier: number; hp: number[] };
   balls: { basic: number; heavy: number };
   selected: BallClass;
   seenHeavy: boolean;
   hintDone: boolean;
   tree: Record<string, number>;
+  /** Game seconds until the Bomb is ready (a bomb in flight is not saved). */
+  bomb: { cooldown: number };
   stats: GameStats;
-  settings: Record<string, unknown>;
+  settings: { sound: boolean };
 }
 
 /** Snapshot of the game as save data. `now` = ms timestamp (Date.now()). */
-export function serializeSave(game: Game, now: number): SaveDataV1 {
+export function serializeSave(game: Game, now: number): SaveDataV2 {
   const tree: Record<string, number> = {};
   for (let i = 0; i < TREE_NODES.length; i++) if (i !== NODE_ROOT) tree[TREE_NODES[i]!.id] = game.tree[i]!;
   return {
-    v: SAVE_VERSION,
+    v: 2,
     savedAt: now,
     coins: game.coins,
+    level: game.level,
     picture: { id: game.picture.id, tier: game.board.tier, hp: Array.from(game.board.hp) },
     balls: { basic: game.owned[CLS_BASIC]!, heavy: game.owned[CLS_HEAVY]! },
     selected: game.selected,
     seenHeavy: game.seenHeavy,
     hintDone: game.hintDone,
     tree,
+    bomb: { cooldown: game.bomb.active ? 0 : game.bomb.cooldown },
     stats: { ...game.stats },
-    settings: { ...game.settings },
+    settings: { sound: game.settings.sound },
   };
 }
 
@@ -123,7 +129,10 @@ export type Migrations = Readonly<Record<number, (o: Obj) => Obj>>;
  * SAVE_VERSION; never break old saves. See save.test.ts "migrations" for the
  * pattern.
  */
-const MIGRATIONS: Migrations = {};
+const MIGRATIONS: Migrations = {
+  // v1 was always on the gift (p1): land on its level; levels before it count as done.
+  1: (o) => ({ ...o, v: 2, level: Math.max(0, LEVELS.findIndex((l) => l.id === 'p1')) }),
+};
 
 export type ParseStatus = 'missing' | 'ok' | 'corrupt' | 'too-new';
 
@@ -189,8 +198,9 @@ function bool(x: unknown): boolean {
  * Second half of the loading rules: puts a parsed (current-version) save
  * into `game`, field by field. Missing or bad fields take fresh defaults;
  * unknown tree ids are ignored; levels clamped to 0..max; ball counts
- * clamped to a 300 total; bad coins → 0; unknown picture id or wrong hp
- * length → picture rebuilt at the saved tier. Balls regroup. A save with 0
+ * clamped to a 300 total; bad coins → 0; level clamped; picture id not the
+ * level's, or wrong hp length → picture rebuilt at the saved tier (tier 1
+ * except on the last level). Balls regroup. A save with 0
  * pixels left is rebuilt one tier higher immediately. Never throws.
  */
 export function applySave(game: Game, data: Obj): void {
@@ -210,11 +220,12 @@ export function applySave(game: Game, data: Obj): void {
 
   game.coins = nonNeg(data.coins);
 
-  // Picture.
+  // Level and picture. Only the last level is played above tier 1.
+  game.selectLevelForLoad(clampLevel(data.level, game.levelCount));
   const board = game.board;
   const pic = isObj(data.picture) ? data.picture : {};
   const tierRaw = Math.floor(num(pic.tier, 1));
-  const tier = tierRaw >= 1 ? Math.min(tierRaw, MAX_SAVED_TIER) : 1;
+  const tier = !game.onLastLevel ? 1 : tierRaw >= 1 ? Math.min(tierRaw, MAX_SAVED_TIER) : 1;
   const hp = pic.hp;
   const n = board.width * board.height;
   if (
@@ -250,12 +261,22 @@ export function applySave(game: Game, data: Obj): void {
   s.coinsEarned = nonNeg(st.coinsEarned);
   s.picturesCleared = nonNeg(st.picturesCleared);
   s.ballsBought = nonNeg(st.ballsBought);
+  s.bombsLaunched = nonNeg(st.bombsLaunched);
   s.taps = nonNeg(st.taps);
   s.playSeconds = nonNeg(st.playSeconds);
 
-  game.settings = isObj(data.settings) ? { ...data.settings } : {};
+  const settings = isObj(data.settings) ? data.settings : {};
+  game.settings = { sound: settings.sound !== false };
 
-  if (board.pixelsLeft === 0) game.rebuildNextTier();
+  // Bomb: a bomb in flight is not saved, so it is ready or recharging.
+  const bomb = isObj(data.bomb) ? data.bomb : {};
+  if (game.derived.bombUnlocked) {
+    const cd = Math.min(nonNeg(bomb.cooldown), game.derived.bombCooldown);
+    game.bomb.startCooldown(cd);
+    if (cd > 0) game.bomb.cooldownTotal = game.derived.bombCooldown;
+  }
+
+  if (board.pixelsLeft === 0) game.startNextPicture();
 }
 
 export type LoadOutcome = ParseStatus;

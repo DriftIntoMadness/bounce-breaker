@@ -1,5 +1,4 @@
 import { MAX_BALLS } from '../config/balance';
-import type { Rng } from '../core/rng';
 import { ballPrice, CLASS_COUNT, CLASS_NAMES, CLS_HEAVY } from './economy';
 import type { Game } from './game';
 import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
@@ -13,10 +12,12 @@ export interface BotAction {
   node: number;
   /** Price paid. */
   cost: number;
+  /** botTurn launched the Bomb this turn. */
+  bombLaunched: boolean;
 }
 
 export function makeBotAction(): BotAction {
-  return { kind: 'none', cls: 0, node: 0, cost: 0 };
+  return { kind: 'none', cls: 0, node: 0, cost: 0, bombLaunched: false };
 }
 
 /**
@@ -54,17 +55,18 @@ export function chooseBotAction(game: Game, out: BotAction): BotAction {
 }
 
 /**
- * One bot tap: picks a seeded random point inside the grid rectangle (always
- * consumes two Rng numbers), counts the tap, and performs the chosen action
- * (a ball is aimed at that point). Returns `out` describing what happened.
+ * One bot turn (every AUTOPLAY_TAP_INTERVAL_S game seconds, spec "Bot and
+ * simulator"): first launches the Bomb if it is ready (pixels left), then
+ * does the chosen action; for a ball it selects that class and calls
+ * `summon()` (which counts a tap). Returns `out` describing the purchase
+ * (`bombLaunched` says whether the Bomb went too).
  */
-export function botTap(game: Game, rng: Rng, out: BotAction): BotAction {
-  const tx = rng.range(0, game.board.width);
-  const ty = rng.range(0, game.board.height);
-  game.noteTap();
+export function botTurn(game: Game, out: BotAction): BotAction {
+  out.bombLaunched = game.bombState === 'ready' && game.launchBomb() === 'launched';
   chooseBotAction(game, out);
   if (out.kind === 'ball') {
-    if (game.buyBall(CLASS_NAMES[out.cls]!, tx, ty) !== 'bought') out.kind = 'none';
+    game.select(CLASS_NAMES[out.cls]!);
+    if (game.summon() !== 'bought') out.kind = 'none';
   } else if (out.kind === 'node') {
     if (game.buyNode(nodeDef(out.node).id) !== 'bought') out.kind = 'none';
   }

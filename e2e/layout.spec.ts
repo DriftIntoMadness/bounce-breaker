@@ -14,6 +14,9 @@ async function expectDomMatchesLayout(page: import('@playwright/test').Page, g: 
     ['#btn-tree', g.layout.buttons.tree],
     ['#chip-basic', g.layout.buttons.chipBasic],
     ['#chip-heavy', g.layout.buttons.chipHeavy],
+    ['#btn-summon', g.layout.buttons.summon],
+    ['#btn-bomb', g.layout.buttons.bomb],
+    ['#btn-zoom', g.layout.buttons.zoom],
   ];
   for (const [sel, r] of ids) {
     if (!r) continue;
@@ -31,9 +34,9 @@ for (const [w, h] of [
 ] as const) {
   test.describe(`${w}x${h}`, () => {
     test.use({ viewport: { width: w, height: h } });
-    test('grid and frame fit, whole-number cells, buttons ≥ 44 px (criterion 33)', async ({ page }) => {
-      // Heavy unlocked so both chips are laid out.
-      await open(page, '?seed=1&nosave=1&coins=10000');
+    test('whole-number cells, Summon and Bomb ≥ 96 × 64, buttons ≥ 44 px (phase 2 criterion 33; 2b criteria 11, 24)', async ({ page }) => {
+      // Heavy and Bomb unlocked so every button is laid out.
+      await open(page, '?seed=1&nosave=1&coins=10000&bomb=1');
       await page.locator('#btn-tree').tap();
       await page.locator('button[data-node="power"]').tap();
       await page.locator('#tree-buy').tap();
@@ -44,11 +47,17 @@ for (const [w, h] of [
       const g = await game(page);
       expect(g.layout.cssWidth).toBe(w);
       expect(g.layout.cssHeight).toBe(h);
-      expect(Number.isInteger(g.layout.cellPx)).toBe(true);
-      expect(g.layout.cellPx).toBeGreaterThanOrEqual(1);
-      expect(inside(g.layout.frame, g.layout.playArea)).toBe(true);
-      expect(inside(g.layout.frame, { x: 0, y: 0, w, h })).toBe(true);
+      expect(Number.isInteger(g.camera.cellPx)).toBe(true);
+      expect(g.camera.cellPx).toBeGreaterThanOrEqual(g.camera.fitCellPx);
       expect(g.layout.buttons.chipHeavy).not.toBeNull();
+      const { summon, bomb } = g.layout.buttons;
+      expect(bomb).not.toBeNull();
+      for (const r of [summon, bomb!]) {
+        expect(r.w).toBeGreaterThanOrEqual(96);
+        expect(r.h).toBeGreaterThanOrEqual(64);
+        expect(inside(r, g.layout.bottomBar)).toBe(true);
+      }
+      expect(bomb!.x).toBeGreaterThan(summon.x + summon.w);
       for (const r of buttonRects(g)) {
         expect(r.w).toBeGreaterThanOrEqual(44);
         expect(r.h).toBeGreaterThanOrEqual(44);
@@ -75,8 +84,7 @@ test('safe areas of 40 px on all four sides keep the HUD clear of the edges (cri
     expect(r.x + r.w).toBeLessThanOrEqual(W - 40);
     expect(r.y + r.h).toBeLessThanOrEqual(H - 40);
   }
-  expect(inside(g.layout.frame, g.layout.playArea)).toBe(true);
-  expect(Number.isInteger(g.layout.cellPx)).toBe(true);
+  expect(Number.isInteger(g.camera.cellPx)).toBe(true);
   await expectDomMatchesLayout(page, g);
   await page.screenshot({ path: `${SHOTS}/layout-safe-areas-40.png` });
 });
@@ -101,11 +109,12 @@ test('resizing while paused changes no ball state; cells stay whole device pixel
     }, [w, h] as const);
     await frames(page, 3);
     const g = await game(page);
-    expect(Number.isInteger(g.layout.cellPx)).toBe(true);
-    expect(inside(g.layout.frame, g.layout.playArea)).toBe(true);
-    cells.push(g.layout.cellPx);
+    expect(Number.isInteger(g.camera.cellPx)).toBe(true);
+    expect(Number.isInteger(g.camera.originX) && Number.isInteger(g.camera.originY)).toBe(true);
+    expect(g.camera.mode).not.toBe('manual');
+    cells.push(g.camera.fitCellPx);
     expect(await snapshot(page)).toEqual(before);
     expect(g.gameTime).toBe(t0);
   }
-  expect(cells[0]).not.toBe(cells[1]); // the picture really re-fitted
+  expect(cells[0]).not.toBe(cells[1]); // the camera really re-fitted
 });

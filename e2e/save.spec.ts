@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, frames, game, gridPoint, open, snapshot, syncTap, tap, test, type GameApi } from './helpers';
+import { expect, frames, game, open, snapshot, summon, syncSummon, test, type GameApi } from './helpers';
 
 const KEY = 'bounce-breaker:save';
 
@@ -30,13 +30,13 @@ async function allHp(page: Page): Promise<number[]> {
   return page.evaluate(() => {
     const g = (window as unknown as { __game: { pixelHp(c: number, r: number): number } }).__game;
     const out: number[] = [];
-    for (let r = 0; r < 36; r++) for (let c = 0; c < 28; c++) out.push(g.pixelHp(c, r));
+    for (let r = 0; r < 40; r++) for (let c = 0; c < 40; c++) out.push(g.pixelHp(c, r));
     return out;
   });
 }
 
-test('reload restores the last save; balls regroup at the start cell (criteria 26, 27)', async ({ page, context }) => {
-  await open(page, '?seed=1&coins=20000');
+test('reload mid level 1 restores the last save (v2); balls regroup; camera starts in auto without intro (phase 2 criteria 26, 27; 2b criterion 20)', async ({ page, context }) => {
+  await open(page, '?seed=1&coins=20000&level=1');
   await page.locator('#btn-tree').tap();
   for (const id of ['power', 'heavyUnlock', 'coinValue']) {
     await page.locator(`button.node[data-node="${id}"]`).tap();
@@ -44,10 +44,9 @@ test('reload restores the last save; balls regroup at the start cell (criteria 2
   }
   await page.locator('#tree-close').tap();
   await page.locator('#chip-heavy').tap();
-  const p = await gridPoint(page, 0.3, 0.2);
-  await tap(page, p.x, p.y); // heavy
+  await summon(page); // heavy
   await page.locator('#chip-basic').tap();
-  for (let i = 0; i < 3; i++) await tap(page, p.x, p.y); // basic
+  await summon(page, 3); // basic
   await page.locator('#chip-heavy').tap(); // selection is saved
   await page.waitForTimeout(1500); // let the balls break some pixels
 
@@ -61,7 +60,7 @@ test('reload restores the last save; balls regroup at the start cell (criteria 2
   const hp = await allHp(page);
   expect(saved.pixelsLeft).toBeLessThan(saved.pixelsTotal);
 
-  // Criterion 26: only the namespaced key, version 1, every field.
+  // Only the namespaced key, version 2, every field of "Save v2".
   const storage = await page.evaluate(() => {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)!);
@@ -69,13 +68,18 @@ test('reload restores the last save; balls regroup at the start cell (criteria 2
   });
   expect(storage.keys).toEqual([KEY]);
   const d = storage.data;
-  expect(d.v).toBe(1);
-  for (const f of ['savedAt', 'coins', 'picture', 'balls', 'selected', 'seenHeavy', 'hintDone', 'tree', 'stats', 'settings']) {
+  expect(d.v).toBe(2);
+  for (const f of ['savedAt', 'coins', 'level', 'picture', 'balls', 'selected', 'seenHeavy', 'hintDone', 'tree', 'bomb', 'stats', 'settings']) {
     expect(d, f).toHaveProperty(f);
   }
-  expect(d.picture.id).toBe('p1');
-  expect(d.picture.hp).toHaveLength(28 * 36);
-  for (const f of ['pixelsBroken', 'coinsEarned', 'picturesCleared', 'ballsBought', 'taps', 'playSeconds']) expect(d.stats, f).toHaveProperty(f);
+  expect(d.level).toBe(1);
+  expect(d.picture.id).toBe('p2');
+  expect(d.bomb).toEqual({ cooldown: 0 });
+  expect(d.settings).toEqual({ sound: true });
+  for (const id of ['bombUnlock', 'blastPower', 'blastRadius', 'recharge']) expect(d.tree, id).toHaveProperty(id);
+  for (const f of ['pixelsBroken', 'coinsEarned', 'picturesCleared', 'ballsBought', 'bombsLaunched', 'taps', 'playSeconds']) {
+    expect(d.stats, f).toHaveProperty(f);
+  }
   expect(d.balls).toEqual({ basic: 3, heavy: 1 });
   await page.close();
 
@@ -93,11 +97,17 @@ test('reload restores the last save; balls regroup at the start cell (criteria 2
   expect(g.selected).toBe('heavy');
   expect(g.tree).toEqual(saved.tree);
   expect(g.tier).toBe(saved.tier);
+  expect(g.level).toBe(1);
+  expect(g.levelId).toBe('p2');
+  expect(g.camera.mode).toBe('auto');
+  expect(g.camera.cellPx).toBe(g.camera.autoCellPx);
   expect(g.picturesCleared).toBe(saved.picturesCleared);
   expect(await allHp(page2)).toEqual(hp);
   const balls = await snapshot(page2);
-  const sx = g.layout.startCell.col + 0.5;
-  const sy = g.layout.startCell.row + 0.5;
+  const sx = balls[0]!.x;
+  const sy = balls[0]!.y;
+  expect(sx % 1).toBe(0.5);
+  expect(sy % 1).toBe(0.5);
   for (const b of balls) {
     expect(b.x).toBe(sx);
     expect(b.y).toBe(sy);
@@ -119,19 +129,18 @@ test('save timing: within 1 s of a purchase, at most one write per second, every
   await recordWrites(page);
   await open(page, '?seed=1&coins=100000');
   await page.waitForTimeout(1200);
-  const p = await gridPoint(page, 0.5, 0.2);
 
   // One purchase → a write within 1 s.
   const n0 = (await writes(page)).length;
   const t = await page.evaluate(() => Date.now());
-  expect((await syncTap(page, p.x, p.y)).result).toBe('bought');
+  expect((await syncSummon(page)).result).toBe('bought');
   await page.waitForFunction((n) => (window as unknown as { __writes: { k: string }[] }).__writes.filter((x) => x.k === 'bounce-breaker:save').length > n, n0);
   const first = (await writes(page))[n0]!;
   expect(first - t).toBeLessThanOrEqual(1050);
 
   // Many purchases over 3 s → never two writes within a second.
   for (let i = 0; i < 12; i++) {
-    await tap(page, p.x, p.y);
+    await summon(page);
     await page.waitForTimeout(250);
   }
   await page.waitForTimeout(1200);

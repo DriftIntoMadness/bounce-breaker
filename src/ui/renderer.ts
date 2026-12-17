@@ -1,10 +1,10 @@
-import { HIT_FLASH_S } from '../config/balance';
+import { BOMB_RING_S, HIT_FLASH_S } from '../config/balance';
 import type { Board } from '../game/board';
 import { cellColor } from '../game/cellColor';
 import { CLS_HEAVY } from '../game/economy';
 import type { Game } from '../game/game';
+import type { Camera } from './camera';
 import type { GameLayout } from './layout';
-import { MAX_TAP_MESSAGES, type TapMessages } from './tapMessages';
 
 export const BG = '#14101f';
 export const FRAME = '#3b3156';
@@ -14,63 +14,81 @@ const BG_B = 0x1f;
 const BASIC_COLOR = '#ffffff';
 const HEAVY_COLOR = '#5a5f6e';
 const HEAVY_RIM = '#c9cfdb';
-/** Drawn ball diameters in cells (spec "Visuals"). */
+const BOMB_COLOR = '#ff8a2a';
+const BOMB_RIM = '#5a1e00';
+const RING_COLOR = '#ffd07a';
+/** Drawn diameters in cells (spec "Visuals"). */
 const BASIC_DIAMETER = 0.5;
 const HEAVY_DIAMETER = 0.7;
-const MESSAGE_FONT_CSS = 16;
-const MESSAGE_FADE_S = 0.25;
-/** Messages are drawn this far (CSS px) above the tap point so the finger doesn't hide them. */
-const MESSAGE_LIFT_CSS = 28;
+const BOMB_DIAMETER = 0.6;
 
 /**
  * Canvas 2D renderer. The picture lives in a 1-pixel-per-cell offscreen
  * canvas: only changed cells are rewritten (dirty list, hit-flash expiry,
- * collapse blink) and it is scaled up by the whole-number cell size with
- * smoothing off, which is exact and cheap. Balls are drawn from pre-rendered
- * sprites at interpolated positions. Nothing here allocates per frame.
+ * collapse blink). The camera (camera.ts) gives a whole-number cell size and
+ * origin; only the visible cell range of the offscreen board is drawn,
+ * scaled by exactly cellPx with smoothing off. Balls and the bomb are drawn
+ * from pre-rendered sprites (re-rendered into the same canvases when cellPx
+ * changes) and culled outside the play area. Nothing here allocates per
+ * frame; the board canvas is re-created only when the picture changes.
  */
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly board: Board;
-  private readonly boardCanvas: HTMLCanvasElement;
-  private readonly boardCtx: CanvasRenderingContext2D;
-  private readonly image: ImageData;
-  private readonly rgb: number[];
-  private readonly colorIndex: Uint8Array;
+  private board: Board | null = null;
+  private boardCanvas: HTMLCanvasElement;
+  private boardCtx: CanvasRenderingContext2D;
+  private image: ImageData | null = null;
+  private rgb: number[] = [];
+  private colorIndex: Uint8Array = new Uint8Array(0);
   private boardVersion = -1;
   private boardChanged = false;
   /** Cells currently drawn white by the hit flash (to redraw when it expires). */
-  private readonly flashList: Int32Array;
-  private readonly flashFlag: Uint8Array;
+  private flashList: Int32Array = new Int32Array(0);
+  private flashFlag: Uint8Array = new Uint8Array(0);
   private flashCount = 0;
   private wasCollapsing = false;
 
   private layout: GameLayout | null = null;
   private devW = 0;
   private devH = 0;
+  /** Play area, device px. */
+  private px0 = 0;
+  private py0 = 0;
+  private px1 = 0;
+  private py1 = 0;
+  /** Sprites: 0 basic, 1 heavy, 2 bomb. */
   private readonly sprites: HTMLCanvasElement[] = [];
-  private readonly spriteHalf = new Float64Array(2);
-  private messageFont = '';
-  private messageFontPx = 16;
+  private readonly spriteHalf = new Float64Array(3);
+  private spriteCell = -1;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly game: Game,
+    private readonly camera: Camera,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.board = game.board;
-    const w = this.board.width;
-    const h = this.board.height;
+    this.boardCanvas = document.createElement('canvas');
+    this.boardCtx = this.boardCanvas.getContext('2d')!;
+    this.sprites.push(document.createElement('canvas'), document.createElement('canvas'), document.createElement('canvas'));
+    this.useBoard(game.board);
+  }
+
+  /** The picture changed (level change): new offscreen board canvas and arrays. */
+  private useBoard(b: Board): void {
+    this.board = b;
+    const w = b.width;
+    const h = b.height;
     this.boardCanvas = document.createElement('canvas');
     this.boardCanvas.width = w;
     this.boardCanvas.height = h;
     this.boardCtx = this.boardCanvas.getContext('2d')!;
     this.image = this.boardCtx.createImageData(w, h);
-    this.rgb = game.picture.colorsRgb;
-    this.colorIndex = game.picture.colorIndex;
+    this.rgb = b.picture.colorsRgb;
+    this.colorIndex = b.picture.colorIndex;
     this.flashList = new Int32Array(w * h);
     this.flashFlag = new Uint8Array(w * h);
-    this.sprites.push(document.createElement('canvas'), document.createElement('canvas'));
+    this.flashCount = 0;
+    this.boardVersion = -1;
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -81,21 +99,24 @@ export class Renderer {
     }
     this.devW = devW;
     this.devH = devH;
-    const cellChanged = this.layout?.cellPx !== layout.cellPx;
     this.layout = layout;
+    const p = layout.playArea;
+    this.px0 = p.x * layout.dpr;
+    this.py0 = p.y * layout.dpr;
+    this.px1 = (p.x + p.w) * layout.dpr;
+    this.py1 = (p.y + p.h) * layout.dpr;
     this.ctx.imageSmoothingEnabled = false;
-    if (cellChanged) this.makeSprites(layout.cellPx);
-    this.messageFontPx = Math.max(10, Math.round(MESSAGE_FONT_CSS * layout.dpr));
-    this.messageFont = `bold ${this.messageFontPx}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   }
 
   private makeSprites(cell: number): void {
+    this.spriteCell = cell;
     this.drawSprite(0, Math.max(2, BASIC_DIAMETER * cell), BASIC_COLOR, null);
     this.drawSprite(1, Math.max(3, HEAVY_DIAMETER * cell), HEAVY_COLOR, HEAVY_RIM);
+    this.drawSprite(2, Math.max(3, BOMB_DIAMETER * cell), BOMB_COLOR, BOMB_RIM);
   }
 
-  private drawSprite(cls: number, diameter: number, fill: string, rim: string | null): void {
-    const c = this.sprites[cls]!;
+  private drawSprite(k: number, diameter: number, fill: string, rim: string | null): void {
+    const c = this.sprites[k]!;
     const size = Math.ceil(diameter) + 2;
     c.width = size;
     c.height = size;
@@ -112,17 +133,17 @@ export class Renderer {
       g.fillStyle = fill;
       g.fill();
     }
-    this.spriteHalf[cls] = size / 2;
+    this.spriteHalf[k] = size / 2;
   }
 
   // ------------------------------------------------------------ board
 
   private writeCell(i: number, gameTime: number, collapsing: boolean): void {
-    const b = this.board;
+    const b = this.board!;
     const ci = this.colorIndex[i]!;
     const hp = b.hp[i]!;
     const color = hp > 0 && ci < this.rgb.length ? cellColor(this.rgb[ci]!, hp, b.maxHp[i]!, b.lastHit[i]!, gameTime, collapsing) : -1;
-    const d = this.image.data;
+    const d = this.image!.data;
     const o = i * 4;
     if (color < 0) {
       d[o] = BG_R;
@@ -143,7 +164,8 @@ export class Renderer {
   }
 
   private updateBoard(): void {
-    const b = this.board;
+    if (this.game.board !== this.board) this.useBoard(this.game.board);
+    const b = this.board!;
     const t = this.game.gameTime;
     const collapsing = b.collapsing;
     const n = b.width * b.height;
@@ -175,31 +197,53 @@ export class Renderer {
     }
     this.wasCollapsing = collapsing;
     if (this.boardChanged) {
-      this.boardCtx.putImageData(this.image, 0, 0);
+      this.boardCtx.putImageData(this.image!, 0, 0);
       this.boardChanged = false;
     }
   }
 
   // ------------------------------------------------------------ frame
 
-  render(alpha: number, messages: TapMessages): void {
+  render(alpha: number): void {
     const l = this.layout;
     if (!l) return;
     this.updateBoard();
+    const cam = this.camera;
+    const cell = cam.cellPx;
+    if (cell !== this.spriteCell) this.makeSprites(cell);
     const ctx = this.ctx;
-    const cell = l.cellPx;
-    const bw = this.board.width;
-    const bh = this.board.height;
-    const gx = l.gridDevX;
-    const gy = l.gridDevY;
+    const b = this.board!;
+    const bw = b.width;
+    const bh = b.height;
+    const gx = cam.originX;
+    const gy = cam.originY;
 
+    ctx.globalAlpha = 1;
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, this.devW, this.devH);
-    ctx.fillStyle = FRAME;
-    ctx.fillRect(gx - cell, gy - cell, (bw + 2) * cell, (bh + 2) * cell);
-    ctx.drawImage(this.boardCanvas, gx, gy, bw * cell, bh * cell);
+    // Frame ring (only the visible part matters; the canvas clips the rest).
+    const fx0 = Math.max(gx - cell, this.px0 - cell);
+    const fy0 = Math.max(gy - cell, this.py0 - cell);
+    const fx1 = Math.min(gx + (bw + 1) * cell, this.px1 + cell);
+    const fy1 = Math.min(gy + (bh + 1) * cell, this.py1 + cell);
+    if (fx1 > fx0 && fy1 > fy0) {
+      ctx.fillStyle = FRAME;
+      ctx.fillRect(fx0, fy0, fx1 - fx0, fy1 - fy0);
+    }
+    // Visible cells of the board only.
+    let c0 = Math.floor((this.px0 - gx) / cell);
+    let r0 = Math.floor((this.py0 - gy) / cell);
+    let c1 = Math.ceil((this.px1 - gx) / cell);
+    let r1 = Math.ceil((this.py1 - gy) / cell);
+    if (c0 < 0) c0 = 0;
+    if (r0 < 0) r0 = 0;
+    if (c1 > bw) c1 = bw;
+    if (r1 > bh) r1 = bh;
+    if (c1 > c0 && r1 > r0) {
+      ctx.drawImage(this.boardCanvas, c0, r0, c1 - c0, r1 - r0, gx + c0 * cell, gy + r0 * cell, (c1 - c0) * cell, (r1 - r0) * cell);
+    }
 
-    // Balls, interpolated between the last two fixed steps.
+    // Balls, interpolated between the last two fixed steps; culled outside the play area.
     const balls = this.game.balls;
     const sprites = this.sprites;
     const half = this.spriteHalf;
@@ -207,43 +251,37 @@ export class Renderer {
     const by = balls.y;
     const px = balls.prevX;
     const py = balls.prevY;
+    const x0 = this.px0;
+    const y0 = this.py0;
+    const x1 = this.px1;
+    const y1 = this.py1;
     for (let i = 0; i < balls.count; i++) {
       const c = balls.cls[i] === CLS_HEAVY ? 1 : 0;
-      const x = px[i]! + (bx[i]! - px[i]!) * alpha;
-      const y = py[i]! + (by[i]! - py[i]!) * alpha;
-      ctx.drawImage(sprites[c]!, Math.round(gx + x * cell - half[c]!), Math.round(gy + y * cell - half[c]!));
+      const hs = half[c]!;
+      const x = gx + (px[i]! + (bx[i]! - px[i]!) * alpha) * cell;
+      const y = gy + (py[i]! + (by[i]! - py[i]!) * alpha) * cell;
+      if (x + hs < x0 || x - hs > x1 || y + hs < y0 || y - hs > y1) continue;
+      ctx.drawImage(sprites[c]!, Math.round(x - hs), Math.round(y - hs));
     }
 
-    this.drawMessages(messages, l.dpr);
-  }
-
-  private drawMessages(m: TapMessages, dpr: number): void {
-    const ctx = this.ctx;
-    let any = false;
-    for (let i = 0; i < MAX_TAP_MESSAGES; i++) {
-      const left = m.left[i]!;
-      if (left <= 0) continue;
-      if (!any) {
-        any = true;
-        ctx.font = this.messageFont;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = Math.max(2, Math.round(4 * dpr));
-        ctx.strokeStyle = BG;
-        ctx.fillStyle = '#ffffff';
-      }
-      const text = m.text[i]!;
-      // Keep the text on screen near the edges (rough width, no measureText allocation).
-      const halfW = text.length * this.messageFontPx * 0.32;
-      let x = m.x[i]! * dpr;
-      if (x < halfW + 4) x = halfW + 4;
-      if (x > this.devW - halfW - 4) x = this.devW - halfW - 4;
-      const y = (m.y[i]! - MESSAGE_LIFT_CSS) * dpr;
-      ctx.globalAlpha = left < MESSAGE_FADE_S ? left / MESSAGE_FADE_S : 1;
-      ctx.strokeText(text, x, y);
-      ctx.fillText(text, x, y);
+    // Bomb and the explosion ring.
+    const bomb = this.game.bomb;
+    if (bomb.active) {
+      const hs = half[2]!;
+      const x = gx + (bomb.prevX + (bomb.x - bomb.prevX) * alpha) * cell;
+      const y = gy + (bomb.prevY + (bomb.y - bomb.prevY) * alpha) * cell;
+      ctx.drawImage(sprites[2]!, Math.round(x - hs), Math.round(y - hs));
     }
-    if (any) ctx.globalAlpha = 1;
+    const age = this.game.gameTime - bomb.ringTime;
+    if (age >= 0 && age < BOMB_RING_S) {
+      const k = age / BOMB_RING_S;
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = RING_COLOR;
+      ctx.lineWidth = Math.max(1, Math.round(cell / 8));
+      ctx.beginPath();
+      ctx.arc(gx + bomb.ringX * cell, gy + bomb.ringY * cell, Math.max(0.5, bomb.ringRadius * k * cell), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
   }
 }

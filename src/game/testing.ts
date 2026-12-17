@@ -32,6 +32,7 @@ export function makeGame(w: number, h: number, sc: number, sr: number, pixels: A
   const game = new Game(pic);
   if (empty) {
     game.board.hp.fill(0);
+    game.board.recount();
     game.board.pixelsLeft = 0;
   }
   return game;

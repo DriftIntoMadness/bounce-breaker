@@ -26,7 +26,15 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      # Previews (owner rule): the smoke test must pass to deploy.
+      - run: npm run e2e:smoke
+        env:
+          CI: 'true'
+      # The full suite always runs and reports, but doesn't block a preview.
+      # Phase gates still require it to pass (see docs/TEAM.md).
+      - name: Full e2e (non-blocking)
+        run: npm run e2e
+        continue-on-error: true
         env:
           CI: 'true'
       - uses: actions/upload-artifact@v7

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LAUNCH_ANGLE_DEG, MAX_BALLS } from '../config/balance';
+import { MAX_BALLS } from '../config/balance';
+import { RESCUE_ANGLE_DEG } from './direction';
 import { picture1 } from '../levels/picture1';
 import type { Direction } from './direction';
 import { CLS_BASIC, CLS_HEAVY, HALF_SIZE } from './economy';
@@ -234,7 +235,7 @@ describe('rescue of non-finite balls', () => {
       expect(g.balls.prevY[0]).toBe(g.board.startY);
       expect(g.balls.sx[0]).toBe(1);
       expect(g.balls.sy[0]).toBe(-1);
-      expect(g.balls.angle[0]).toBe(DEFAULT_LAUNCH_ANGLE_DEG);
+      expect(g.balls.angle[0]).toBe(RESCUE_ANGLE_DEG);
       const b = g.ballsSnapshot()[0]!;
       expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(g.derived.speedBasic, 12);
       expect(Number.isFinite(g.balls.x[0])).toBe(true);

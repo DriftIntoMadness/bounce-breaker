@@ -1,3 +1,5 @@
+import { SUMMON_SECTORS } from '../config/balance';
+import { sectorOf } from './direction';
 import { collapseThreshold, tierHpMult } from './economy';
 import type { Picture } from './picture';
 
@@ -38,6 +40,16 @@ export class Board {
   /** Bumped whenever every cell changed (rebuild, load, reset): the renderer redraws everything. */
   version = 0;
 
+  /** Summon sector (0..15) of every cell, around the start-cell centre. Fixed per picture. */
+  readonly sector: Uint8Array;
+  /** Live pixels (HP > 0) per sector. */
+  readonly sectorCount: Int32Array;
+  /** Bounds (cells, inclusive) of the start cell and every pixel broken since the picture was built. */
+  openMinCol = 0;
+  openMaxCol = 0;
+  openMinRow = 0;
+  openMaxRow = 0;
+
   constructor(picture: Picture) {
     this.picture = picture;
     this.width = picture.width;
@@ -52,6 +64,11 @@ export class Board {
     this.lastHit = new Float64Array(n).fill(NEVER);
     this.dirtyList = new Int32Array(n);
     this.dirtyFlag = new Uint8Array(n);
+    this.sector = new Uint8Array(n);
+    this.sectorCount = new Int32Array(SUMMON_SECTORS);
+    for (let r = 0; r < this.height; r++) {
+      for (let c = 0; c < this.width; c++) this.sector[r * this.width + c] = sectorOf(c + 0.5, r + 0.5, this.startX, this.startY);
+    }
     this.rebuild(1);
   }
 
@@ -61,6 +78,7 @@ export class Board {
     this.hp.set(this.maxHp);
     this.pixelsLeft = this.pixelsTotal;
     this.lastHit.fill(NEVER);
+    this.recount();
     this.allChanged();
   }
 
@@ -83,7 +101,33 @@ export class Board {
     }
     this.pixelsLeft = left;
     this.lastHit.fill(NEVER);
+    this.recount();
     this.allChanged();
+  }
+
+  /** Recomputes sector counts and opened bounds from the HP array. */
+  recount(): void {
+    const w = this.width;
+    this.sectorCount.fill(0);
+    this.openMinCol = this.openMaxCol = this.picture.startCol;
+    this.openMinRow = this.openMaxRow = this.picture.startRow;
+    for (let i = 0; i < this.hp.length; i++) {
+      if (this.hp[i]! > 0) this.sectorCount[this.sector[i]!]!++;
+      else if (this.maxHp[i]! > 0) this.extendOpen(i % w, (i / w) | 0);
+    }
+  }
+
+  /** Pixel cell i just broke: one fewer live pixel in its sector, opened bounds grow. O(1). */
+  noteBroken(i: number): void {
+    this.sectorCount[this.sector[i]!]!--;
+    this.extendOpen(i % this.width, (i / this.width) | 0);
+  }
+
+  private extendOpen(c: number, r: number): void {
+    if (c < this.openMinCol) this.openMinCol = c;
+    if (c > this.openMaxCol) this.openMaxCol = c;
+    if (r < this.openMinRow) this.openMinRow = r;
+    if (r > this.openMaxRow) this.openMaxRow = r;
   }
 
   get collapsing(): boolean {

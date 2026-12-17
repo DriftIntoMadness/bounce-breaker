@@ -1,10 +1,11 @@
 /**
  * Screen layout of the game screen (docs/specs/phase2-core.md "Screens and
- * HUD layout" and "Visuals"). Pure: computed once per resize, not per frame.
+ * HUD layout", changed by docs/specs/phase2b-camera-summon-levels-sound.md
+ * "Summon button / Layout"). Pure: computed once per resize (or when a
+ * button appears), not per frame. The picture itself is placed by the
+ * camera (camera.ts), not here.
  *
- * Rects are CSS px relative to the viewport. The grid is placed in device
- * pixels (whole-number cell size, whole-number origin) so pixel art stays
- * crisp; its CSS rect is the device rect divided by `dpr`.
+ * Rects are CSS px relative to the viewport.
  */
 export interface Rect {
   x: number;
@@ -20,40 +21,54 @@ export interface Insets {
   left: number;
 }
 
+export interface GameButtons {
+  pause: Rect;
+  tree: Rect;
+  chipBasic: Rect;
+  chipHeavy: Rect | null;
+  summon: Rect;
+  /** null until the Bomb is unlocked. */
+  bomb: Rect | null;
+  /** Rect of the zoom button ("Show all" / "Follow"); the HUD hides it when not needed. */
+  zoom: Rect;
+}
+
 export interface GameLayout {
   cssWidth: number;
   cssHeight: number;
   /** Device px per CSS px (canvas backing store ÷ CSS size). */
   dpr: number;
-  /** Cell size in device px (whole number ≥ 1). */
-  cellPx: number;
-  /** Grid (without frame), CSS px. */
-  grid: Rect;
-  /** Grid + 1-cell frame, CSS px. */
-  frame: Rect;
-  /** Grid top-left in device px (whole numbers). */
-  gridDevX: number;
-  gridDevY: number;
-  startCell: { col: number; row: number };
   topBar: Rect;
   bottomBar: Rect;
-  /** Everything between the bars (taps here buy balls). */
+  /** Everything between the bars (the camera view; taps here buy nothing). */
   playArea: Rect;
   /** Coin display and progress bar areas inside the top bar. */
   coins: Rect;
   progress: Rect;
-  buttons: { pause: Rect; tree: Rect; chipBasic: Rect; chipHeavy: Rect | null };
+  buttons: GameButtons;
+  /** "Need <price>" / "Max balls" text, centred above Summon (bottom edge 8 px above it). */
+  messageRect: Rect;
+  /** "Ready in Ns" text above the Bomb button (null until unlocked). */
+  bombMessageRect: Rect | null;
+  /** First-launch hint "Tap Summon!" just above Summon. */
+  hint: Rect;
 }
 
 export const TOP_BAR_H = 56;
-export const BOTTOM_BAR_H = 72;
+/** Row A (chips + tree) 56, gap 8, row B (Summon/Bomb) 64, margin 8. */
+export const BOTTOM_BAR_H = 136;
+export const ROW_A_H = 56;
+export const ROW_B_H = 64;
 export const PAUSE_SIZE = 44;
 export const TREE_BUTTON_SIZE = 56;
 export const CHIP_MIN_W = 120;
 export const CHIP_MAX_W = 140;
 export const CHIP_H = 56;
-/** Gap between grid frame and play-area edge (spec: 8 CSS px per side). */
-export const GRID_MARGIN = 8;
+/** Share of row B the Bomb button takes once unlocked. */
+export const BOMB_SHARE = 0.35;
+export const ZOOM_BUTTON_W = 96;
+export const ZOOM_BUTTON_H = 44;
+export const MESSAGE_H = 32;
 const BAR_PAD = 8;
 
 export interface LayoutInput {
@@ -62,21 +77,17 @@ export interface LayoutInput {
   /** Device px per CSS px. */
   dpr: number;
   insets: Insets;
-  gridW: number;
-  gridH: number;
-  startCol: number;
-  startRow: number;
   /** Heavy chip shown (Heavy class unlocked). */
   heavyChip: boolean;
+  /** Bomb button shown (Bomb unlocked). */
+  bombButton: boolean;
 }
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 
-/** Largest whole cell size (device px) so (W + 2) × (H + 2) cells fit the play area minus margins. */
-export function fitCell(playW: number, playH: number, dpr: number, gridW: number, gridH: number): number {
-  const availW = Math.floor((playW - 2 * GRID_MARGIN) * dpr + 1e-6);
-  const availH = Math.floor((playH - 2 * GRID_MARGIN) * dpr + 1e-6);
-  return Math.max(1, Math.min(Math.floor(availW / (gridW + 2)), Math.floor(availH / (gridH + 2))));
+/** Message rect: centred above `b`, bottom edge 8 CSS px above its top. */
+function above(b: Rect, h: number): Rect {
+  return rect(b.x, b.y - BAR_PAD - h, b.w, h);
 }
 
 export function computeLayout(inp: LayoutInput): GameLayout {
@@ -99,45 +110,42 @@ export function computeLayout(inp: LayoutInput): GameLayout {
   const progX = coins.x + coins.w + 8;
   const progress = rect(progX, topBar.y + 8, Math.max(0, pause.x - 12 - progX), TOP_BAR_H - 16);
 
-  // Bottom bar: chips left, tree button right.
-  const tree = rect(
-    bottomBar.x + bottomBar.w - BAR_PAD - TREE_BUTTON_SIZE,
-    bottomBar.y + (BOTTOM_BAR_H - TREE_BUTTON_SIZE) / 2,
-    TREE_BUTTON_SIZE,
-    TREE_BUTTON_SIZE,
-  );
+  // Row A: chips left, tree button right.
+  const rowAY = bottomBar.y;
+  const tree = rect(bottomBar.x + bottomBar.w - BAR_PAD - TREE_BUTTON_SIZE, rowAY, TREE_BUTTON_SIZE, TREE_BUTTON_SIZE);
   const chipCount = inp.heavyChip ? 2 : 1;
   const chipSpace = tree.x - BAR_PAD - (bottomBar.x + BAR_PAD) - BAR_PAD * (chipCount - 1);
   const chipW = Math.floor(Math.min(CHIP_MAX_W, Math.max(CHIP_MIN_W, chipSpace / chipCount)));
-  const chipY = bottomBar.y + (BOTTOM_BAR_H - CHIP_H) / 2;
-  const chipBasic = rect(bottomBar.x + BAR_PAD, chipY, chipW, CHIP_H);
-  const chipHeavy = inp.heavyChip ? rect(chipBasic.x + chipW + BAR_PAD, chipY, chipW, CHIP_H) : null;
+  const chipBasic = rect(bottomBar.x + BAR_PAD, rowAY, chipW, CHIP_H);
+  const chipHeavy = inp.heavyChip ? rect(chipBasic.x + chipW + BAR_PAD, rowAY, chipW, CHIP_H) : null;
 
-  // Grid: whole device-pixel cells, centred in the play area.
-  const cell = fitCell(playArea.w, playArea.h, dpr, inp.gridW, inp.gridH);
-  const frameDevW = (inp.gridW + 2) * cell;
-  const frameDevH = (inp.gridH + 2) * cell;
-  const frameDevX = Math.round(playArea.x * dpr + (playArea.w * dpr - frameDevW) / 2);
-  const frameDevY = Math.round(playArea.y * dpr + (playArea.h * dpr - frameDevH) / 2);
-  const gridDevX = frameDevX + cell;
-  const gridDevY = frameDevY + cell;
+  // Row B: Summon (full width, or left part next to the Bomb).
+  const rowBY = rowAY + ROW_A_H + BAR_PAD;
+  const rowX = bottomBar.x + BAR_PAD;
+  const rowW = Math.max(0, bottomBar.w - 2 * BAR_PAD);
+  let summon = rect(rowX, rowBY, rowW, ROW_B_H);
+  let bomb: Rect | null = null;
+  if (inp.bombButton) {
+    const bombW = Math.floor(rowW * BOMB_SHARE);
+    summon = rect(rowX, rowBY, rowW - bombW - BAR_PAD, ROW_B_H);
+    bomb = rect(rowX + rowW - bombW, rowBY, bombW, ROW_B_H);
+  }
+
+  const zoom = rect(playArea.x + playArea.w - BAR_PAD - ZOOM_BUTTON_W, playArea.y + BAR_PAD, ZOOM_BUTTON_W, ZOOM_BUTTON_H);
 
   return {
     cssWidth: W,
     cssHeight: H,
     dpr,
-    cellPx: cell,
-    grid: rect(gridDevX / dpr, gridDevY / dpr, (inp.gridW * cell) / dpr, (inp.gridH * cell) / dpr),
-    frame: rect(frameDevX / dpr, frameDevY / dpr, frameDevW / dpr, frameDevH / dpr),
-    gridDevX,
-    gridDevY,
-    startCell: { col: inp.startCol, row: inp.startRow },
     topBar,
     bottomBar,
     playArea,
     coins,
     progress,
-    buttons: { pause, tree, chipBasic, chipHeavy },
+    buttons: { pause, tree, chipBasic, chipHeavy, summon, bomb, zoom },
+    messageRect: above(summon, MESSAGE_H),
+    bombMessageRect: bomb ? above(bomb, MESSAGE_H) : null,
+    hint: above(summon, 40),
   };
 }
 
@@ -145,4 +153,9 @@ export function computeLayout(inp: LayoutInput): GameLayout {
 export function inPlayArea(l: GameLayout, x: number, y: number): boolean {
   const p = l.playArea;
   return x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h;
+}
+
+/** True if CSS point (x, y) is inside rect r. */
+export function inRect(r: Rect, x: number, y: number): boolean {
+  return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }

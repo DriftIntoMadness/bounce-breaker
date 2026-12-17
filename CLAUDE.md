@@ -12,6 +12,8 @@ Mobile incremental game: a ball bounces inside a pixel-art picture and breaks it
 
 Complete beginner: has never coded or used git. He plays builds on his Android phone and gives feedback. Explain every step in plain language. Never ask him to edit code or config. Only come to him for the cases listed in TEAM_SETUP.md ("When to come to the user").
 
+**Previews (his standing rule, 2026-12-17):** split every big task block into small pieces; after each piece passes `npm run check:fast` + `npm run e2e:smoke`, commit and push to `main` so the live site updates as a preview (CI still runs the full checks before deploying), and tell him what to try. Give an ETA at the start of every task block. Phase-end QA/review gates still apply.
+
 ## Commands
 
 - `npm run dev` – local dev server (also reachable from a phone on the same Wi-Fi)

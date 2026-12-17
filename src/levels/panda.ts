@@ -1,53 +1,56 @@
 import type { PictureDef } from './types';
 
 /**
- * Panda: a round panda face with shoulders.
- * Outline k = HP 12. Soft glow l (bright muzzle) around S = HP 1.
- * 28 x 34, 753 pixels, total base HP 4528.
+ * Panda: a round panda face with shoulders, in front of a soft bamboo-green backdrop so the
+ * dark fur and outline read on the dark game background.
+ * Outline k = HP 12, backdrop rim d and fur b = HP 6. Soft glow l (bright muzzle) around S = HP 1.
+ * 28 x 34, 951 pixels, total base HP 4688.
  */
 export const panda: PictureDef = {
   id: 'panda',
   name: 'Panda',
   palette: {
     k: { color: '#1b1824', hp: 12 }, // outline and eyes, near black
-    b: { color: '#45414f', hp: 9 }, // black fur
+    b: { color: '#57526b', hp: 6 }, // black fur, lifted to a visible charcoal
     g: { color: '#aeb0c4', hp: 6 }, // fur shadow, cool grey
-    w: { color: '#e9e7e1', hp: 3 }, // white fur
+    w: { color: '#eeece6', hp: 3 }, // white fur
     l: { color: '#fffbf0', hp: 1 }, // soft glow on the muzzle around the start cell (also eye shine)
     p: { color: '#f29bb0', hp: 2 }, // pink cheeks
+    m: { color: '#8fd3a0', hp: 2 }, // bamboo-green backdrop disc
+    d: { color: '#4f9a68', hp: 6 }, // backdrop rim, deeper green
   },
   rows: [
-    '............................',
-    '...kkkk..............kkkk...',
-    '..kbbbbk............kbbbbk..',
-    '.kbbbbbbk..........kbbbbbbk.',
-    '.kbbbbbbk..kkkkkk..kbbbbbbk.',
-    '.kbbbbbbwkkwwwwwwkkwbbbbbbk.',
-    '.kbbbbwwwwwwwwwwwwwwwwbbbbk.',
-    '.kbbbwwwwwwwwwwwwwwwwwwbbbk.',
-    '..kbwwwwwwwwwwwwwwwwwwwwbk..',
-    '...kwwwwwwwwwwwwwwwwwwwwk...',
-    '..kwwwwwwwwwwwwwwwwwwwwwwk..',
-    '..kwwwwwwwwwlllllwwwwwwwwk..',
-    '.kwwwwwwbwwlllllllwbwwwwwwk.',
-    '.kwwwwbbbbllllllllbbbbwwwwk.',
-    '.kwwwbbbbbllllllllbbbbbwwwk.',
-    '.kwwwbblkbllllSlllbbklbwwwk.',
-    '.kwwwbbkkbllllllllbbkkbwwwk.',
-    '.kwwwbbbbbllllllllbbbbbwwwk.',
-    '.kwwwbbbbwwlllllllwbbbbwwwk.',
-    '..kwwwbwwwwwlbbblwwwwbwwwk..',
-    '..kgwwwwwppwwwbwwwppwwwwgk..',
-    '...kwwwwwwwwkwkwkwwwwwwwk...',
-    '....kgwwwwwwwkwkwwwwwwgk....',
-    '.....kgwwwwwwwwwwwwwwgk.....',
-    '......kggwwwwwwwwwwggk......',
-    '......kwggggggggggggwk......',
-    '....kkbwwwwwggggwwwwwbkk....',
-    '...kbbbbwwwwwwwwwwwwbbbbk...',
-    '..kbbbbbwwwwwwwwwwwwbbbbbk..',
-    '.kbbbbbbwwwwwwwwwwwwbbbbbbk.',
-    '.kbbbbbbbwwwwwwwwwwbbbbbbbk.',
+    'dddddddddddddddddddddddddddd',
+    'dmmkkkkmmmmmmmmmmmmmmkkkkmmd',
+    'dmkbbbbkmmmmmmmmmmmmkbbbbkmd',
+    'dkbbbbbbkmmmmmmmmmmkbbbbbbkd',
+    'dkbbbbbbkmmkkkkkkmmkbbbbbbkd',
+    'dkbbbbbbwkkwwwwwwkkwbbbbbbkd',
+    'dkbbbbwwwwwwwwwwwwwwwwbbbbkd',
+    'dkbbbwwwwwwwwwwwwwwwwwwbbbkd',
+    'dmkbwwwwwwwwwwwwwwwwwwwwbkmd',
+    'dmmkwwwwwwwwwwwwwwwwwwwwkmmd',
+    'dmkwwwwwwwwwwwwwwwwwwwwwwkmd',
+    'dmkwwwwwwwwwlllllwwwwwwwwkmd',
+    'dkwwwwwwbwwlllllllwbwwwwwwkd',
+    'dkwwwwbbbbllllllllbbbbwwwwkd',
+    'dkwwwbbbbbllllllllbbbbbwwwkd',
+    'dkwwwbblkbllllSlllbbklbwwwkd',
+    'dkwwwbbkkbllllllllbbkkbwwwkd',
+    'dkwwwbbbbbllllllllbbbbbwwwkd',
+    'dkwwwbbbbwwlllllllwbbbbwwwkd',
+    'dmkwwwbwwwwwlbbblwwwwbwwwkmd',
+    'dmkgwwwwwppwwwbwwwppwwwwgkmd',
+    'dmmkwwwwwwwwkwkwkwwwwwwwkmmd',
+    'dmmmkgwwwwwwwkwkwwwwwwgkmmmd',
+    'dmmmmkgwwwwwwwwwwwwwwgkmmmmd',
+    'dmmmmmkggwwwwwwwwwwggkmmmmmd',
+    'dmmmmmkwggggggggggggwkmmmmmd',
+    'dmmmkkbwwwwwggggwwwwwbkkmmmd',
+    'dmmkbbbbwwwwwwwwwwwwbbbbkmmd',
+    'dmkbbbbbwwwwwwwwwwwwbbbbbkmd',
+    'dkbbbbbbwwwwwwwwwwwwbbbbbbkd',
+    'dkbbbbbbbwwwwwwwwwwbbbbbbbkd',
     'kbbbbbbbbwwwwwwwwwwbbbbbbbbk',
     'kbbbbbbbbbwwwwwwwwbbbbbbbbbk',
     'kkkkkkkkkkkkkkkkkkkkkkkkkkkk',

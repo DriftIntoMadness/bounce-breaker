@@ -40,12 +40,13 @@ describe('formatMult / formatDamage', () => {
 describe('nodeEffect (spec phase 2c panel lines)', () => {
   // Golden: the literal examples in docs/specs/phase2c-runs-economy.md, valid with the spec numbers.
   const specNumbers =
-    POWER_MULT_PER_LEVEL === 1.18 &&
-    COIN_VALUE_MULT_PER_LEVEL === 1.08 &&
-    BALL_HP === 60 &&
-    TOUGHNESS_PER_LEVEL === 0.1 &&
-    HEAVY_DAMAGE_MULT === 3 &&
-    HEAVY_IMPACT_PER_LEVEL === 0.1;
+    // Widened to number: these constants are literal-typed and get retuned.
+    (POWER_MULT_PER_LEVEL as number) === 1.18 &&
+    (COIN_VALUE_MULT_PER_LEVEL as number) === 1.08 &&
+    (BALL_HP as number) === 60 &&
+    (TOUGHNESS_PER_LEVEL as number) === 0.1 &&
+    (HEAVY_DAMAGE_MULT as number) === 3 &&
+    (HEAVY_IMPACT_PER_LEVEL as number) === 0.1;
   it.skipIf(!specNumbers)('golden: matches the spec examples', () => {
     expect(nodeEffect(view({ power: 1 }), 'power')).toBe('Damage 1.18 → 1.39');
     expect(nodeEffect(view({ coinValue: 1 }), 'coinValue')).toBe('Coins ×1.08 → ×1.17');

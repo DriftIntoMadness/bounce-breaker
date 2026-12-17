@@ -13,7 +13,7 @@ export const STEP_HZ = 120;
 /** Max distance (cells) a ball moves in one sub-step. Prevents tunnelling. */
 export const MAX_SUBSTEP_CELLS = 0.25;
 /** Basic ball speed, cells per game second, before upgrades. */
-export const BALL_SPEED = 6;
+export const BALL_SPEED = 8;
 /** Basic ball collision box half-size, cells (drawn as a circle of diameter 0.5). */
 export const BASIC_HALF_SIZE = 0.25;
 /** Heavy ball collision box half-size, cells (drawn diameter 0.7). */
@@ -21,7 +21,7 @@ export const HEAVY_HALF_SIZE = 0.35;
 /** Heavy speed relative to basic. */
 export const HEAVY_SPEED_MULT = 0.75;
 /** Heavy damage = floor(Power × this × (1 + HEAVY_IMPACT_PER_LEVEL × Heavy Impact level)). */
-export const HEAVY_DAMAGE_MULT = 3;
+export const HEAVY_DAMAGE_MULT = 2;
 
 // ---------------------------------------------------------------- directions
 
@@ -71,7 +71,7 @@ export const HEAVY_BALL_GROWTH = 1.35;
 /** Bounces a ball survives at Toughness 0 (ball HP). */
 export const BALL_HP = 60;
 /** Ball HP factor per Toughness level (additive). */
-export const TOUGHNESS_PER_LEVEL = 0.1;
+export const TOUGHNESS_PER_LEVEL = 0.05;
 /** Balls wear on tier 0 (the tutorial). */
 export const TUTORIAL_WEAR = false;
 
@@ -84,7 +84,7 @@ export const BREAK_BONUS_MULT = 1;
 /** Win bonus = this × total max HP at that tier (before the coin multiplier). */
 export const CLEAR_BONUS_FRACTION = 0.5;
 /** Tier 0 (tutorial) win bonus fraction. */
-export const TUTORIAL_CLEAR_BONUS_FRACTION = 3.0;
+export const TUTORIAL_CLEAR_BONUS_FRACTION = 4.5;
 
 // ---------------------------------------------------------------- tiers and maps (phase 2c)
 
@@ -114,13 +114,13 @@ export const TIERS_PER_MAP = 2;
 /** Total HP of tier 1. */
 export const TIER_HP_BASE = 900;
 /** HP growth per tier up to TIER_HP_LATE_FROM. */
-export const TIER_HP_GROWTH = 1.38;
+export const TIER_HP_GROWTH = 1.37;
 /** Tier after which the late growth applies. */
 export const TIER_HP_LATE_FROM = 30;
 /** HP growth per tier after TIER_HP_LATE_FROM. */
-export const TIER_HP_LATE_GROWTH = 1.4;
+export const TIER_HP_LATE_GROWTH = 1.33;
 /** Extra HP on each map's second (even) tier. */
-export const MAP_FINAL_TIER_HP_MULT = 1.5;
+export const MAP_FINAL_TIER_HP_MULT = 1.2;
 
 // ---------------------------------------------------------------- runs (phase 2c)
 
@@ -256,16 +256,16 @@ export interface TreeNodeDef {
  */
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
-  { id: 'power', base: 75, growth: 1.45, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'toughness', base: 100, growth: 1.6, max: 10, parent: 'root', parentLevel: 1 },
-  { id: 'speed', base: 125, growth: 1.8, max: 10, parent: 'root', parentLevel: 1 },
-  { id: 'coinValue', base: 150, growth: 1.6, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'bulk', base: 200, growth: 1.9, max: 15, parent: 'coinValue', parentLevel: 1 },
+  { id: 'power', base: 200, growth: 1.5, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'toughness', base: 100, growth: 2.4, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'speed', base: 125, growth: 2.1, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'coinValue', base: 150, growth: 1.8, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'bulk', base: 200, growth: 2.5, max: 15, parent: 'coinValue', parentLevel: 1 },
   { id: 'extraBall', base: 750, growth: 4, max: 4, parent: 'bulk', parentLevel: 1 },
   { id: 'bombUnlock', base: 300, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
-  { id: 'blastPower', base: 400, growth: 1.7, max: 20, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'blastPower', base: 400, growth: 2.2, max: 20, parent: 'bombUnlock', parentLevel: 1 },
   { id: 'blastRadius', base: 1500, growth: 2.6, max: 5, parent: 'blastPower', parentLevel: 1 },
-  { id: 'recharge', base: 1000, growth: 2.2, max: 8, parent: 'bombUnlock', parentLevel: 1 },
-  { id: 'heavyUnlock', base: 2500, growth: 1, max: 1, parent: 'power', parentLevel: 5 },
+  { id: 'recharge', base: 1000, growth: 2.8, max: 8, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'heavyUnlock', base: 6000, growth: 1, max: 1, parent: 'power', parentLevel: 5 },
   { id: 'heavyImpact', base: 3000, growth: 1.6, max: 100, parent: 'heavyUnlock', parentLevel: 1 },
 ];

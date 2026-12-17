@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { BALL_SPEED, BULK_DISCOUNT_PER_LEVEL, HEAVY_SPEED_MULT, SPEED_PER_LEVEL } from '../config/balance';
+import {
+  BALL_HP,
+  BALL_SPEED,
+  BASIC_FREE_BALLS,
+  BLAST_POWER_PER_LEVEL,
+  BOMB_DAMAGE_MULT,
+  BULK_DISCOUNT_PER_LEVEL,
+  COIN_VALUE_MULT_PER_LEVEL,
+  EXTRA_BALL_PER_LEVEL,
+  HEAVY_DAMAGE_MULT,
+  HEAVY_IMPACT_PER_LEVEL,
+  HEAVY_SPEED_MULT,
+  POWER_MULT_PER_LEVEL,
+  SPEED_PER_LEVEL,
+  TOUGHNESS_PER_LEVEL,
+} from '../config/balance';
 import {
   computeDerived,
   freshTreeLevels,
@@ -71,11 +86,14 @@ describe('skill tree', () => {
     }
   });
 
-  // Golden values (phase 2c criterion 19). Update together with the Power row of TREE_NODES.
-  it('golden: Power costs 75, 109, 158', () => {
-    expect(nodeCostAt(NODE_POWER, 0)).toBe(75);
-    expect(nodeCostAt(NODE_POWER, 1)).toBe(109);
-    expect(nodeCostAt(NODE_POWER, 2)).toBe(158);
+  // Golden rounding guards (independent of the tuning): .5 rounds up, costs are at least 1.
+  it('golden: cost rounding', () => {
+    for (let i = 0; i < NODE_COUNT; i++) {
+      if (i === NODE_ROOT) continue;
+      const d = nodeDef(i);
+      for (let l = 0; l < Math.min(d.max, 5); l++) expect(nodeCostAt(i, l)).toBe(Math.max(1, Math.round(d.base * d.growth ** l)));
+    }
+    expect(Math.round(108.5)).toBe(109); // the rule nodeCostAt relies on
   });
 
   it('stops at max levels (Speed, Bulk, Heavy Balls)', () => {
@@ -99,22 +117,19 @@ describe('skill tree', () => {
     const lv = freshTreeLevels();
     const d = computeDerived(lv, makeDerived());
     expect(d.damage).toBe(1);
-    expect(d.damageHeavy).toBe(3);
-    expect(d.bombDamage).toBe(5);
+    expect(d.damageHeavy).toBe(HEAVY_DAMAGE_MULT);
+    expect(d.bombDamage).toBe(BOMB_DAMAGE_MULT);
     expect(d.speedBasic).toBe(BALL_SPEED);
     expect(d.speedHeavy).toBe(BALL_SPEED * HEAVY_SPEED_MULT);
     expect(d.coinMult).toBe(1);
     expect(d.priceMult).toBe(1);
-    expect(d.ballHp).toBe(60);
-    expect(d.freeBalls).toBe(1);
+    expect(d.ballHp).toBe(BALL_HP);
+    expect(d.freeBalls).toBe(BASIC_FREE_BALLS);
 
-    for (const [p, want] of [
-      [1, 1.18],
-      [5, 2.2878],
-    ] as const) {
+    for (const p of [1, 5]) {
       lv[NODE_POWER] = p;
       computeDerived(lv, d);
-      expect(Math.abs(d.damage - want)).toBeLessThan(0.0001);
+      expect(Math.abs(d.damage - POWER_MULT_PER_LEVEL ** p)).toBeLessThan(1e-12);
       expect(d.damageBasic).toBe(d.damage);
     }
     lv[NODE_POWER] = 1;
@@ -123,25 +138,21 @@ describe('skill tree', () => {
     lv[NODE_SPEED] = 1;
     lv[NODE_BULK] = 2;
     computeDerived(lv, d);
-    expect(d.damageHeavy).toBeCloseTo(1.18 * 3 * 1.2, 12);
-    expect(d.coinMult).toBeCloseTo(1.259712, 6);
+    expect(d.damageHeavy).toBeCloseTo(POWER_MULT_PER_LEVEL * HEAVY_DAMAGE_MULT * (1 + 2 * HEAVY_IMPACT_PER_LEVEL), 12);
+    expect(d.coinMult).toBeCloseTo(COIN_VALUE_MULT_PER_LEVEL ** 3, 12);
     expect(d.speedBasic).toBeCloseTo(BALL_SPEED * (1 + SPEED_PER_LEVEL), 12);
     expect(d.priceMult).toBeCloseTo(BULK_DISCOUNT_PER_LEVEL ** 2, 12);
     lv[NODE_POWER] = 0;
     lv[NODE_BLAST_POWER] = 2;
     computeDerived(lv, d);
-    expect(d.bombDamage).toBeCloseTo(7.5, 12);
+    expect(d.bombDamage).toBeCloseTo(BOMB_DAMAGE_MULT * (1 + 2 * BLAST_POWER_PER_LEVEL), 12);
 
-    for (const [t, hp] of [
-      [0, 60],
-      [3, 78],
-      [10, 120],
-    ] as const) {
+    for (const t of [0, 3, 10]) {
       lv[NODE_TOUGHNESS] = t;
-      expect(computeDerived(lv, d).ballHp).toBe(hp);
+      expect(computeDerived(lv, d).ballHp).toBe(Math.round(BALL_HP * (1 + TOUGHNESS_PER_LEVEL * t)));
     }
     lv[NODE_EXTRA_BALL] = 2;
-    expect(computeDerived(lv, d).freeBalls).toBe(3);
+    expect(computeDerived(lv, d).freeBalls).toBe(BASIC_FREE_BALLS + 2 * EXTRA_BALL_PER_LEVEL);
   });
 
   it('no value is floored: Power 2 damage is 1.3924', () => {

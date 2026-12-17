@@ -7,6 +7,7 @@ import {
   COINS_PER_DAMAGE,
   COLLAPSE_RATE,
   MAX_BALLS,
+  POWER_MULT_PER_LEVEL,
   SPEED_PER_LEVEL,
   STEP_HZ,
   TUTORIAL_CLEAR_BONUS_FRACTION,
@@ -18,6 +19,7 @@ import { Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import { makeGame } from './testing';
+import { ballHpAt, freeBallsAt } from './tree';
 import { budget } from './tiers';
 import { NODE_BULK, NODE_EXTRA_BALL, NODE_HEAVY_UNLOCK, NODE_POWER, NODE_SPEED, NODE_TOUGHNESS, nodeCostAt, nodeDef } from './tree';
 
@@ -176,10 +178,11 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
     expect(g.bank).toBe(1e6);
     g.endRunNow();
     expect(g.runPhase).toBe('summary');
-    g.bank = 75 + 109 + 158;
+    const [p0, p1, p2] = [0, 1, 2].map((l) => nodeCostAt(NODE_POWER, l)) as [number, number, number];
+    g.bank = p0 + p1 + p2;
     expect(g.anyNodeAffordable()).toBe(true);
     expect(g.buyNode('power')).toBe(true);
-    expect(g.bank).toBe(109 + 158);
+    expect(g.bank).toBe(p1 + p2);
     expect(g.buyNode('power')).toBe(true);
     expect(g.buyNode('power')).toBe(true);
     expect(g.bank).toBe(0);
@@ -187,7 +190,7 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
     expect(g.nodeState('power')).toBe('unaffordable');
     expect(g.anyNodeAffordable()).toBe(false);
     g.startRun();
-    expect(Math.abs(g.derived.damage - 1.18 ** 3)).toBeLessThan(1e-9);
+    expect(Math.abs(g.derived.damage - POWER_MULT_PER_LEVEL ** 3)).toBeLessThan(1e-9);
   });
 
   it('max levels, locks, unknown ids; Toughness and Speed apply to the next run', () => {
@@ -208,7 +211,7 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
     expect(g.nodeLevel('toughness')).toBe(1);
     g.startRun();
     g.summon();
-    expect(g.ballsSnapshot()[0]!.hp).toBe(66);
+    expect(g.ballsSnapshot()[0]!.hp).toBe(ballHpAt(1));
     for (const b of g.ballsSnapshot()) expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(BALL_SPEED * (1 + SPEED_PER_LEVEL * 10), 9);
   });
 
@@ -222,11 +225,8 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
 
   it('every summoned ball starts with derived.ballHp at Toughness 0, 3, 10', () => {
     const g = fresh();
-    for (const [t, hp] of [
-      [0, 60],
-      [3, 78],
-      [10, 120],
-    ] as const) {
+    for (const t of [0, 3, 10]) {
+      const hp = ballHpAt(t);
       g.tree[NODE_TOUGHNESS] = t;
       g.refreshDerived();
       g.setTier(1);
@@ -358,8 +358,10 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.balls.hp[2]).toBe(7);
   });
 
-  it('golden: Power cost row is 75, 109, 158', () => {
-    expect([0, 1, 2].map((l) => nodeCostAt(NODE_POWER, l))).toEqual([75, 109, 158]);
+  it('Power cost row follows round(base × growth^level); tree shape', () => {
+    const d = nodeDef(NODE_POWER);
+    expect([0, 1, 2].map((l) => nodeCostAt(NODE_POWER, l))).toEqual([0, 1, 2].map((l) => Math.max(1, Math.round(d.base * d.growth ** l))));
+    expect(freeBallsAt(0)).toBe(1);
     expect(nodeDef(NODE_BULK).max).toBe(15);
     expect(nodeDef(NODE_HEAVY_UNLOCK).parentLevel).toBe(5);
   });

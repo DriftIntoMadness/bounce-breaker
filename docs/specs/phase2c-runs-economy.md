@@ -67,21 +67,21 @@ The owner's playtest: progress was "way too steep and way too slow", nothing cou
 | id | Name | Effect per level | Base | Growth | Max | Needs |
 |---|---|---|---|---|---|---|
 | `root` | Ball | – | owned | – | – | – |
-| `power` | Power | damage ×1.18 (damage = 1.18^level) | 75 | 1.45 | 200 | root |
-| `toughness` | Toughness | ball HP +10% of 60 (+6 bounces) | 100 | 1.6 | 10 | root |
-| `speed` | Speed | ball speed +10% | 125 | 1.8 | 10 | root |
-| `coinValue` | Coin Value | coins ×1.08 (multiplier = 1.08^level) | 150 | 1.6 | 200 | root |
-| `bulk` | Cheaper Balls | ball prices ×0.9 | 200 | 1.9 | 15 | coinValue 1 |
+| `power` | Power | damage ×1.18 (damage = 1.18^level) | 200 | 1.5 | 200 | root |
+| `toughness` | Toughness | ball HP +5% of 60 (+3 bounces) | 100 | 2.4 | 10 | root |
+| `speed` | Speed | ball speed +10% | 125 | 2.1 | 10 | root |
+| `coinValue` | Coin Value | coins ×1.08 (multiplier = 1.08^level) | 150 | 1.8 | 200 | root |
+| `bulk` | Cheaper Balls | ball prices ×0.9 | 200 | 2.5 | 15 | coinValue 1 |
 | `extraBall` | Extra Ball | +1 free basic ball per run | 750 | 4 | 4 | bulk 1 |
 | `bombUnlock` | Bomb | unlocks the Bomb | 300 | – | 1 | power 1 |
-| `blastPower` | Blast Power | bomb damage factor +0.25 | 400 | 1.7 | 20 | bombUnlock 1 |
+| `blastPower` | Blast Power | bomb damage factor +0.25 | 400 | 2.2 | 20 | bombUnlock 1 |
 | `blastRadius` | Blast Radius | bomb radius +0.4 cells | 1,500 | 2.6 | 5 | blastPower 1 |
-| `recharge` | Recharge | bomb cooldown ×0.9 | 1,000 | 2.2 | 8 | bombUnlock 1 |
-| `heavyUnlock` | Heavy Balls | unlocks the Heavy class | 2,500 | – | 1 | power 5 |
+| `recharge` | Recharge | bomb cooldown ×0.9 | 1,000 | 2.8 | 8 | bombUnlock 1 |
+| `heavyUnlock` | Heavy Balls | unlocks the Heavy class | 6,000 | – | 1 | power 5 |
 | `heavyImpact` | Heavy Impact | heavy damage factor +0.1 | 3,000 | 1.6 | 100 | heavyUnlock 1 |
 
-- Damage of a basic ball = `POWER_MULT_PER_LEVEL ^ Power level` (a float; HP is a float). Heavy damage = basic damage × `HEAVY_DAMAGE_MULT` (3) × (1 + 0.1 × Heavy Impact). Bomb damage = basic damage × `BOMB_DAMAGE_MULT` (5) × (1 + 0.25 × Blast Power). No `floor` anywhere (it would freeze damage at 1 for the first Power levels).
-- Panel effect lines show damage with 2 significant decimals below 10 ("Damage 1.18 → 1.39"), then `formatNumber`; Coin Value "Coins ×1.08 → ×1.17"; Toughness "Ball HP 60 → 66"; Extra Ball "Free balls 1 → 2".
+- Damage of a basic ball = `POWER_MULT_PER_LEVEL ^ Power level` (a float; HP is a float). Heavy damage = basic damage × `HEAVY_DAMAGE_MULT` (2) × (1 + 0.1 × Heavy Impact). Bomb damage = basic damage × `BOMB_DAMAGE_MULT` (5) × (1 + 0.25 × Blast Power). No `floor` anywhere (it would freeze damage at 1 for the first Power levels).
+- Panel effect lines show damage with 2 significant decimals below 10 ("Damage 1.18 → 1.39"), then `formatNumber`; Coin Value "Coins ×1.08 → ×1.17"; Toughness "Ball HP 60 → 63"; Extra Ball "Free balls 1 → 2".
 - Tree layout (4 columns, root at the bottom centre): Row 1: Power (1), Toughness (2), Speed (3), Coin Value (4). Row 2: Heavy Balls (1), Bomb (2), Cheaper Balls (4). Row 3: Heavy Impact (1), Blast Power (2), Recharge (3), Extra Ball (4). Row 4: Blast Radius (2).
 
 ## 3. Tiers and maps
@@ -104,7 +104,7 @@ The owner's playtest: progress was "way too steep and way too slow", nothing cou
 | Name | Value | Meaning |
 |---|---|---|
 | `BALL_HP` | 60 | Bounces a ball survives at Toughness 0 |
-| `TOUGHNESS_PER_LEVEL` | 0.10 | Ball HP factor per Toughness level (additive) |
+| `TOUGHNESS_PER_LEVEL` | 0.05 | Ball HP factor per Toughness level (additive) |
 | `TUTORIAL_WEAR` | false | Balls wear on tier 0 |
 | `BASIC_FREE_BALLS` | 1 | Free basic balls per run before Extra Ball |
 | `EXTRA_BALL_PER_LEVEL` | 1 | Free balls per Extra Ball level |
@@ -114,18 +114,18 @@ The owner's playtest: progress was "way too steep and way too slow", nothing cou
 | `COIN_VALUE_MULT_PER_LEVEL` | 1.08 | Coin multiplier = this^Coin Value (replaces `COIN_VALUE_PER_LEVEL`) |
 | `BULK_DISCOUNT_PER_LEVEL` | 0.9 | Price factor per Cheaper Balls level |
 | `SPEED_PER_LEVEL` | 0.10 | Speed = 6 × (1 + this × Speed) |
-| `HEAVY_DAMAGE_MULT`, `HEAVY_IMPACT_PER_LEVEL` | 3, 0.1 | unchanged meaning, no floor |
+| `HEAVY_DAMAGE_MULT`, `HEAVY_IMPACT_PER_LEVEL` | 2, 0.1 | unchanged meaning, no floor |
 | `BOMB_DAMAGE_MULT`, `BLAST_POWER_PER_LEVEL` | 5, 0.25 | unchanged meaning, no floor |
 | `BOMB_COOLDOWN_S` | 25 | unchanged; the Bomb is ready at every run start |
 | `TIERS_PER_MAP` | 2 | Tiers per map |
 | `MAPS` | the 16 ids of section 3, in order | Replaces `LEVELS`; tier 0 uses `TUTORIAL_MAP` = `'p0'` |
 | `TIER_HP_BASE` | 900 | Total HP of tier 1 |
-| `TIER_HP_GROWTH` | 1.38 | Per tier up to tier 30 |
+| `TIER_HP_GROWTH` | 1.37 | Per tier up to tier 30 |
 | `TIER_HP_LATE_FROM` | 30 | Tier after which the late growth applies |
-| `TIER_HP_LATE_GROWTH` | 1.40 | Per tier after tier 30 |
-| `MAP_FINAL_TIER_HP_MULT` | 1.5 | Extra HP on each map's second (even) tier |
+| `TIER_HP_LATE_GROWTH` | 1.33 | Per tier after tier 30 |
+| `MAP_FINAL_TIER_HP_MULT` | 1.2 | Extra HP on each map's second (even) tier |
 | `CLEAR_BONUS_FRACTION` | 0.5 | Win bonus × total HP at that tier |
-| `TUTORIAL_CLEAR_BONUS_FRACTION` | 3.0 | Tier 0 win bonus (≈ 300 coins: enough for 2–4 first nodes) |
+| `TUTORIAL_CLEAR_BONUS_FRACTION` | 4.5 | Tier 0 win bonus (bank ≈ 640 after the tutorial: Power, Toughness, Speed and Coin Value level 1) |
 | `COLLAPSE_THRESHOLD`, `COLLAPSE_RATE` | 0.1, 0.25 | unchanged |
 | `OUT_OF_BALLS_BANNER_S` | 1.5 | Game seconds of the fail banner |
 | `LAST_BOMB_GRACE_S` | 5 | Game seconds to launch a ready Bomb when out of balls |
@@ -213,7 +213,7 @@ Run start, wear and summon
 3. Fresh start (`?seed=1&nosave=1`): `tier` 0, `mapId` 'p0', `wallet` 0, `bank` 0, `ballsAlive` 0, Summon shows "FREE", the bar reads "0% · Tutorial", the tree button is null.
 4. Unit test: a ball with ball HP 3 bouncing only between frame walls is removed after exactly 3 bounces; a ball whose one sub-step hits 2 pixels loses exactly 1; a heavy ball plowing through 3 pixels it breaks loses 3; `stats.ballsBroken` and `events.ballsBroken` + 1 per removed ball.
 5. Unit test: on tier 0 a ball bouncing 1,000 times keeps its full HP.
-6. With Toughness 0, 3, 10: `derived.ballHp` = 60, 78, 120, and every ball summoned in that run starts with exactly that HP.
+6. With Toughness 0, 3, 10: `derived.ballHp` = 60, 69, 90, and every ball summoned in that run starts with exactly that HP.
 7. Prices in one run with Cheaper Balls 0: free, 3, 4, 5, 6, 8 (round(3 × 1.28^(k−1))); with Cheaper Balls 2 the first paid ball costs 2 (round(3 × 0.81)); after a new run starts, the first summon is free again and the next costs 3.
 8. With Extra Ball 2: the first 3 summons of every run are free; the 4th costs 3.
 9. In an e2e run the ball sprites change through the 4 wear stages (sampled `ballHpLeft()` values cross 0.75, 0.5 and 0.25 of `ballHp`), and `audio.played.ballBreak` increases when a ball breaks.
@@ -230,12 +230,12 @@ Fail and win
 
 Bank and tree
 18. During a run `layout.buttons.tree` is null and no tree purchase is possible (`buyNode` returns 'locked' while `runState` is 'playing' or a banner).
-19. Summary → Upgrade opens the tree with "Bank <value>" and Play Tier T; buying deducts exactly the node cost from `bank` (Power level 0 → 75, level 1 → 109, level 2 → 158); Play starts the run with the new derived values (`derived.damage` = 1.18^Power within 1e-9).
+19. Summary → Upgrade opens the tree with "Bank <value>" and Play Tier T; buying deducts exactly the node cost from `bank` (Power level 0 → 200, level 1 → 300, level 2 → 450); Play starts the run with the new derived values (`derived.damage` = 1.18^Power within 1e-9).
 20. "+100T (test)" adds exactly 1e14 to `bank` from any screen.
-21. Unit tests of `derived`: Power 0/1/5 → damage 1, 1.18, 2.2878 (±0.0001); Coin Value 3 → ×1.259712; Heavy Impact 2 with Power 1 → heavy damage 1.18 × 3 × 1.2; Blast Power 2 with Power 0 → bomb damage 7.5; no value is floored.
+21. Unit tests of `derived`: Power 0/1/5 → damage 1, 1.18, 2.2878 (±0.0001); Coin Value 3 → ×1.259712; Heavy Impact 2 with Power 1 → heavy damage 1.18 × 2 × 1.2; Blast Power 2 with Power 0 → bomb damage 7.5; no value is floored.
 
 Tiers and maps
-22. Unit tests of `budget(T)`: T = 1 → 900, 2 → 1,863.0, 3 → 1,713.96, 30 → 900 × 1.38^29 × 1.5, 31 → 900 × 1.38^29 × 1.4, 32 → 900 × 1.38^29 × 1.4^2 × 1.5 (each ±0.01%); tier 0 uses base HP.
+22. Unit tests of `budget(T)`: T = 1 → 900, 2 → 1,479.6, 3 → 1,689.21, 30 → 900 × 1.37^29 × 1.2, 31 → 900 × 1.37^29 × 1.33, 32 → 900 × 1.37^29 × 1.33^2 × 1.2 (each ±0.01%); tier 0 uses base HP.
 23. Unit test: for every map in `MAPS` and T ∈ {1, 2, 17, 33}, the sum of all pixel max HP equals `budget(T)` (±0.01%) and each pixel's max HP is proportional to its palette HP.
 24. Map for tiers 1, 2, 3, 32, 33, 34: Gift, Gift, Flower, Guitar, Gift, Gift (with all maps present); with a map file missing the next existing map is used and no error is thrown.
 25. HUD text: "37% · Flower · Tier 4" format on tiers ≥ 1; the progress bar has the 90% marker; the two hints ("Balls wear out with every bounce", "Break 90% and the rest crumbles!") each appear once per save.
@@ -253,3 +253,7 @@ Simulator
 ## Prototype results (designer's scratch model, for reference)
 
 Simplified physics (mirror box, 1 sub-step, no Heavy, bomb modelled as a blast every cooldown), the numbers above, 5 seeds: tutorial 8–10 s (bot), lazy tutorial 71–101 s; Gift tier 1 won on the first try in every seed (118–160 s); tiers 1–20: 1.0 runs per tier; tiers 21–30: 1.1–1.4; tiers 31–40: about 3–5; tier 30 first reached at 54–60 min; first failed run at tier 26–30; run median about 85 s, tiers 1–30 max 278–348 s; 11 of 13 failed runs were followed by a purchase. The real sim decides; expect to retune `TIER_HP_GROWTH`, `BALL_HP` and node costs.
+
+### Real sim retune (2026-12-17, game designer)
+
+The real build was far easier than the prototype (tier 30 at 18:45, first fail at tier 40, runs of 14–20 s at tiers 6–21, Heavy at 3× and cheap capped nodes made damage outrun HP). Changed in `src/config/balance.ts`: BALL_SPEED 6 → 8, HEAVY_DAMAGE_MULT 3 → 2, TOUGHNESS_PER_LEVEL 0.10 → 0.05, TUTORIAL_CLEAR_BONUS_FRACTION 3.0 → 4.5, TIER_HP_GROWTH 1.38 → 1.37, TIER_HP_LATE_GROWTH 1.40 → 1.33, MAP_FINAL_TIER_HP_MULT 1.5 → 1.2, and the node costs in the tree table above. Result (all 5 seeds identical): tutorial 0:07, lazy 0:40; tier 1 won first try in 82 s; tiers 1–20 1.00 runs per tier, runs 33–92 s; first failed run at tier 26; tiers 21–30 1.70 runs per tier; tier 30 at 55:19; tiers 31–40 4.80 runs per tier, tier 33 at 99:36; median run 71 s (tiers 1–30), max 303 s; 21 of 27 failed runs followed by a purchase. P1–P8 pass.

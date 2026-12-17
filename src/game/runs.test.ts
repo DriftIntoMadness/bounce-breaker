@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { LAST_BOMB_GRACE_S, MAPS, OUT_OF_BALLS_BANNER_S, STEP_HZ } from '../config/balance';
+import {
+  LAST_BOMB_GRACE_S,
+  MAP_FINAL_TIER_HP_MULT,
+  MAPS,
+  OUT_OF_BALLS_BANNER_S,
+  STEP_HZ,
+  TIER_HP_BASE,
+  TIER_HP_GROWTH,
+  TIER_HP_LATE_FROM,
+  TIER_HP_LATE_GROWTH,
+} from '../config/balance';
 import { botTurn, cheapestNode, makeBotAction, runBotTurn, treeBot } from './bot';
 import { CLS_BASIC, CLS_HEAVY } from './economy';
 import { BREAK_FX_CAPACITY, Game } from './game';
@@ -7,7 +17,7 @@ import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import { makeGame, makePictureDef } from './testing';
 import { budget, mapIdForTier, mapIndexForTier } from './tiers';
-import { NODE_BOMB_UNLOCK, NODE_POWER, nodeIndex } from './tree';
+import { NODE_BOMB_UNLOCK, NODE_COUNT, NODE_POWER, NODE_ROOT, nextNodeCost, nodeIndex, nodeState } from './tree';
 
 const all = loadLevelPictures();
 
@@ -297,14 +307,16 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
 });
 
 describe('budget(T) and tier HP (criteria 22, 23)', () => {
-  const base = 900 * 1.38 ** 29;
+  const L = TIER_HP_LATE_FROM;
+  const base = TIER_HP_BASE * TIER_HP_GROWTH ** (L - 1);
+  const fin = MAP_FINAL_TIER_HP_MULT;
   it.each([
-    [1, 900],
-    [2, 1863],
-    [3, 1713.96],
-    [30, base * 1.5],
-    [31, base * 1.4],
-    [32, base * 1.4 ** 2 * 1.5],
+    [1, TIER_HP_BASE],
+    [2, TIER_HP_BASE * TIER_HP_GROWTH * fin],
+    [3, TIER_HP_BASE * TIER_HP_GROWTH ** 2],
+    [L, base * (L % 2 === 0 ? fin : 1)],
+    [L + 1, base * TIER_HP_LATE_GROWTH * ((L + 1) % 2 === 0 ? fin : 1)],
+    [L + 2, base * TIER_HP_LATE_GROWTH ** 2 * ((L + 2) % 2 === 0 ? fin : 1)],
   ])('budget(%i) = %f', (t, want) => {
     expect(Math.abs(budget(t) / want - 1)).toBeLessThan(1e-4);
   });
@@ -381,11 +393,31 @@ describe('bots', () => {
   it('tree bot buys the cheapest affordable node until nothing is affordable (ties by TREE_NODES order)', () => {
     const g = blockGame(1);
     g.endRunNow();
-    g.bank = 75 + 100 + 1;
-    expect(cheapestNode(g)).toBe(NODE_POWER);
-    expect(treeBot(g)).toBe(2); // Power 75, then Toughness 100
-    expect(g.bank).toBe(1);
+    // Policy check that holds for any tuning: each pick is the cheapest affordable node
+    // (first in TREE_NODES order on ties), and nothing is affordable afterwards.
+    g.bank = 1e4;
+    let want = -1;
+    for (let i = 0; i < NODE_COUNT; i++) {
+      if (i === NODE_ROOT || nodeState(g.tree, i, g.bank) !== 'affordable') continue;
+      if (want < 0 || nextNodeCost(g.tree, i) < nextNodeCost(g.tree, want)) want = i;
+    }
+    expect(want).toBeGreaterThanOrEqual(0);
+    expect(cheapestNode(g)).toBe(want);
+    const cost = nextNodeCost(g.tree, want);
+    expect(treeBot(g)).toBeGreaterThanOrEqual(1);
+    expect(g.bank).toBeLessThanOrEqual(1e4 - cost);
+    expect(g.anyNodeAffordable()).toBe(false);
+  });
+
+  it('golden (current tuning): bank 100 + 125 + 1 buys Toughness, then Speed', () => {
+    const g = blockGame(1);
+    g.endRunNow();
+    g.bank = 100 + 125 + 1;
+    expect(cheapestNode(g)).toBe(nodeIndex('toughness'));
+    expect(treeBot(g)).toBe(2);
     expect(g.nodeLevel('toughness')).toBe(1);
+    expect(g.nodeLevel('speed')).toBe(1);
+    expect(g.bank).toBe(1);
   });
 
   it('botTurn plays the whole loop deterministically: tutorial → tier 1 → tier 2', () => {

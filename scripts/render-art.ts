@@ -4,14 +4,34 @@
 // No image libraries: PNGs are written directly with Node's zlib (same approach as make-icons.mjs).
 // Run with: npm run render-art
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import type { PictureDef } from '../src/levels/types';
 import { LEVELS } from '../src/levels';
 
 type Rgb = [number, number, number];
 
-/** Every picture to preview, in level order. */
-const PICTURES: PictureDef[] = LEVELS;
+/**
+ * Pictures to preview: every level in LEVELS (play order), or only the files
+ * given on the command line, e.g. `npm run render-art -- src/levels/panda.ts`
+ * (every PictureDef exported by those files).
+ */
+const ARG_FILES = process.argv.slice(2);
+const PICTURES: PictureDef[] = ARG_FILES.length > 0 ? await loadPictureFiles(ARG_FILES) : LEVELS;
+
+async function loadPictureFiles(files: string[]): Promise<PictureDef[]> {
+  const out: PictureDef[] = [];
+  for (const f of files) {
+    const mod = (await import(pathToFileURL(resolve(f)).href)) as Record<string, unknown>;
+    for (const v of Object.values(mod)) {
+      const p = v as Partial<PictureDef> | null;
+      if (p && typeof p === 'object' && typeof p.id === 'string' && Array.isArray(p.rows) && typeof p.palette === 'object') out.push(p as PictureDef);
+    }
+  }
+  if (out.length === 0) throw new Error(`no PictureDef exports found in: ${files.join(', ')}`);
+  return out;
+}
 
 /** Extra hard requirements per picture id (the economy depends on them). Ranges are inclusive. */
 interface PictureRules {
@@ -36,6 +56,18 @@ interface PictureRules {
   startMaxOffset: number;
   paletteSize: [number, number];
 }
+/** Rules for main levels that have no entry in RULES (the 15 new maps). */
+const DEFAULT_RULES: PictureRules = {
+  width: [20, 40],
+  height: [24, 48],
+  pixels: [300, 1600],
+  allowedHp: [1, 2, 3, 6, 9, 12],
+  outlineHp: [6, 9, 12],
+  softRadius: null,
+  startView: 'soft',
+  startMaxOffset: 3,
+  paletteSize: [4, 8],
+};
 const RULES: Record<string, PictureRules> = {
   // Level 0, tutorial: tiny, HP 1 and 2 only.
   p0: {
@@ -202,7 +234,7 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
   let totalHp = 0;
   let softCount = 0;
 
-  const rules: PictureRules | undefined = RULES[pic.id];
+  const rules: PictureRules | undefined = RULES[pic.id] ?? DEFAULT_RULES;
 
   // Palette.
   const keys = Object.keys(palette);

@@ -1,7 +1,7 @@
 import { expect, game, measure, open, SHOTS, test, until } from './helpers';
 
 test('300 balls: frameMs ≤ 8 ms at the start zoom and after "Show all"; FPS above 30 (criterion 2)', async ({ page }) => {
-  await open(page, '?seed=1&balls=300&nosave=1');
+  await open(page, '?seed=1&tier=5&balls=300&wear=0&nosave=1');
   expect((await game(page)).balls).toBe(300);
   await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.autoCellPx', 5000);
   await page.waitForTimeout(1000); // warm-up

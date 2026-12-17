@@ -1,8 +1,9 @@
 import { expect, frames, game, open, sampleFrames, SHOTS, test, until, type GameApi } from './helpers';
 
-type Cam = GameApi['camera'] & { t: number; play: { x: number; y: number; w: number; h: number }; level: number; tier: number; banner: boolean };
+/** `run` counts finished runs: a new run = a new picture for the camera. */
+type Cam = GameApi['camera'] & { t: number; play: { x: number; y: number; w: number; h: number }; run: number; tier: number; banner: boolean };
 const PICK_CAM =
-  '({ ...g.camera, t: g.gameTime, play: g.layout.playArea, level: g.level, tier: g.tier, banner: g.bannerVisible, dpr: g.layout.dpr })';
+  '({ ...g.camera, t: g.gameTime, play: g.layout.playArea, run: g.events.runEnds, tier: g.tier, banner: g.bannerVisible, dpr: g.layout.dpr })';
 
 for (const [w, h] of [
   [412, 915],
@@ -66,14 +67,14 @@ test('autoplay x4 for 60 s: auto zoom never zooms in within a picture, follows i
   let changedAt = 0;
   let lastTarget = -1;
   let lastAuto = Infinity;
-  let pic = `${s[0]!.level}/${s[0]!.tier}`;
+  let pic = `${s[0]!.run}/${s[0]!.tier}`;
   let bannerStart = -1;
   const frameMs = 60_000 / s.length;
   for (let i = 0; i < s.length; i++) {
     const c = s[i]!;
     expect(Number.isInteger(c.cellPx) && Number.isInteger(c.originX) && Number.isInteger(c.originY)).toBe(true);
     expect(c.cellPx).toBeGreaterThanOrEqual(c.fitCellPx);
-    const key = `${c.level}/${c.tier}`;
+    const key = `${c.run}/${c.tier}`;
     if (key !== pic) {
       pic = key;
       lastAuto = Infinity;
@@ -92,12 +93,12 @@ test('autoplay x4 for 60 s: auto zoom never zooms in within a picture, follows i
     if (bannerStart >= 0 && (i - bannerStart) * frameMs > 2000) expect(c.cellPx).toBe(c.fitCellPx);
   }
   const g = await game(page);
-  console.log(`Camera run: ${s.length} frames, ended at level ${g.level}, tier ${g.tier}`);
-  expect(g.level).toBeGreaterThanOrEqual(1);
+  console.log(`Camera run: ${s.length} frames, ended at tier ${g.tier} after ${g.events.runEnds} runs`);
+  expect(g.tier).toBeGreaterThanOrEqual(1);
 });
 
 test('pinch (debug helper and a real two-finger touch gesture) and the mouse wheel (criterion 7)', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&level=1');
+  await open(page, '?seed=1&nosave=1&tier=1');
   await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.autoCellPx', 5000);
   let g = await game(page);
   const z = g.camera.z;
@@ -156,7 +157,7 @@ test('pinch (debug helper and a real two-finger touch gesture) and the mouse whe
 });
 
 test('zoom button: Show all → fit within 2 s (manual, Follow) → back to auto; hidden at fit (criterion 8)', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&level=1');
+  await open(page, '?seed=1&nosave=1&tier=1');
   await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.autoCellPx', 5000);
   await expect(page.locator('#btn-zoom')).toHaveText('Show all');
   expect((await game(page)).layout.buttons.zoom).not.toBeNull();
@@ -174,6 +175,7 @@ test('zoom button: Show all → fit within 2 s (manual, Follow) → back to auto
   // Everything visible (tiny picture fully broken = fit): the button disappears.
   await open(page, '?seed=1&nosave=1&balls=40&speed=16');
   await until(page, 'g.bannerVisible', 30_000);
+  // (Tutorial win banner: the picture is fully broken.)
   await until(page, 'g.camera.autoCellPx === g.camera.fitCellPx', 2000);
   g = await game(page);
   expect(g.layout.buttons.zoom).toBeNull();
@@ -181,7 +183,7 @@ test('zoom button: Show all → fit within 2 s (manual, Follow) → back to auto
 });
 
 test('mid zoom screenshot while the picture opens up', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&level=1&balls=25&speed=4');
+  await open(page, '?seed=1&nosave=1&tier=1&balls=25&wear=0&speed=4');
   await until(page, 'g.progress > 25 && g.camera.mode === "auto"', 30_000);
   const g = await game(page);
   expect(g.camera.cellPx).toBeLessThan(g.camera.startCellPx);
@@ -191,18 +193,24 @@ test('mid zoom screenshot while the picture opens up', async ({ page }) => {
 
 test.describe('360x640, the biggest maps', () => {
   test.use({ viewport: { width: 360, height: 640 } });
-  test('every level fits with whole-number cells; level 16 zoomed start and Show all', async ({ page }) => {
-    for (let level = 0; level <= 16; level++) {
-      await open(page, `?seed=1&nosave=1&level=${level}`);
+  test('every map fits with whole-number cells; the guitar (tier 31) zoomed start and Show all', async ({ page }) => {
+    // Tier 0 = heart tutorial, then map m on tiers 2m − 1 and 2m.
+    const ids = new Set<string>();
+    for (let tier = -1; tier <= 31; tier += 2) {
+      const t = Math.max(0, tier);
+      await open(page, `?seed=1&nosave=1&tier=${t}`);
       const g = await game(page);
-      expect(g.level).toBe(level);
-      await expect(page.locator('#progress-text')).toHaveText(level === 16 ? '0% · Level 16 · Tier 1' : `0% · Level ${level}`);
+      expect(g.tier).toBe(t);
+      ids.add(g.mapId);
+      await expect(page.locator('#progress-text')).toHaveText(t === 0 ? '0% · Tutorial' : new RegExp(`^0% · .+ · Tier ${t}$`));
       const c = g.camera;
-      expect(Number.isInteger(c.fitCellPx) && c.fitCellPx >= 1, `level ${level} fit ${c.fitCellPx}`).toBe(true);
+      expect(Number.isInteger(c.fitCellPx) && c.fitCellPx >= 1, `tier ${t} (${g.mapId}) fit ${c.fitCellPx}`).toBe(true);
     }
-    // Level 16: zoomed start, then the whole picture.
+    expect(ids.size).toBe(17);
+    expect((await game(page)).mapId).toBe('guitar');
+    // The guitar: zoomed start, then the whole picture.
     await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.startCellPx', 5000);
-    await page.screenshot({ path: `${SHOTS}/level16-start-360x640.png` });
+    await page.screenshot({ path: `${SHOTS}/guitar-start-360x640.png` });
     await page.locator('#btn-zoom').tap();
     await until(page, 'g.camera.cellPx === g.camera.fitCellPx', 3000);
     const g = await game(page);
@@ -212,7 +220,7 @@ test.describe('360x640, the biggest maps', () => {
     const d = g.layout.dpr;
     expect(g.camera.originX - g.camera.cellPx).toBeGreaterThanOrEqual(Math.floor(p.x * d));
     expect(g.camera.originY - g.camera.cellPx).toBeGreaterThanOrEqual(Math.floor(p.y * d));
-    console.log(`Level 16 at 360x640: fit ${g.camera.fitCellPx} px/cell, start ${g.camera.startCellPx} px/cell`);
-    await page.screenshot({ path: `${SHOTS}/level16-show-all-360x640.png` });
+    console.log(`Guitar at 360x640: fit ${g.camera.fitCellPx} px/cell, start ${g.camera.startCellPx} px/cell`);
+    await page.screenshot({ path: `${SHOTS}/guitar-show-all-360x640.png` });
   });
 });

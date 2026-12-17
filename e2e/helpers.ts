@@ -20,9 +20,25 @@ export interface Ball {
   nudges: number;
 }
 
-export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied';
+export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak';
 
-/** The parts of `window.__game` the tests read (phase 2 + phase 2b specs). */
+export type NodeId =
+  | 'power'
+  | 'toughness'
+  | 'speed'
+  | 'coinValue'
+  | 'bulk'
+  | 'extraBall'
+  | 'heavyUnlock'
+  | 'heavyImpact'
+  | 'bombUnlock'
+  | 'blastPower'
+  | 'blastRadius'
+  | 'recharge';
+
+export type RunState = 'playing' | 'won-banner' | 'fail-banner' | 'summary' | 'tree';
+
+/** The parts of `window.__game` the tests read (phase 2, 2b and 2c specs). */
 export interface GameApi {
   fps: number;
   frames: number;
@@ -31,14 +47,25 @@ export interface GameApi {
   gameTime: number;
   steps: number;
   paused: boolean;
-  screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset';
+  screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'summary';
+  runState: RunState;
+  /** Alias of wallet. */
   coins: number;
+  wallet: number;
+  bank: number;
+  best: number;
   balls: number;
   ballsByClass: { basic: number; heavy: number };
+  ballsAlive: { basic: number; heavy: number };
+  ballHp: number;
+  budget: number;
+  run: { earned: number; freeLeft: number; boughtBasic: number; boughtHeavy: number; alive: number; lastBombGrace: number | null };
+  events: { ballsBroken: number; runEnds: number };
+  stats: { runs: number; runsFailed: number; ballsBroken: number };
   selected: 'basic' | 'heavy';
   nextPrice: { basic: number | null; heavy: number | null };
-  level: number;
-  levelCount: number;
+  mapId: string;
+  mapIndex: number;
   levelId: string;
   tier: number;
   picturesCleared: number;
@@ -47,11 +74,11 @@ export interface GameApi {
   progress: number;
   collapsing: boolean;
   bannerVisible: boolean;
-  tree: Record<
-    'power' | 'heavyUnlock' | 'heavyImpact' | 'speed' | 'coinValue' | 'bulk' | 'bombUnlock' | 'blastPower' | 'blastRadius' | 'recharge',
-    number
-  >;
+  tree: Record<NodeId, number>;
   derived: {
+    damage: number;
+    ballHp: number;
+    freeBalls: number;
     damageBasic: number;
     damageHeavy: number;
     speedBasic: number;
@@ -108,12 +135,16 @@ export interface GameApi {
     bottomBar: Rect;
     buttons: {
       pause: Rect;
-      tree: Rect;
+      tree: Rect | null;
       chipBasic: Rect;
       chipHeavy: Rect | null;
       summon: Rect;
       bomb: Rect | null;
       zoom: Rect | null;
+      summaryUpgrade: Rect | null;
+      summaryNext: Rect | null;
+      treePlay: Rect | null;
+      endRun: Rect | null;
     };
     messageRect: Rect;
     bombMessageRect: Rect | null;
@@ -121,7 +152,7 @@ export interface GameApi {
 }
 
 export type Win = {
-  __game: GameApi & { ballsSnapshot(): Ball[]; pixelHp(c: number, r: number): number; debugPinch(f: number): void };
+  __game: GameApi & { ballsSnapshot(): Ball[]; ballHpLeft(): number[]; pixelHp(c: number, r: number): number; debugPinch(f: number): void };
 };
 
 /** Fails every test that logs a console error or throws a page error (criterion 1). */
@@ -199,9 +230,57 @@ export function syncSummon(page: Page) {
   });
 }
 
-/** Taps Summon `n` times with real touch taps. */
+/** Taps Summon `n` times with real touch taps (forced: Summon pulses while no ball is alive, so it is never "stable"). */
 export async function summon(page: Page, n = 1): Promise<void> {
-  for (let i = 0; i < n; i++) await page.locator('#btn-summon').tap();
+  for (let i = 0; i < n; i++) await page.locator('#btn-summon').tap({ force: true });
+}
+
+/** Pause → End run → confirm: the run ends as a fail and the summary shows (not on tier 0). */
+export async function endRun(page: Page): Promise<void> {
+  await page.locator('#btn-pause').tap();
+  await page.locator('#btn-end-run').tap();
+  await page.locator('#btn-confirm-end').tap();
+  await until(page, 'g.runState === "summary"', 5000);
+  await expect(page.locator('#summary-screen')).toBeVisible();
+}
+
+/**
+ * Opens the game (a run on tier ≥ 1, e.g. `?tier=1&bank=1e9&nosave=1`), ends that run and
+ * opens the tree from the summary's Upgrade button.
+ */
+export async function openTree(page: Page, query: string): Promise<void> {
+  await open(page, query);
+  await endRun(page);
+  await page.locator('#btn-summary-upgrade').tap();
+  await expect(page.locator('#tree-screen')).toBeVisible();
+}
+
+/** Tree node button. */
+export const node = (page: Page, id: string) => page.locator(`button.node[data-node="${id}"]`);
+
+/** In the tree: taps a node, then Buy; returns the bank paid. */
+export async function buy(page: Page, id: string): Promise<number> {
+  await node(page, id).tap();
+  const before = (await game(page)).bank;
+  await page.locator('#tree-buy').tap();
+  await frames(page, 1);
+  return before - (await game(page)).bank;
+}
+
+/** In the tree: buys `id` until it reaches `level` (or Buy is disabled). */
+export async function buyTo(page: Page, id: string, level: number): Promise<void> {
+  await node(page, id).tap();
+  for (let i = 0; i < 300 && (await game(page)).tree[id as NodeId] < level; i++) {
+    if (!(await page.locator('#tree-buy').isEnabled())) break;
+    await page.locator('#tree-buy').tap();
+  }
+}
+
+/** Tree "Play Tier T": starts the next run. */
+export async function play(page: Page): Promise<void> {
+  await page.locator('#tree-play').tap();
+  await until(page, 'g.runState === "playing"', 5000);
+  await frames(page, 2);
 }
 
 /** Samples `__game` every animation frame for `ms` in the page; returns the picked values per frame. */
@@ -244,4 +323,26 @@ export async function measure(page: Page, ms: number): Promise<{ fps: number; fr
     }
     return { fps: ((g.frames - f0) * 1000) / (performance.now() - t0), frameMs: sum / n };
   }, ms);
+}
+
+/**
+ * A fresh run on tier 1 with Heavy unlocked (Power to its Heavy prerequisite, then Heavy Balls), via
+ * the tree between runs. `extra` is added to the query (e.g. `&bomb=1`); the bank comes from `bank=`.
+ */
+export async function runWithHeavy(page: Page, extra = '', save = false): Promise<void> {
+  await openTree(page, `?seed=1${save ? '' : '&nosave=1'}&tier=1&bank=1e12${extra}`);
+  // Raise Power until Heavy Balls opens (its prerequisite level is a balance number).
+  for (let i = 0; i < 50 && (await node(page, 'heavyUnlock').getAttribute('data-state')) === 'locked'; i++) {
+    await buy(page, 'power');
+  }
+  await buy(page, 'heavyUnlock');
+  const saves = (await game(page)).saves;
+  await play(page);
+  // With saving on: wait for the save of the new run (autosave within 1 s).
+  if (save) await until(page, `g.saves > ${saves}`, 5000);
+}
+
+/** Reopens the saved game (e.g. `?seed=1&coins=1000` to give the restored run a wallet). */
+export async function reopen(page: Page, query: string): Promise<void> {
+  await open(page, query);
 }

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, frames, game, open, sampleFrames, SHOTS, summon, syncSummon, test, until } from './helpers';
+import { buy, endRun, expect, frames, game, open, play, sampleFrames, SHOTS, summon, syncSummon, test, until } from './helpers';
 
 async function setVisibility(page: Page, state: 'hidden' | 'visible'): Promise<void> {
   await page.evaluate((state) => {
@@ -11,7 +11,7 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible'): Promise<v
 test('audio is locked until the first tap, then running (criterion 30)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1');
   expect((await game(page)).audio.state).toBe('locked');
-  await page.locator('#btn-summon').tap();
+  await page.locator('#btn-summon').tap({ force: true });
   await frames(page, 2);
   expect((await game(page)).audio.state).toBe('running');
 });
@@ -24,29 +24,33 @@ test('without AudioContext: unsupported, and summon + level clear still work wit
   });
   await open(page, '?seed=1&nosave=1&balls=40');
   expect((await game(page)).audio.state).toBe('unsupported');
-  await page.locator('#btn-summon').tap();
+  await page.locator('#btn-summon').tap({ force: true });
   const r = await syncSummon(page);
   expect(['bought', 'too-poor']).toContain(r.result);
-  await until(page, 'g.level === 1', 60_000);
+  await until(page, 'g.runState === "summary"', 60_000);
   expect((await game(page)).audio.state).toBe('unsupported');
 });
 
-test('every trigger plays its sound (criterion 31)', async ({ page }) => {
-  test.setTimeout(90_000);
-  // Failed Summon → denied (free ball first, then 0 coins).
-  await open(page, '?seed=1&nosave=1');
-  await summon(page);
+test('every trigger plays its sound, including ballBreak (criterion 31; 2c criterion 9)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Failed Summon → denied: the free ball and a second press in the same task (wallet still 0).
+  await open(page, '?seed=1&nosave=1&tier=1');
+  await page.locator('#btn-pause').tap(); // a tap unlocks audio
+  await page.locator('#btn-resume').tap();
   await frames(page, 2);
   const d0 = (await game(page)).audio.played.denied;
-  await page.locator('#btn-summon').tap();
+  await page.evaluate(() => {
+    const b = document.getElementById('btn-summon')!;
+    for (const id of [41, 42]) {
+      const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, isPrimary: true };
+      b.dispatchEvent(new PointerEvent('pointerdown', init));
+      b.dispatchEvent(new PointerEvent('pointerup', init));
+    }
+  });
   expect((await game(page)).lastSummonResult).toBe('too-poor');
   expect((await game(page)).audio.played.denied).toBe(d0 + 1);
-
-  await open(page, '?seed=1&nosave=1&coins=5000&level=0');
-  await summon(page); // unlocks audio + summon sound
-  await frames(page, 2);
+  await frames(page, 2); // the summon sound plays on the next frame (from the ball counter)
   let g = await game(page);
-  expect(g.audio.state).toBe('running');
   expect(g.audio.played.summon).toBeGreaterThanOrEqual(1);
 
   // Chip tap → click.
@@ -55,34 +59,43 @@ test('every trigger plays its sound (criterion 31)', async ({ page }) => {
   await frames(page, 1);
   expect((await game(page)).audio.played.click).toBeGreaterThan(clicks);
 
-  // Tree purchase → purchase; Bomb unlocked.
-  await page.locator('#btn-tree').tap();
-  for (const id of ['power', 'bombUnlock']) {
-    await page.locator(`button.node[data-node="${id}"]`).tap();
-    await page.locator('#tree-buy').tap();
-  }
-  await page.locator('#tree-close').tap();
-  await frames(page, 3);
-  g = await game(page);
-  expect(g.audio.played.purchase).toBeGreaterThanOrEqual(1);
-
-  // Bomb launch → bomb; explosion → explosion; pixels break → break; balls hit → hit.
-  await page.locator('#btn-bomb').tap();
-  await until(page, 'g.audio.played.bomb >= 1 && g.audio.played.explosion >= 1', 15_000);
-  await until(page, 'g.audio.played.break >= 1', 15_000);
-
-  // Level 0 has only HP 1–2 pixels, which Power 2 breaks in one hit (no "hit" sound there), so:
-  // a level clear on level 0 with more balls, then hits on level 1 (HP up to 9).
-  await summon(page, 8);
-  await until(page, 'g.audio.played.clear >= 1', 60_000);
-  await open(page, '?seed=1&nosave=1&level=1&balls=20');
-  await page.locator('#btn-pause').tap(); // a tap unlocks audio
-  await page.locator('#btn-resume').tap();
+  // Balls hit the tier-1 picture → hit; wear → ballBreak (sound + counter).
   await until(page, 'g.audio.played.hit >= 1', 30_000);
+
+  // Tree purchase between runs → purchase; Bomb unlocked.
+  await endRun(page);
+  await page.locator('#btn-summary-upgrade').tap();
+  await page.evaluate(() => {
+    // The run earned little; the +100T test button pays for the nodes.
+    document.getElementById('btn-test-coins')!.click();
+  });
+  await buy(page, 'power');
+  await buy(page, 'bombUnlock');
+  g = await game(page);
+  expect(g.audio.played.purchase).toBeGreaterThanOrEqual(2);
+  await play(page);
+
+  // Bomb launch → bomb; explosion → explosion; pixels break → break.
+  await page.locator('#btn-bomb').tap();
+  await until(page, 'g.audio.played.bomb >= 1 && g.audio.played.explosion >= 1', 20_000);
+  await until(page, 'g.audio.played.break >= 1', 20_000);
+
+  // A ball wears out → ballBreak (x8 so it happens quickly).
+  await open(page, '?seed=1&nosave=1&tier=3&speed=8');
+  await page.locator('#btn-pause').tap();
+  await page.locator('#btn-resume').tap();
+  await summon(page, 1);
+  await until(page, 'g.events.ballsBroken >= 1 && g.audio.played.ballBreak >= 1', 60_000);
+
+  // A tutorial clear → clear.
+  await open(page, '?seed=1&nosave=1&balls=40');
+  await page.locator('#btn-pause').tap();
+  await page.locator('#btn-resume').tap();
+  await until(page, 'g.audio.played.clear >= 1', 60_000);
 });
 
 test('300 balls at x4: ≤ 12 voices, hit ≤ 21/s, break ≤ 29/s, some dropped (criterion 32)', async ({ page }) => {
-  await open(page, '?seed=1&balls=300&speed=4&nosave=1');
+  await open(page, '?seed=1&tier=1&wear=0&balls=300&speed=4&nosave=1');
   await page.locator('#btn-pause').tap(); // a tap unlocks audio
   await page.locator('#btn-resume').tap();
   await frames(page, 3);
@@ -104,7 +117,7 @@ test('300 balls at x4: ≤ 12 voices, hit ≤ 21/s, break ≤ 29/s, some dropped
 });
 
 test('Sound Off: no sounds, saved across reload; On resumes; paused/hidden suspend (criterion 33)', async ({ page }) => {
-  await open(page, '?seed=1&balls=50');
+  await open(page, '?seed=1&tier=1&wear=0&balls=50');
   await page.locator('#btn-pause').tap();
   await frames(page, 2); // __game is copied once per frame
   expect((await game(page)).audio.state).toBe('suspended');

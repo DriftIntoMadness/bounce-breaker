@@ -30,14 +30,18 @@ test('loads full-screen on a phone in the fresh first-launch state (criteria 1, 
     expect((await page.request.get(icon.src)).ok(), icon.src).toBe(true);
   }
 
-  // Criterion 17: fresh state at level 0.
+  // Phase 2c criterion 3: fresh start on the heart tutorial (tier 0).
   const g = await game(page);
   expect(g.coins).toBe(0);
+  expect(g.wallet).toBe(0);
+  expect(g.bank).toBe(0);
   expect(g.balls).toBe(0);
-  expect(g.level).toBe(0);
-  expect(g.levelId).toBe('p0');
-  expect(g.tier).toBe(1);
+  expect(g.ballsAlive).toEqual({ basic: 0, heavy: 0 });
+  expect(g.mapId).toBe('p0');
+  expect(g.tier).toBe(0);
+  expect(g.runState).toBe('playing');
   expect(g.progress).toBe(0);
+  expect(g.layout.buttons.tree).toBeNull();
   expect(g.nextPrice.basic).toBe(0);
   expect(g.nextPrice.heavy).toBeNull();
   expect(g.screen).toBe('game');
@@ -49,7 +53,8 @@ test('loads full-screen on a phone in the fresh first-launch state (criteria 1, 
   await expect(page.locator('#hint')).toBeVisible();
   await expect(page.locator('#hint')).toContainText('Tap Summon!');
   await expect(page.locator('#chip-heavy')).toBeHidden();
-  await expect(page.locator('#progress-text')).toHaveText('0% · Level 0');
+  await expect(page.locator('#progress-text')).toHaveText('0% · Tutorial');
+  await expect(page.locator('#btn-tree')).toHaveCount(0);
   // After the intro: zoomed in on the start cell.
   await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.startCellPx', 5000);
   await page.screenshot({ path: `${SHOTS}/game-fresh.png` });
@@ -95,17 +100,33 @@ test('Summon buys the free ball at the start-cell centre in the same frame; hint
 
 test('Summon without enough coins shows "Need <price>" above the button for 1 s and changes nothing (criterion 14)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1');
-  await summon(page); // free ball (also unlocks audio)
+  await page.locator('#btn-pause').tap(); // a tap unlocks audio
+  await page.locator('#btn-resume').tap();
   await frames(page, 2);
   const before = await game(page);
-  const price = before.nextPrice.basic!;
-  expect(price).toBeGreaterThan(before.coins);
-  await page.locator('#btn-summon').tap();
+  // The free ball and a second press in the same task: the wallet is still 0 for the second.
+  const r = await page.evaluate(() => {
+    const b = document.getElementById('btn-summon')!;
+    const g = (window as unknown as { __game: { lastSummonResult: string | null; nextPrice: { basic: number | null }; wallet: number } }).__game;
+    const press = (id: number) => {
+      const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, isPrimary: true };
+      b.dispatchEvent(new PointerEvent('pointerdown', init));
+      b.dispatchEvent(new PointerEvent('pointerup', init));
+      return g.lastSummonResult;
+    };
+    const first = press(31);
+    const price = g.nextPrice.basic!;
+    const wallet = g.wallet;
+    const second = press(32);
+    return { first, second, price, wallet };
+  });
+  expect(r.first).toBe('bought');
+  expect(r.second).toBe('too-poor');
+  expect(r.price).toBeGreaterThan(r.wallet);
+  const price = r.price;
   const after = await game(page);
-  expect(after.lastSummonResult).toBe('too-poor');
   expect(after.balls).toBe(1);
   expect(after.messageText).toBe(`Need ${price}`);
-  expect(after.coins).toBeGreaterThanOrEqual(before.coins);
   if (after.audio.state === 'running') expect(after.audio.played.denied).toBe(before.audio.played.denied + 1);
   // Shown in the message rect: above the Summon button.
   await frames(page, 2);
@@ -169,13 +190,10 @@ test('taps on the play area, bars and buttons never buy (criterion 9)', async ({
   await tap(page, mid(b.pause).x, mid(b.pause).y);
   await expect(page.locator('#pause-screen')).toBeVisible();
   await page.locator('#btn-resume').tap();
-  await tap(page, mid(b.tree).x, mid(b.tree).y);
-  await expect(page.locator('#tree-screen')).toBeVisible();
-  await page.locator('#tree-close').tap();
   await tap(page, mid(b.chipBasic).x, mid(b.chipBasic).y);
-  // Empty parts of both bars.
+  // Empty parts of both bars (row A right of the chip: no tree button during runs).
   await tap(page, l.topBar.x + l.topBar.w * 0.55, l.topBar.y + 4);
-  await tap(page, (b.chipBasic.x + b.chipBasic.w + b.tree.x) / 2, l.bottomBar.y + 20);
+  await tap(page, (b.chipBasic.x + b.chipBasic.w + l.bottomBar.x + l.bottomBar.w) / 2, l.bottomBar.y + 20);
   await frames(page, 2);
   const g = await game(page);
   expect(g.balls).toBe(0);

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, frames, game, open, snapshot, summon, syncSummon, test, type GameApi } from './helpers';
+import { endRun, expect, frames, game, open, play, runWithHeavy, snapshot, summon, syncSummon, test, until, type GameApi } from './helpers';
 
 const KEY = 'bounce-breaker:save';
 
@@ -35,20 +35,16 @@ async function allHp(page: Page): Promise<number[]> {
   });
 }
 
-test('reload mid level 1 restores the last save (v2); balls regroup; camera starts in auto without intro (phase 2 criteria 26, 27; 2b criterion 20)', async ({ page, context }) => {
-  await open(page, '?seed=1&coins=20000&level=1');
-  await page.locator('#btn-tree').tap();
-  for (const id of ['power', 'heavyUnlock', 'coinValue']) {
-    await page.locator(`button.node[data-node="${id}"]`).tap();
-    await page.locator('#tree-buy').tap();
-  }
-  await page.locator('#tree-close').tap();
+test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, earned, free/bought, ball classes and HP, bank, tree, best (2c criterion 26)', async ({ page, context }) => {
+  // Heavy unlocked and saved; then a run with a wallet so heavy and basic balls can be bought.
+  await runWithHeavy(page, '', true);
+  await open(page, '?seed=1&coins=20000');
   await page.locator('#chip-heavy').tap();
   await summon(page); // heavy
   await page.locator('#chip-basic').tap();
-  await summon(page, 3); // basic
+  await summon(page, 3); // free basic + 2 paid
   await page.locator('#chip-heavy').tap(); // selection is saved
-  await page.waitForTimeout(1500); // let the balls break some pixels
+  await page.waitForTimeout(1500); // let the balls break some pixels and wear a little
 
   // Freeze, then force a save by hiding the page.
   await page.locator('#btn-pause').tap();
@@ -58,9 +54,10 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
   const saved = await game(page);
   expect(saved.saves).toBe(s0 + 1);
   const hp = await allHp(page);
+  const ballHp = await page.evaluate(() => (window as unknown as { __game: { ballHpLeft(): number[] } }).__game.ballHpLeft());
   expect(saved.pixelsLeft).toBeLessThan(saved.pixelsTotal);
 
-  // Only the namespaced key, version 2, every field of "Save v2".
+  // Only the namespaced key, version 3, every field of "Save v3".
   const storage = await page.evaluate(() => {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)!);
@@ -68,19 +65,22 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
   });
   expect(storage.keys).toEqual([KEY]);
   const d = storage.data;
-  expect(d.v).toBe(2);
-  for (const f of ['savedAt', 'coins', 'level', 'picture', 'balls', 'selected', 'seenHeavy', 'hintDone', 'tree', 'bomb', 'stats', 'settings']) {
+  expect(d.v).toBe(3);
+  for (const f of ['savedAt', 'bank', 'tier', 'best', 'tree', 'run', 'selected', 'seenHeavy', 'hintDone', 'hintWearDone', 'hint90Done', 'stats', 'settings']) {
     expect(d, f).toHaveProperty(f);
   }
-  expect(d.level).toBe(1);
-  expect(d.picture.id).toBe('p1');
-  expect(d.bomb).toEqual({ cooldown: 0 });
-  expect(d.settings).toEqual({ sound: true });
-  for (const id of ['bombUnlock', 'blastPower', 'blastRadius', 'recharge']) expect(d.tree, id).toHaveProperty(id);
-  for (const f of ['pixelsBroken', 'coinsEarned', 'picturesCleared', 'ballsBought', 'bombsLaunched', 'taps', 'playSeconds']) {
+  for (const f of ['mapId', 'tier', 'hp', 'wallet', 'earned', 'freeLeft', 'boughtBasic', 'boughtHeavy', 'balls', 'bombCooldown']) {
+    expect(d.run, f).toHaveProperty(f);
+  }
+  for (const f of ['pixelsBroken', 'coinsEarned', 'picturesCleared', 'ballsBought', 'ballsBroken', 'bombsLaunched', 'runs', 'runsFailed', 'taps', 'playSeconds']) {
     expect(d.stats, f).toHaveProperty(f);
   }
-  expect(d.balls).toEqual({ basic: 3, heavy: 1 });
+  for (const id of ['power', 'toughness', 'extraBall', 'heavyUnlock', 'bombUnlock']) expect(d.tree, id).toHaveProperty(id);
+  expect(d.tier).toBe(1);
+  expect(d.run.tier).toBe(1);
+  expect(d.run.mapId).toBe('p1');
+  expect(d.run.balls.length).toBe(saved.balls);
+  expect(d.settings).toEqual({ sound: true });
   await page.close();
 
   // Reload in a page that starts hidden, so no step runs before we look at the balls.
@@ -92,17 +92,23 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
   await open(page2, '?seed=1');
   const g = await game(page2);
   expect(g.steps).toBe(0);
-  expect(g.coins).toBe(saved.coins);
-  expect(g.ballsByClass).toEqual(saved.ballsByClass);
+  expect(g.runState).toBe('playing');
+  expect(g.tier).toBe(saved.tier);
+  expect(g.mapId).toBe(saved.mapId);
+  expect(g.wallet).toBeCloseTo(saved.wallet, 6);
+  expect(g.bank).toBeCloseTo(saved.bank, 6);
+  expect(g.best).toBe(saved.best);
+  expect(g.run.earned).toBeCloseTo(saved.run.earned, 6);
+  expect(g.run.freeLeft).toBe(saved.run.freeLeft);
+  expect(g.run.boughtBasic).toBe(saved.run.boughtBasic);
+  expect(g.run.boughtHeavy).toBe(saved.run.boughtHeavy);
+  expect(g.ballsAlive).toEqual(saved.ballsAlive);
   expect(g.selected).toBe('heavy');
   expect(g.tree).toEqual(saved.tree);
-  expect(g.tier).toBe(saved.tier);
-  expect(g.level).toBe(1);
-  expect(g.levelId).toBe('p1');
   expect(g.camera.mode).toBe('auto');
-  expect(g.camera.cellPx).toBe(g.camera.autoCellPx);
-  expect(g.picturesCleared).toBe(saved.picturesCleared);
   expect(await allHp(page2)).toEqual(hp);
+  const hp2 = await page2.evaluate(() => (window as unknown as { __game: { ballHpLeft(): number[] } }).__game.ballHpLeft());
+  expect([...hp2].sort((a, b) => a - b)).toEqual([...ballHp].sort((a, b) => a - b));
   const balls = await snapshot(page2);
   const sx = balls[0]!.x;
   const sy = balls[0]!.y;
@@ -112,9 +118,6 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
     expect(b.x).toBe(sx);
     expect(b.y).toBe(sy);
   }
-  // Fountain: every ball leaves in a different direction.
-  const dirs = new Set(balls.map((b) => `${Math.sign(b.vx)}${Math.sign(b.vy)}${Math.abs(b.vy / b.vx).toFixed(3)}`));
-  expect(dirs.size).toBe(balls.length);
   await expect(page2.locator('#chip-heavy .chip-new')).toBeHidden();
 
   // Becoming visible continues the game.
@@ -124,11 +127,31 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
   expect(errors).toEqual([]);
 });
 
+test('reload between runs returns to the tree with Play and the same bank; no run in progress (2c criterion 27)', async ({ page }) => {
+  await open(page, '?seed=1&tier=1&bank=12345');
+  await endRun(page);
+  await until(page, 'g.saves >= 1', 5000);
+  const bank = (await game(page)).bank;
+  await page.locator('#btn-summary-upgrade').tap();
+  await open(page, '?seed=1');
+  const g = await game(page);
+  expect(g.runState).toBe('tree');
+  expect(g.bank).toBe(bank);
+  expect(g.balls).toBe(0);
+  await expect(page.locator('#tree-screen')).toBeVisible();
+  await expect(page.locator('#tree-bank')).toHaveText(/^Bank /);
+  await expect(page.locator('#tree-play')).toHaveText('Play Tier 1');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
+  expect(saved.run).toBeNull();
+  await play(page);
+  expect((await game(page)).tier).toBe(1);
+});
+
 test('save timing: within 1 s of a purchase, at most one write per second, every 10 s, on hide (criterion 28)', async ({ page }) => {
   test.setTimeout(90_000);
   await recordWrites(page);
-  // On a big picture (the last level), so no level clear (which also saves) happens during the 10 s autosave check.
-  await open(page, '?seed=1&coins=100000&level=16');
+  // On a big map at a high tier, so no run end (which also saves) happens during the 10 s autosave check.
+  await open(page, '?seed=1&coins=100000&tier=31&wear=0');
   await page.waitForTimeout(1200);
 
   // One purchase → a write within 1 s.

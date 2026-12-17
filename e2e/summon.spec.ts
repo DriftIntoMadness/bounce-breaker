@@ -1,4 +1,4 @@
-import { expect, frames, game, open, SHOTS, syncSummon, test } from './helpers';
+import { expect, frames, game, open, runWithHeavy, SHOTS, syncSummon, test } from './helpers';
 
 test.describe('360 px wide', () => {
   test.use({ viewport: { width: 360, height: 740 } });
@@ -15,7 +15,7 @@ test.describe('360 px wide', () => {
     await expect(page.locator('#summon-price')).toHaveText('FREE');
     await expect(page.locator('#hint')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/summon-fresh-360.png` });
-    await page.locator('#btn-summon').tap();
+    await page.locator('#btn-summon').tap({ force: true }); // Summon pulses until the first ball
     await frames(page, 2);
     await expect(page.locator('#summon-price')).toHaveText(/^\d+$/);
     await expect(page.locator('#hint')).toBeHidden();
@@ -24,7 +24,7 @@ test.describe('360 px wide', () => {
 
 test('holding Summon repeats at 0.4 s then every 0.15 s; release and sliding off stop it (criterion 15)', async ({ page }) => {
   // Coins for 50+ balls.
-  await open(page, '?seed=1&nosave=1&coins=1000000000');
+  await open(page, '?seed=1&nosave=1&tier=1&wear=0&coins=1000000000');
   const b = (await game(page)).layout.buttons.summon;
   const x = b.x + b.w / 2;
   const y = b.y + b.h / 2;
@@ -53,15 +53,11 @@ test('holding Summon repeats at 0.4 s then every 0.15 s; release and sliding off
 });
 
 test('the Heavy chip only selects; Summon then buys a heavy ball at the heavy price (criterion 16)', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&coins=100000');
-  await page.locator('#btn-tree').tap();
-  for (const id of ['power', 'heavyUnlock']) {
-    await page.locator(`button.node[data-node="${id}"]`).tap();
-    await page.locator('#tree-buy').tap();
-  }
-  await page.locator('#tree-close').tap();
-  await frames(page, 2);
+  // Heavy unlocked through the tree (saved), then the saved run reloaded with a wallet to spend.
+  await runWithHeavy(page, '', true);
+  await open(page, '?seed=1&coins=100000');
   const before = await game(page);
+  expect(before.tree.heavyUnlock).toBe(1);
   await page.locator('#chip-heavy').tap();
   await page.locator('#chip-basic').tap();
   await page.locator('#chip-heavy').tap();
@@ -77,7 +73,7 @@ test('the Heavy chip only selects; Summon then buys a heavy ball at the heavy pr
 });
 
 test('summons fan out toward the fullest part of the picture (direction rule, criterion 13 in the browser)', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&coins=100000000&level=1');
+  await open(page, '?seed=1&nosave=1&coins=100000000&tier=1');
   const angles: number[] = [];
   for (let i = 0; i < 6; i++) {
     await syncSummon(page);

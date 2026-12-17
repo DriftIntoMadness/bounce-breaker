@@ -274,7 +274,7 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   api.ballsAlive.basic = alive.basic;
   api.ballsAlive.heavy = alive.heavy;
   api.ballHp = game.derived.ballHp;
-  api.budget = game.board.totalMaxHp;
+  api.budget = game.budget;
   const run = game.run;
   const ar = api.run;
   ar.earned = run.earned;

@@ -585,7 +585,11 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (ev.explosions !== sExpl) sound.play('explosion', now);
     if (ev.clears !== sClears) sound.play('clear', now);
     const balls = game.stats.ballsBought;
-    if (balls > sBalls) sound.play('summon', now);
+    if (balls > sBalls) {
+      sound.play('summon', now);
+      // Ball purchases save within 1 s (autosave rule of phase 2).
+      autosave.request();
+    }
     if (game.bomb.launched !== sBombs) sound.play('bomb', now, 0.7);
     if (g.events.ballsBroken > sBallBreaks) sound.play('ballBreak', now);
     sHits = ev.hits;

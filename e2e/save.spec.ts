@@ -127,22 +127,43 @@ test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, ea
   expect(errors).toEqual([]);
 });
 
-test('reload between runs returns to the tree with Play and the same bank; no run in progress (2c criterion 27)', async ({ page }) => {
+test('reload on the summary reopens it from the saved last run; reload on the tree too; no run in progress (2c criterion 27)', async ({ page }) => {
   await open(page, '?seed=1&tier=1&bank=12345');
+  await summon(page, 1);
+  await page.waitForTimeout(1000);
   await endRun(page);
   await until(page, 'g.saves >= 1', 5000);
-  const bank = (await game(page)).bank;
-  await page.locator('#btn-summary-upgrade').tap();
+  const g0 = await game(page);
+  const title = await page.locator('#summary-title').textContent();
+  const map = await page.locator('#summary-map').textContent();
+  const earned = await page.locator('#summary-earned').textContent();
+  const best = await page.locator('#summary-best').textContent();
+  const bankText = await page.locator('#summary-bank').textContent();
+  await page.waitForTimeout(1100); // let the run-end save land
+
   await open(page, '?seed=1');
+  await until(page, 'g.runState === "summary"', 5000);
   const g = await game(page);
-  expect(g.runState).toBe('tree');
-  expect(g.bank).toBe(bank);
+  expect(g.bank).toBe(g0.bank);
   expect(g.balls).toBe(0);
-  await expect(page.locator('#tree-screen')).toBeVisible();
-  await expect(page.locator('#tree-bank')).toHaveText(/^Bank /);
-  await expect(page.locator('#tree-play')).toHaveText('Play Tier 1');
+  expect(g.tier).toBe(1);
+  await expect(page.locator('#summary-screen')).toBeVisible();
+  await expect(page.locator('#summary-title')).toHaveText(title!);
+  await expect(page.locator('#summary-map')).toHaveText(map!);
+  await expect(page.locator('#summary-earned')).toHaveText(earned!);
+  await expect(page.locator('#summary-best')).toHaveText(best!);
+  await expect(page.locator('#summary-bank')).toHaveText(bankText!);
+  await expect(page.locator('#summary-broken')).toHaveText(/^Broken \d+ \/ \d+ \(\d+%\)$/);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
   expect(saved.run).toBeNull();
+  expect(saved.lastRun).not.toBeNull();
+
+  // Upgrade → tree; reload there → the summary again (Upgrade leads back to the tree); Play starts the run.
+  await page.locator('#btn-summary-upgrade').tap();
+  await until(page, 'g.runState === "tree"', 5000);
+  await open(page, '?seed=1');
+  await until(page, 'g.runState === "summary"', 5000);
+  await page.locator('#btn-summary-upgrade').tap();
   await play(page);
   expect((await game(page)).tier).toBe(1);
 });

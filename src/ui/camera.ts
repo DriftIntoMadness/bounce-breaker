@@ -275,7 +275,10 @@ export class Camera {
   wheel(deltaY: number): void {
     if (deltaY === 0) return;
     if (this.mode === 'intro') this.mode = 'auto';
-    this.setManual(Math.round(deltaY > 0 ? this.z / ZOOM_WHEEL_STEP : this.z * ZOOM_WHEEL_STEP));
+    // At least 1 cell px per notch (at small sizes rounding would otherwise swallow the step).
+    const z = this.z;
+    const zr = Math.round(z);
+    this.setManual(deltaY > 0 ? Math.min(zr - 1, Math.round(z / ZOOM_WHEEL_STEP)) : Math.max(zr + 1, Math.round(z * ZOOM_WHEEL_STEP)));
   }
 
   /** Zoom button label: 'show-all', 'follow', or null (hidden). */

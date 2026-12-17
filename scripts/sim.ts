@@ -7,19 +7,24 @@
  * fixed steps / 120 + SIM_RUN_OVERHEAD_S per run. Plus the lazy scenario
  * (tutorial, one free summon, nothing else). Exit code 1 if any target fails.
  *
- * The game has no randomness: the seed only shifts the run bot's first tick by
- * (seed − 1) × 0.1 s, so the five seeds play slightly different games.
+ * The game itself has no randomness. The seed drives an Rng (src/core/rng.ts)
+ * that varies the bot's timing: the first tick of every run is offset by a
+ * random 0–0.5 s, and every tick interval is jittered by up to ±0.1 s (like a
+ * human tapping), so the five seeds are five different games.
  */
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, SIM_RUN_OVERHEAD_S, STEP_HZ, TREE_NODES } from '../src/config/balance';
 import { makeBotAction, runBotTurn, treeBot } from '../src/game/bot';
 import { Game } from '../src/game/game';
 import { loadLevelPictures } from '../src/game/levels';
+import { Rng } from '../src/core/rng';
 
 const SEEDS = [1, 2, 3, 4, 5];
 const LIMIT_S = 150 * 60;
 const LAST_TIER = 40;
 const LAZY_LIMIT_S = 15 * 60;
 const TICK_STEPS = Math.round(AUTOPLAY_TAP_INTERVAL_S * STEP_HZ);
+/** Max tick jitter, steps (±0.1 s). */
+const JITTER_STEPS = Math.round(0.1 * STEP_HZ);
 
 interface RunRecord {
   tier: number;
@@ -78,7 +83,9 @@ function runSeed(seed: number): SeedResult {
   let tutorial: number | null = null;
   let runStartStep = 0;
   let runStartTime = 0;
-  let nextTick = (seed - 1) * Math.round(0.1 * STEP_HZ);
+  const rng = new Rng(seed);
+  const jitter = (): number => Math.round((rng.next() * 2 - 1) * JITTER_STEPS);
+  let nextTick = Math.floor(rng.next() * TICK_STEPS);
   let clears = 0;
   const now = (): number => g.steps / STEP_HZ + overhead;
   while (now() < LIMIT_S) {
@@ -97,12 +104,12 @@ function runSeed(seed: number): SeedResult {
       g.startRun();
       runStartStep = g.steps;
       runStartTime = now();
-      nextTick = g.steps;
+      nextTick = g.steps + Math.floor(rng.next() * TICK_STEPS);
       continue;
     }
     if (g.steps >= nextTick) {
       runBotTurn(g, action);
-      nextTick += TICK_STEPS;
+      nextTick += TICK_STEPS + jitter();
     }
     g.step();
     if (tutorial === null && g.events.clears > clears && g.tier === 0) tutorial = now();

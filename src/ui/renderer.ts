@@ -79,6 +79,11 @@ export class Renderer {
   private devH = 0;
   /** Play area, device px. */
   private px0 = 0;
+  /** Tool row (device px): cleared after drawing, so cells and balls never show under its buttons. */
+  private tx0 = 0;
+  private ty0 = 0;
+  private tw = 0;
+  private th = 0;
   private py0 = 0;
   private px1 = 0;
   private py1 = 0;
@@ -126,11 +131,17 @@ export class Renderer {
     this.devW = devW;
     this.devH = devH;
     this.layout = layout;
-    const p = layout.playArea;
+    // Picture and balls only inside the camera view (the tool row above it stays clear).
+    const p = layout.view;
     this.px0 = p.x * layout.dpr;
     this.py0 = p.y * layout.dpr;
     this.px1 = (p.x + p.w) * layout.dpr;
     this.py1 = (p.y + p.h) * layout.dpr;
+    const t = layout.toolRow;
+    this.tx0 = Math.floor(t.x * layout.dpr);
+    this.ty0 = Math.floor(t.y * layout.dpr);
+    this.tw = Math.ceil((t.x + t.w) * layout.dpr) - this.tx0;
+    this.th = Math.round(this.py0) - this.ty0;
     this.ctx.imageSmoothingEnabled = false;
   }
 
@@ -318,6 +329,11 @@ export class Renderer {
       ctx.drawImage(sprites[BOMB_SPRITE]!, Math.round(x - hs), Math.round(y - hs));
     }
     this.drawBreakRings(gx, gy, cell);
+    if (this.th > 0 && this.tw > 0) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = BG;
+      ctx.fillRect(this.tx0, this.ty0, this.tw, this.th);
+    }
     const age = this.game.gameTime - bomb.ringTime;
     if (age >= 0 && age < BOMB_RING_S) {
       const k = age / BOMB_RING_S;

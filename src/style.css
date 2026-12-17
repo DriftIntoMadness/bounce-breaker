@@ -640,9 +640,16 @@ button {
   color: var(--coin);
 }
 .node-needs {
+  max-width: 100%;
   font-size: 10px;
-  white-space: nowrap;
+  line-height: 1.05;
+  text-align: center;
+  overflow-wrap: anywhere;
   color: var(--muted);
+}
+/* Locked nodes are always at Lv 0: drop that line so name, cost and "Needs …" fit inside the node. */
+.node.locked .node-level {
+  display: none;
 }
 .node-lock {
   display: none;
@@ -748,22 +755,26 @@ button {
   cursor: default;
 }
 
-/* TEMPORARY test button (+100T to the bank), see src/ui/testCoins.ts */
+/* TEMPORARY test button (+100T to the bank), see src/ui/testCoins.ts. Placed by the app in the
+   tool row above the picture (left), or next to Play in the tree footer while the tree is open. */
 .test-coins-btn {
-  position: fixed;
-  top: calc(var(--safe-top) + 64px);
-  left: 50%;
-  transform: translateX(-50%);
+  position: absolute;
   z-index: 5;
-  min-width: 96px;
-  min-height: 44px;
-  padding: 0 14px;
+  box-sizing: border-box;
+  padding: 0 8px;
   border: 2px dashed #f7bb35;
   border-radius: 10px;
   background: rgba(20, 16, 31, 0.85);
   color: #f7bb35;
-  font: 700 15px system-ui, sans-serif;
+  font: 700 14px system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: auto;
   touch-action: manipulation;
+}
+.test-coins-btn.in-foot {
+  position: static;
+  flex: none;
+  min-height: 56px;
 }
 
 /* Tree screen footer: the big "Play Tier T" button (between runs). */
@@ -771,12 +782,14 @@ button {
   flex: none;
   display: flex;
   justify-content: center;
+  gap: 8px;
   padding: 10px 12px 12px;
   background: var(--panel);
 }
 .play-btn {
+  flex: 1 1 auto;
   min-width: 200px;
-  width: min(320px, 100%);
+  max-width: 320px;
   min-height: 56px;
   border-radius: 14px;
   font-size: 21px;

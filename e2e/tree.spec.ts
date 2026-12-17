@@ -198,8 +198,14 @@ test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls
   await page.screenshot({ path: `${SHOTS}/game-heavy-chip-new.png` });
   await chip.tap();
   await expect(chip.locator('.chip-new')).toBeHidden();
+  // No ball alive and Heavy unaffordable (wallet 0): the game selects the free Basic ball again (gate fix).
+  await frames(page, 2);
+  expect((await game(page)).selected).toBe('basic');
+  expect((await syncSummon(page)).result).toBe('bought');
+  // With a ball alive the Heavy selection stays; Summon then asks for the heavy price.
+  await chip.tap();
+  await frames(page, 2);
   expect((await game(page)).selected).toBe('heavy');
-  // Wallet 0: the heavy ball is too expensive; the free ball stays for Basic.
   const r = await syncSummon(page);
   expect(r.result).toBe('too-poor');
   expect(r.message).toBe(`Need ${price}`);
@@ -221,3 +227,36 @@ test('chip prices are bright when FREE or affordable and dimmed when unaffordabl
   const bright = await basic.evaluate((e) => getComputedStyle(e).color);
   expect(bright).toBe('rgb(247, 187, 53)'); // --coin
 });
+
+for (const [w, h] of [
+  [360, 640],
+  [412, 915],
+] as const) {
+  test.describe(`${w}x${h}`, () => {
+    test.use({ viewport: { width: w, height: h } });
+    test('every node label ("Needs …", name, level, cost) fits inside its node', async ({ page }) => {
+      await openTree(page, '?seed=1&nosave=1&tier=1');
+      const bad = await page.evaluate(() => {
+        const out: string[] = [];
+        for (const n of Array.from(document.querySelectorAll<HTMLElement>('button.node'))) {
+          const nb = n.getBoundingClientRect();
+          for (const c of Array.from(n.querySelectorAll<HTMLElement>('.node-name, .node-level, .node-cost, .node-needs'))) {
+            if (c.offsetParent === null || c.textContent === '') continue;
+            const r = c.getBoundingClientRect();
+            // Inside the node's border (2 px) with no overflow of the text itself.
+            const inside = r.left >= nb.left + 2 - 0.5 && r.right <= nb.right - 2 + 0.5 && r.top >= nb.top + 2 - 0.5 && r.bottom <= nb.bottom - 2 + 0.5;
+            if (!inside || c.scrollWidth > c.clientWidth + 1) out.push(`${n.dataset.node} ${c.className} "${c.textContent}"`);
+          }
+        }
+        return out;
+      });
+      expect(bad).toEqual([]);
+      // The header's "Bank …" is not cut off, even with a big bank.
+      await page.locator('#btn-test-coins').tap();
+      await expect(page.locator('#tree-bank')).toHaveText('Bank 100T');
+      const cut = await page.locator('.tree-coins').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
+      expect(cut).toBe(false);
+      await page.screenshot({ path: `${SHOTS}/tree-labels-${w}x${h}.png` });
+    });
+  });
+}

@@ -28,8 +28,10 @@ export interface GameButtons {
   summon: Rect;
   /** null until the Bomb is unlocked. */
   bomb: Rect | null;
-  /** Rect of the zoom button ("Show all" / "Follow"); the HUD hides it when not needed. */
+  /** Rect of the zoom button ("Show all" / "Follow") in the tool row; the HUD hides it when not needed. */
   zoom: Rect;
+  /** TEMPORARY "+100T (test)" button, left end of the tool row. */
+  testCoins: Rect;
 }
 
 export interface GameLayout {
@@ -41,6 +43,13 @@ export interface GameLayout {
   bottomBar: Rect;
   /** Everything between the bars (the camera view; taps here buy nothing). */
   playArea: Rect;
+  /**
+   * Top strip of the play area holding the zoom and test buttons. The picture is
+   * never drawn there, so those buttons never cover it.
+   */
+  toolRow: Rect;
+  /** The play area below the tool row: the camera view (picture and balls). */
+  view: Rect;
   /** Coin display and progress bar areas inside the top bar. */
   coins: Rect;
   progress: Rect;
@@ -69,6 +78,9 @@ export const CHIP_H = 56;
 export const BOMB_SHARE = 0.35;
 export const ZOOM_BUTTON_W = 96;
 export const ZOOM_BUTTON_H = 44;
+/** Tool row above the picture: 6 + 44 + 6. */
+export const TOOL_ROW_H = 56;
+export const TEST_BUTTON_W = 120;
 export const MESSAGE_H = 32;
 const BAR_PAD = 8;
 
@@ -131,7 +143,12 @@ export function computeLayout(inp: LayoutInput): GameLayout {
     bomb = rect(rowX + rowW - bombW, rowBY, bombW, ROW_B_H);
   }
 
-  const zoom = rect(playArea.x + playArea.w - BAR_PAD - ZOOM_BUTTON_W, playArea.y + BAR_PAD, ZOOM_BUTTON_W, ZOOM_BUTTON_H);
+  const toolH = Math.min(TOOL_ROW_H, playArea.h);
+  const toolRow = rect(playArea.x, playArea.y, playArea.w, toolH);
+  const view = rect(playArea.x, playArea.y + toolH, playArea.w, Math.max(0, playArea.h - toolH));
+  const toolY = toolRow.y + (TOOL_ROW_H - ZOOM_BUTTON_H) / 2;
+  const zoom = rect(playArea.x + playArea.w - BAR_PAD - ZOOM_BUTTON_W, toolY, ZOOM_BUTTON_W, ZOOM_BUTTON_H);
+  const testCoins = rect(playArea.x + BAR_PAD, toolY, TEST_BUTTON_W, ZOOM_BUTTON_H);
 
   return {
     cssWidth: W,
@@ -140,9 +157,11 @@ export function computeLayout(inp: LayoutInput): GameLayout {
     topBar,
     bottomBar,
     playArea,
+    toolRow,
+    view,
     coins,
     progress,
-    buttons: { pause, chipBasic, chipHeavy, summon, bomb, zoom },
+    buttons: { pause, chipBasic, chipHeavy, summon, bomb, zoom, testCoins },
     messageRect: above(summon, bottomBar.y, MESSAGE_H),
     bombMessageRect: bomb ? above(bomb, bottomBar.y, MESSAGE_H) : null,
     hint: above(summon, bottomBar.y, 40),

@@ -3,6 +3,7 @@ import {
   LAST_BOMB_GRACE_S,
   MAP_FINAL_TIER_HP_MULT,
   MAPS,
+  MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
   STEP_HZ,
   TIER_HP_BASE,
@@ -435,5 +436,86 @@ describe('bots', () => {
     const r = run();
     expect(r[0]).toBe(3);
     expect(run()).toEqual(r);
+  });
+});
+
+describe('gate fixes', () => {
+  it('after the grace expires: Bomb blocked, Summon locked, nothing earned during the fail banner', () => {
+    const g = blockGame(1);
+    g.tree[NODE_POWER] = 1;
+    g.tree[NODE_BOMB_UNLOCK] = 1;
+    g.refreshDerived();
+    g.run.freeLeft = 0;
+    g.wallet = 0;
+    let n = 0;
+    while (g.runPhase === 'playing' && n < 2000) {
+      g.step();
+      n++;
+    }
+    expect(g.runPhase).toBe('fail-banner');
+    expect(g.bombState).toBe('blocked');
+    expect(g.launchBomb()).toBe('blocked');
+    g.wallet = 1e9;
+    expect(g.summon()).toBe('locked');
+    g.wallet = 0;
+    const earned = g.run.earned;
+    const coins = g.stats.coinsEarned;
+    while (g.runPhase === 'fail-banner') g.step();
+    expect(g.runPhase).toBe('summary');
+    expect(g.run.earned).toBe(earned);
+    expect(g.stats.coinsEarned).toBe(coins);
+    expect(g.bank).toBe(earned);
+  });
+
+  it('no living balls, selected class unaffordable, the other affordable: it is selected and Summon works', () => {
+    const g = blockGame(1);
+    g.tree[NODE_POWER] = 5;
+    g.tree[nodeIndex('heavyUnlock')] = 1;
+    g.refreshDerived();
+    g.startRun();
+    g.run.freeLeft = 0;
+    g.select('heavy');
+    g.seenHeavy = false;
+    g.wallet = g.nextPrice('basic')!;
+    expect(g.wallet).toBeLessThan(g.nextPrice('heavy')!);
+    g.step();
+    expect(g.runPhase).toBe('playing');
+    expect(g.selected).toBe('basic');
+    expect(g.seenHeavy).toBe(false);
+    expect(g.summon()).toBe('bought');
+    // And the other way round: Basic unaffordable, Heavy affordable.
+    const h = blockGame(1);
+    h.tree[NODE_POWER] = 5;
+    h.tree[nodeIndex('heavyUnlock')] = 1;
+    h.refreshDerived();
+    h.startRun();
+    h.run.freeLeft = 0;
+    h.run.boughtBasic = 60; // basic now dearer than the first heavy
+    h.wallet = h.nextPrice('heavy')!;
+    expect(h.wallet).toBeLessThan(h.nextPrice('basic')!);
+    h.step();
+    expect(h.selected).toBe('heavy');
+    expect(h.summon()).toBe('bought');
+  });
+
+  it('tier is clamped to MAX_TIER and max HP stays finite with empty cells exactly 0', () => {
+    const g = blockGame(1);
+    g.setTier(1e9);
+    expect(g.tier).toBe(MAX_TIER);
+    const b = g.board;
+    for (let i = 0; i < b.maxHp.length; i++) {
+      expect(Number.isFinite(b.maxHp[i])).toBe(true);
+      if (g.picture.baseHp[i] === 0) expect(b.maxHp[i]).toBe(0);
+    }
+  });
+
+  it('lastRun is set when the summary starts and cleared by startRun()', () => {
+    const g = blockGame(3);
+    expect(g.lastRun).toBeNull();
+    g.run.earned = 7;
+    g.endRunNow();
+    expect(g.lastRun).toMatchObject({ tier: 3, won: false, earned: 7, bankAfter: 7 });
+    g.startRun();
+    expect(g.lastRun).toBeNull();
   });
 });

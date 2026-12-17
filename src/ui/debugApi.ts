@@ -25,6 +25,10 @@ export interface DebugLayout {
   cssHeight: number;
   dpr: number;
   playArea: Rect;
+  /** Strip at the top of the play area with the zoom and test buttons; the picture is never drawn there. */
+  toolRow: Rect;
+  /** The camera view (play area below the tool row). */
+  view: Rect;
   topBar: Rect;
   bottomBar: Rect;
   buttons: {
@@ -36,6 +40,8 @@ export interface DebugLayout {
     summon: Rect;
     bomb: Rect | null;
     zoom: Rect | null;
+    /** TEMPORARY "+100T (test)" button (in the tool row). */
+    testCoins: Rect | null;
     /** Summary Upgrade / Next tier (Try again); null while the summary is not shown. */
     summaryUpgrade: Rect | null;
     summaryNext: Rect | null;
@@ -376,6 +382,8 @@ export function debugLayout(l: GameLayout): DebugLayout {
     cssHeight: l.cssHeight,
     dpr: l.dpr,
     playArea: l.playArea,
+    toolRow: l.toolRow,
+    view: l.view,
     topBar: l.topBar,
     bottomBar: l.bottomBar,
     buttons: { ...l.buttons, tree: null, summaryUpgrade: null, summaryNext: null, treePlay: null, endRun: null },

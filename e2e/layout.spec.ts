@@ -1,4 +1,4 @@
-import { expect, frames, game, open, runWithHeavy, SHOTS, snapshot, test, type GameApi, type Rect } from './helpers';
+import { endRun, expect, frames, game, open, runWithHeavy, SHOTS, snapshot, test, until, type GameApi, type Rect } from './helpers';
 
 const inside = (a: Rect, b: Rect): boolean =>
   a.x >= b.x - 0.01 && a.y >= b.y - 0.01 && a.x + a.w <= b.x + b.w + 0.01 && a.y + a.h <= b.y + b.h + 0.01;
@@ -134,3 +134,81 @@ for (const [w, h] of [
     await page.screenshot({ path: `${SHOTS}/hint-${w}x${h}.png` });
   });
 }
+
+for (const [w, h] of [
+  [360, 640],
+  [412, 915],
+] as const) {
+  test(`${w}x${h}: the +100T test button and the zoom button sit in the tool row, never over the picture or another button`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await runWithHeavy(page, '&bomb=1');
+    const g = await game(page);
+    const l = g.layout;
+    const tb = (await page.locator('#btn-test-coins').boundingBox())!;
+    const t: Rect = { x: tb.x, y: tb.y, w: tb.width, h: tb.height };
+    expect(inside(t, l.toolRow)).toBe(true);
+    const over = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    expect(over(t, l.view)).toBe(false);
+    expect(inside(l.buttons.zoom!, l.toolRow)).toBe(true);
+    for (const r of buttonRects(g)) if (r !== l.buttons.testCoins) expect(over(t, r), JSON.stringify(r)).toBe(false);
+    // The picture is never drawn in the tool row: at fit zoom ("Show all") the grid starts below it.
+    await page.locator('#btn-zoom').tap();
+    await until(page, 'g.camera.cellPx === g.camera.fitCellPx', 3000);
+    const c = (await game(page)).camera;
+    expect(c.originY - c.cellPx).toBeGreaterThanOrEqual(Math.floor(l.view.y * l.dpr));
+    // And the canvas there is plain background.
+    const px = await page.evaluate(
+      ({ x, y, dpr }) => {
+        const ctx = (document.getElementById('game') as HTMLCanvasElement).getContext('2d')!;
+        return Array.from(ctx.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data.slice(0, 3));
+      },
+      { x: l.toolRow.x + l.toolRow.w / 2, y: l.toolRow.y + l.toolRow.h / 2, dpr: l.dpr },
+    );
+    expect(px).toEqual([0x14, 0x10, 0x1f]);
+    await page.screenshot({ path: `${SHOTS}/test-button-tool-row-${w}x${h}.png` });
+
+    // Reachable on the summary (above the dim) and in the tree footer next to Play (never over Play).
+    await endRun(page);
+    await page.locator('#btn-test-coins').tap();
+    await until(page, 'g.bank >= 1e14', 3000);
+    await page.locator('#btn-summary-upgrade').tap();
+    const fb = (await page.locator('.tree-foot').boundingBox())!;
+    const pb = (await page.locator('#tree-play').boundingBox())!;
+    const tb2 = (await page.locator('#btn-test-coins').boundingBox())!;
+    expect(tb2.y).toBeGreaterThanOrEqual(fb.y - 0.5);
+    expect(tb2.y + tb2.height).toBeLessThanOrEqual(fb.y + fb.height + 0.5);
+    expect(tb2.x).toBeGreaterThanOrEqual(pb.x + pb.width);
+    expect(tb2.x + tb2.width).toBeLessThanOrEqual(w);
+    expect(pb.width).toBeGreaterThanOrEqual(200);
+    expect(pb.height).toBeGreaterThanOrEqual(56);
+    const b0 = (await game(page)).bank;
+    await page.locator('#btn-test-coins').tap();
+    await until(page, `g.bank > ${b0}`, 3000);
+    await page.screenshot({ path: `${SHOTS}/test-button-tree-${w}x${h}.png` });
+  });
+}
+
+test('the hint never shares the line with "Need N": it hides while the message shows (gate fix)', async ({ page }) => {
+  await open(page, '?seed=5&nosave=1&tier=1&coins=500');
+  await expect(page.locator('#hint')).toContainText('Balls wear out with every bounce');
+  // Summon until unaffordable while the wear hint is up.
+  const r = await page.evaluate(() => {
+    const b = document.getElementById('btn-summon')!;
+    const g = (window as unknown as { __game: { lastSummonResult: string | null } }).__game;
+    for (let i = 0; i < 200; i++) {
+      const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 500 + i, isPrimary: true };
+      b.dispatchEvent(new PointerEvent('pointerdown', init));
+      b.dispatchEvent(new PointerEvent('pointerup', init));
+      if (g.lastSummonResult === 'too-poor') return i;
+    }
+    return -1;
+  });
+  expect(r).toBeGreaterThan(0);
+  await frames(page, 2);
+  await expect(page.locator('#message')).toHaveText(/^Need \d+$/);
+  await expect(page.locator('#hint')).toBeHidden();
+  await page.screenshot({ path: `${SHOTS}/hint-vs-need.png` });
+  // After the message (1 s) the hint is back.
+  await expect(page.locator('#message')).toBeHidden({ timeout: 2000 });
+  await expect(page.locator('#hint')).toBeVisible();
+});

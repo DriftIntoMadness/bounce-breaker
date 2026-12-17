@@ -110,6 +110,7 @@ export class Hud {
   private lastTier = -1;
   private lastBannerPhase: RunPhase | '' = '';
   private lastHint = '\u0000';
+  private lastMsgUp = false;
   private lastSummonPulse: boolean | null = null;
   private lastBombGrace: boolean | null = null;
 
@@ -273,9 +274,13 @@ export class Hud {
       }
     }
 
-    if (hint !== this.lastHint) {
+    // The hint and a tap message ("Need N", "Max balls", "Ready in Ns") share the space above the
+    // buttons: while a message shows, the hint steps aside (it comes back when the message ends).
+    const msgUp = messages.latestText !== '';
+    if (hint !== this.lastHint || msgUp !== this.lastMsgUp) {
       this.lastHint = hint;
-      show(this.hint, hint !== '');
+      this.lastMsgUp = msgUp;
+      show(this.hint, hint !== '' && !msgUp);
       // The text node comes first; the arrow span stays.
       if (hint !== '' && this.hint.firstChild) this.hint.firstChild.nodeValue = hint;
     }

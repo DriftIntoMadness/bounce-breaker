@@ -1,14 +1,12 @@
-import { HP_EPSILON, MAX_BALLS, TREE_NODES } from '../config/balance';
+import { HP_EPSILON, MAX_BALLS, MAX_TIER, TREE_NODES } from '../config/balance';
 import type { BallClass } from './economy';
-import type { Game, GameStats } from './game';
+import type { Game, GameStats, LastRunResult } from './game';
 import { freshTreeLevels, NODE_ROOT, nodeIndex } from './tree';
 
 /** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
 export const SAVE_VERSION = 3;
-/** Highest tier accepted from a save (keeps tier^TIER_HP_EXPONENT HP finite). */
-const MAX_SAVED_TIER = 1e6;
 
 /** Where the save JSON lives. Phase 2: localStorage; phase 5: Capacitor Preferences; phase 6: cloud. */
 export interface SaveStore {
@@ -105,8 +103,32 @@ export interface SaveDataV3 {
   hintDone: boolean;
   hintWearDone: boolean;
   hint90Done: boolean;
+  /** Result shown on the summary (null while playing or before the first run end). */
+  lastRun?: LastRunResult | null;
   stats: GameStats;
   settings: { sound: boolean };
+}
+
+/** Pixel HP rounded to 7 significant digits for a smaller save (0 stays exactly 0). */
+export function roundHp(v: number): number {
+  return v === 0 ? 0 : Number(v.toPrecision(7));
+}
+
+/** A saved lastRun, or null if missing or malformed. */
+function parseLastRun(o: unknown): LastRunResult | null {
+  if (!isObj(o) || typeof o.mapId !== 'string' || typeof o.won !== 'boolean') return null;
+  const tier = o.tier;
+  if (typeof tier !== 'number' || !Number.isInteger(tier) || tier < 0) return null;
+  return {
+    tier,
+    mapId: o.mapId,
+    won: o.won,
+    endProgress: Math.min(100, nonNeg(o.endProgress)),
+    bestProgress: Math.min(100, nonNeg(o.bestProgress)),
+    earned: nonNeg(o.earned),
+    clearBonus: nonNeg(o.clearBonus),
+    bankAfter: nonNeg(o.bankAfter),
+  };
 }
 
 /**
@@ -121,14 +143,27 @@ export function serializeSave(game: Game, now: number): SaveDataV3 {
   let tier = game.tier;
   let best = game.bestProgress;
   let run: SavedRun | null = null;
+  let lastRun: LastRunResult | null = game.lastRun ? { ...game.lastRun } : null;
   const phase = game.runPhase;
-  if (phase === 'won-banner') {
-    bank += game.run.earned;
-    tier += 1;
-    best = 0;
-  } else if (phase === 'fail-banner') {
-    bank += game.run.earned;
-    best = Math.max(best, game.run.endProgress);
+  if (phase === 'won-banner' || phase === 'fail-banner') {
+    const r = game.run;
+    bank += r.earned;
+    if (phase === 'won-banner') {
+      tier += 1;
+      best = 0;
+    } else {
+      best = Math.max(best, r.endProgress);
+    }
+    lastRun = {
+      tier: game.tier,
+      mapId: game.mapId,
+      won: phase === 'won-banner',
+      endProgress: r.endProgress,
+      bestProgress: best,
+      earned: r.earned,
+      clearBonus: r.clearBonus,
+      bankAfter: bank,
+    };
   } else if (phase === 'playing') {
     const b = game.balls;
     const balls: Array<[number, number]> = [];
@@ -137,7 +172,7 @@ export function serializeSave(game: Game, now: number): SaveDataV3 {
     run = {
       mapId: game.mapId,
       tier: game.tier,
-      hp: Array.from(game.board.hp),
+      hp: Array.from(game.board.hp, roundHp),
       wallet: game.wallet,
       earned: r.earned,
       freeLeft: r.freeLeft,
@@ -165,6 +200,7 @@ export function serializeSave(game: Game, now: number): SaveDataV3 {
     hintDone: game.hintDone,
     hintWearDone: game.hintWearDone,
     hint90Done: game.hint90Done,
+    lastRun: phase === 'playing' ? null : lastRun,
     stats,
     settings: { sound: game.settings.sound },
   };
@@ -291,7 +327,7 @@ export function applySave(game: Game, data: Obj): void {
 
   game.bank = nonNeg(data.bank);
   const tierRaw = data.tier;
-  game.tier = typeof tierRaw === 'number' && Number.isInteger(tierRaw) && tierRaw >= 0 ? Math.min(tierRaw, MAX_SAVED_TIER) : 0;
+  game.tier = typeof tierRaw === 'number' && Number.isInteger(tierRaw) && tierRaw >= 0 ? Math.min(tierRaw, MAX_TIER) : 0;
   game.bestProgress = Math.min(100, nonNeg(data.best));
 
   game.selected = 'basic';
@@ -335,8 +371,9 @@ export function applySave(game: Game, data: Obj): void {
       game.startRun(); // fresh tutorial run
     } else {
       game.startRun();
-      game.runPhase = 'summary'; // the tree with Play / summary is shown; Play starts a fresh run
+      game.runPhase = 'summary'; // the summary (lastRun) or the tree is shown; Play starts a fresh run
       game.balls.clear();
+      game.lastRun = parseLastRun(data.lastRun);
     }
     game.hintDone = bool(data.hintDone);
     return;

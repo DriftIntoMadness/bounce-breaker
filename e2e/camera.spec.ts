@@ -43,8 +43,9 @@ for (const [w, h] of [
       for (const s of at09) expect(s.c.cellPx).toBe(s.c.fitCellPx);
       const g = await game(page);
       const c = g.camera;
-      const pw = Math.round(g.layout.playArea.w * g.layout.dpr);
-      const ph = Math.round(g.layout.playArea.h * g.layout.dpr);
+      // The camera view: the play area below the tool row (zoom / test buttons).
+      const pw = Math.round(g.layout.view.w * g.layout.dpr);
+      const ph = Math.round(g.layout.view.h * g.layout.dpr);
       expect(c.mode).toBe('auto');
       expect(c.cellPx).toBe(c.startCellPx);
       expect(c.startCellPx).toBe(Math.max(c.fitCellPx, Math.floor(Math.min(pw, ph) / 7)));
@@ -53,7 +54,7 @@ for (const [w, h] of [
       expect(g.balls).toBe(0);
       expect(g.open.minCol).toBe(g.open.maxCol); // untouched: the opened box is S alone, so the view centre is S
       const sx = c.originX + c.cx * c.cellPx;
-      const pcx = (g.layout.playArea.x + g.layout.playArea.w / 2) * g.layout.dpr;
+      const pcx = (g.layout.view.x + g.layout.view.w / 2) * g.layout.dpr;
       expect(Math.abs(sx - pcx)).toBeLessThanOrEqual(c.cellPx);
       if (w === 412) await page.screenshot({ path: `${SHOTS}/camera-start-${w}x${h}.png` });
     });
@@ -152,7 +153,7 @@ test('pinch (debug helper and a real two-finger touch gesture) and the mouse whe
   await page.mouse.wheel(0, 100);
   await page.waitForTimeout(100);
   const after = (await game(page)).camera;
-  expect(after.manualCellPx).toBe(Math.max(after.fitCellPx, Math.min(after.autoCellPx, Math.round(before.z / 1.15))));
+  expect(after.manualCellPx).toBe(Math.max(after.fitCellPx, Math.min(after.autoCellPx, Math.min(Math.round(before.z) - 1, Math.round(before.z / 1.15)))));
   expect(after.mode).toBe('manual');
 });
 
@@ -216,7 +217,7 @@ test.describe('360x640, the biggest maps', () => {
     const g = await game(page);
     expect(Number.isInteger(g.camera.originX) && Number.isInteger(g.camera.originY)).toBe(true);
     // Grid + frame inside the play area (device px).
-    const p = g.layout.playArea;
+    const p = g.layout.view;
     const d = g.layout.dpr;
     expect(g.camera.originX - g.camera.cellPx).toBeGreaterThanOrEqual(Math.floor(p.x * d));
     expect(g.camera.originY - g.camera.cellPx).toBeGreaterThanOrEqual(Math.floor(p.y * d));

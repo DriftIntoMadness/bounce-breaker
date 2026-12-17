@@ -1,9 +1,9 @@
-import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, STEP_HZ, TREE_NODES } from '../config/balance';
+import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, STEP_HZ } from '../config/balance';
 import { addTestCoinsButton, TEST_COINS_AMOUNT } from './testCoins';
 import { parseDebugOptions } from '../core/debug';
 import { FixedStepClock } from '../core/loop';
 import { AutosaveScheduler } from '../game/autosave';
-import { botTurn, makeBotAction } from '../game/bot';
+import { botTurn, makeBotAction, treeBot } from '../game/bot';
 import { formatNumber } from '../game/format';
 import { Game } from '../game/game';
 import { loadLevelPictures } from '../game/levels';
@@ -13,6 +13,7 @@ import { STR } from '../text/strings';
 import { Camera } from './camera';
 import { watchCanvasSize } from './canvasSize';
 import { createDebugApi, debugLayout, setScreenRects, syncDebugApi, type DebugGame, type LastSummonResult } from './debugApi';
+import { place } from './dom';
 import { FrameStats } from './frameStats';
 import { HintScheduler } from './hints';
 import { Hud } from './hud';
@@ -24,7 +25,7 @@ import { playedTierFallback, type PlayedRun } from './runText';
 import type { RunPhase } from './runView';
 import { SafeArea } from './safeArea';
 import { findAudioContext, SoundEngine } from './sound';
-import { SummaryScreen } from './summary';
+import { summaryFromLastRun, SummaryScreen, type SummaryView } from './summary';
 import { SummonHold } from './summonHold';
 import { TapMessages } from './tapMessages';
 import { TreeScreen } from './treeScreen';
@@ -69,6 +70,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0 };
   /** A run ended in this session, so the summary has real content (after a reload only the tree is shown). */
   let summaryValid = false;
+  /** What the summary shows: the live game, or after a reload the saved last-run result. */
+  let summarySrc: SummaryView = g;
   let lastPhase: RunPhase = 'playing';
   /** Real-time origin of the next frame, and "forget the time away" after the page was hidden. */
   let last = performance.now();
@@ -119,16 +122,31 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (s === 'tree') treeScreen.open();
     else treeScreen.close();
     if (s === 'summary') {
-      if (was !== 'summary') summary.open(g, played);
+      if (was !== 'summary') summary.open(summarySrc, played);
     } else {
       summary.close();
     }
     treeScreen.setCloseVisible(summaryValid);
+    placeTestButton();
     api.screen = s;
     api.paused = PAUSED_SCREENS.has(s);
     if (api.paused || s === 'summary' || s === 'tree') hold.cancel();
     updateMute();
     measureScreenButtons();
+  };
+
+  /** TEMPORARY test button: in the tool row above the picture, or next to Play while the tree is open. */
+  const placeTestButton = (): void => {
+    if (!testBtn) return;
+    if (screen === 'tree') {
+      treeScreen.adoptIntoFoot(testBtn);
+      testBtn.classList.add('in-foot');
+      testBtn.removeAttribute('style');
+    } else {
+      if (testBtn.parentElement !== uiRoot) uiRoot.appendChild(testBtn);
+      testBtn.classList.remove('in-foot');
+      if (layout) place(testBtn, layout.buttons.testCoins);
+    }
   };
 
   const measureScreenButtons = (): void => {
@@ -169,27 +187,11 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     lastPhase = phase;
     if (phase === 'summary') {
       summaryValid = true;
+      summarySrc = g;
       hold.cancel();
       messages.clear();
       saveNow();
       if (screen !== 'summary' && screen !== 'tree') setScreen('summary');
-    }
-  };
-
-  /** Autoplay between runs (spec section 8 "Tree bot"): buy the cheapest affordable node until none is left. */
-  const autoTree = (): void => {
-    for (let guard = 0; guard < 10000; guard++) {
-      let best: string | null = null;
-      let bestCost = Infinity;
-      for (const n of TREE_NODES) {
-        if (g.nodeState(n.id) !== 'affordable') continue;
-        const c = g.nodeCost(n.id);
-        if (c < bestCost) {
-          best = n.id;
-          bestCost = c;
-        }
-      }
-      if (best === null || !g.buyNode(best)) break;
     }
   };
 
@@ -209,7 +211,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     },
   });
   // TEMPORARY test button; see src/ui/testCoins.ts.
-  addTestCoinsButton(uiRoot, () => {
+  const testBtn = addTestCoinsButton(uiRoot, () => {
     g.addBank(TEST_COINS_AMOUNT);
     autosave.request();
   });
@@ -319,7 +321,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     layoutHeavy = game.heavyUnlocked;
     layoutBomb = game.derived.bombUnlocked;
     layout = computeLayout({ cssWidth: cssW, cssHeight: cssH, dpr: devW / cssW, insets, heavyChip: layoutHeavy, bombButton: layoutBomb });
-    const p = layout.playArea;
+    // The camera sees the play area below the tool row (zoom and test buttons).
+    const p = layout.view;
     const dpr = layout.dpr;
     const x0 = Math.round(p.x * dpr);
     const y0 = Math.round(p.y * dpr);
@@ -335,6 +338,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     }
     renderer.resize(devW, devH, layout);
     hud.layout(layout);
+    placeTestButton();
     api.layout = debugLayout(layout);
     measureScreenButtons();
   };
@@ -548,15 +552,24 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   overlays.setSound(game.settings.sound);
   sound.setEnabled(game.settings.sound);
   hud.invalidate();
-  // Between runs after a reload: the tree with Play (the last run's summary data is gone).
-  if (g.runPhase === 'summary') {
+  // Between runs after a reload: the summary of the saved last run, or the tree with Play if there is none.
+  const lastRun = g.runPhase === 'summary' ? game.lastRun : null;
+  if (lastRun) {
+    const total = game.pictures.get(lastRun.mapId)?.pixelCount ?? 0;
+    played.tier = lastRun.tier;
+    played.mapId = lastRun.mapId;
+    played.pixelsTotal = total;
+    played.pixelsLeft = total - Math.round((Math.min(100, Math.max(0, lastRun.endProgress)) / 100) * total);
+    summarySrc = summaryFromLastRun(lastRun, () => game.bank, () => game.anyNodeAffordable());
+    summaryValid = true;
+  } else if (g.runPhase === 'summary') {
     played.tier = playedTierFallback(g);
     played.mapId = game.board.picture.id;
     played.pixelsTotal = game.pixelsTotal;
     played.pixelsLeft = game.pixelsLeft;
   }
   lastPhase = g.runPhase;
-  setScreen(g.runPhase === 'summary' ? 'tree' : 'game');
+  setScreen(g.runPhase === 'summary' ? (lastRun ? 'summary' : 'tree') : 'game');
   relayout();
   if (intro) camera.startIntro();
   else camera.snap();
@@ -647,7 +660,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     checkPhase();
     // Autoplay between runs: tree bot, then Next tier / Try again (spec section 6).
     if (debug.autoplay && !hidden && (screen === 'summary' || screen === 'tree')) {
-      autoTree();
+      treeBot(game);
       startNextRun();
     }
 
@@ -665,7 +678,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     renderer.render(clock.alpha);
     // Between runs the HUD keeps showing how the run ended (the tier has already moved on after a win).
     if (screen === 'tree') treeScreen.update();
-    else if (screen === 'summary') summary.update(g);
+    else if (screen === 'summary') summary.update(summarySrc);
     else hud.update(g, camera, messages, hints.update(g, game.gameTime));
 
     api.taps = game.stats.taps;

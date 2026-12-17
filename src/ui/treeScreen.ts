@@ -178,6 +178,11 @@ export class TreeScreen {
     this.playBtn.id = 'tree-play';
   }
 
+  /** Puts an element (the temporary test button) into the footer, right of Play. */
+  adoptIntoFoot(e: HTMLElement): void {
+    if (e.parentElement !== this.playBtn.parentElement) this.playBtn.after(e);
+  }
+
   /** The close button goes back to the run summary; hidden when there is none (after a reload). */
   setCloseVisible(on: boolean): void {
     show(this.closeBtn, on);

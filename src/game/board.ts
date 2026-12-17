@@ -92,7 +92,8 @@ export class Board {
     this.tier = tier;
     const mult = tier >= 1 ? budget(tier) / this.picture.totalBaseHp : 1;
     const base = this.picture.baseHp;
-    for (let i = 0; i < base.length; i++) this.maxHp[i] = base[i]! * mult;
+    // Empty cells stay exactly 0 (0 × a huge multiplier must never become NaN).
+    for (let i = 0; i < base.length; i++) this.maxHp[i] = base[i] === 0 ? 0 : base[i]! * mult;
     this.totalMaxHp = this.picture.totalBaseHp * mult;
   }
 

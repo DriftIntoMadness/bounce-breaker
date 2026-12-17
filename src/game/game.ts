@@ -7,6 +7,7 @@ import {
   HP_EPSILON,
   LAST_BOMB_GRACE_S,
   MAX_BALLS,
+  MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
   STEP_HZ,
   TUTORIAL_CLEAR_BONUS_FRACTION,
@@ -82,6 +83,19 @@ export interface RunState {
   summonPulse: boolean;
 }
 
+/** Result of the last finished run (summary screen; saved so a reload reopens it). */
+export interface LastRunResult {
+  tier: number;
+  mapId: string;
+  won: boolean;
+  endProgress: number;
+  /** Best progress on that tier after the run. */
+  bestProgress: number;
+  earned: number;
+  clearBonus: number;
+  bankAfter: number;
+}
+
 /** Lifetime stats (saved). */
 export interface GameStats {
   pixelsBroken: number;
@@ -129,7 +143,8 @@ export interface BallBreakFx {
   x: Float32Array;
   y: Float32Array;
   cls: Uint8Array;
-  time: Float32Array;
+  /** Game time of the break (Float64: Float32 loses milliseconds after a few hours of play). */
+  time: Float64Array;
 }
 export const BREAK_FX_CAPACITY = 64;
 
@@ -178,7 +193,7 @@ export class Game implements HitSink {
     x: new Float32Array(BREAK_FX_CAPACITY),
     y: new Float32Array(BREAK_FX_CAPACITY),
     cls: new Uint8Array(BREAK_FX_CAPACITY),
-    time: new Float32Array(BREAK_FX_CAPACITY),
+    time: new Float64Array(BREAK_FX_CAPACITY),
   };
 
   /** Current (highest unlocked) tier; 0 = tutorial. */
@@ -195,6 +210,8 @@ export class Game implements HitSink {
     lastBombGrace: null,
     summonPulse: false,
   };
+  /** Result of the last run while on its summary; null otherwise (cleared by startRun()). */
+  lastRun: LastRunResult | null = null;
   /** Banked coins (tree currency). */
   bank = 0;
   /** Run coins. */
@@ -363,6 +380,7 @@ export class Game implements HitSink {
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
     this.hintDone = false;
+    this.lastRun = null;
     this.runPhase = 'playing';
     this.applyWear();
     this.events.rebuilds++;
@@ -378,7 +396,7 @@ export class Game implements HitSink {
 
   /** Debug (?tier=N): sets the highest tier to N and starts a fresh run there. */
   setTier(tier: number): void {
-    this.tier = Math.max(0, Math.floor(tier) || 0);
+    this.tier = Math.min(MAX_TIER, Math.max(0, Math.floor(tier) || 0));
     this.bestProgress = 0;
     this.startRun();
   }
@@ -430,6 +448,16 @@ export class Game implements HitSink {
     this.owned.fill(0);
     this.syncAlive();
     this.bomb.clear();
+    this.lastRun = {
+      tier: this.bannerTier,
+      mapId: this.mapId,
+      won: r.won,
+      endProgress: r.endProgress,
+      bestProgress: this.bestProgress,
+      earned: r.earned,
+      clearBonus: r.clearBonus,
+      bankAfter: this.bank,
+    };
     this.runPhase = 'summary';
     this.events.runEnds++;
   }
@@ -452,11 +480,25 @@ export class Game implements HitSink {
     return p;
   }
 
+  /**
+   * With no living balls, if the selected class cannot be bought but the other
+   * unlocked class can (incl. a free Basic ball), select that one so Summon
+   * works. Does not clear the Heavy "NEW" label.
+   */
+  private selectAffordable(): void {
+    const sel = this.nextPrice(this.selected);
+    if (sel !== null && sel >= 0 && this.wallet >= sel) return;
+    const other: BallClass = this.selected === 'basic' ? 'heavy' : 'basic';
+    const p = this.nextPrice(other);
+    if (p !== null && p >= 0 && this.wallet >= p) this.selected = other;
+  }
+
   /** Out-of-balls check (spec "Fail"): only while playing, not collapsing, pixels left. */
   private checkOutOfBalls(): void {
     const r = this.run;
     const affordable = this.wallet >= this.cheapestPrice();
     const noBalls = this.balls.count === 0;
+    if (noBalls && affordable) this.selectAffordable();
     r.summonPulse = noBalls && affordable;
     if (this.board.collapsing || this.board.pixelsLeft === 0) {
       r.lastBombGrace = null;
@@ -536,6 +578,11 @@ export class Game implements HitSink {
     this.stats.playSeconds += STEP_S;
     const phase = this.runPhase;
     if (phase === 'summary') return;
+    if (phase === 'fail-banner') {
+      // The run is over: nothing moves or earns; only the banner counts down.
+      if (--this.bannerStepsLeft <= 0) this.finishRun();
+      return;
+    }
     stepBalls(this.balls, this.board, this.classStats, this);
     const bomb = this.bomb;
     if (bomb.active) {
@@ -695,7 +742,7 @@ export class Game implements HitSink {
   /** Buys one ball of `cls` with the summon direction (free basic balls first). Does not count a tap. */
   buyBall(cls: BallClass): SummonResult {
     const c = classId(cls);
-    if (this.runPhase === 'summary') return 'locked';
+    if (this.runPhase === 'summary' || this.runPhase === 'fail-banner') return 'locked';
     if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return 'locked';
     if (this.balls.count >= MAX_BALLS) return 'max';
     const price = this.nextPrice(cls)!;
@@ -727,7 +774,7 @@ export class Game implements HitSink {
     if (!this.derived.bombUnlocked) return 'locked';
     if (this.bomb.active) return 'flying';
     if (this.bomb.cooldown > 0) return 'cooling';
-    if (this.board.pixelsLeft === 0 || this.runPhase === 'summary') return 'blocked';
+    if (this.board.pixelsLeft === 0 || this.runPhase === 'summary' || this.runPhase === 'fail-banner') return 'blocked';
     return 'ready';
   }
 

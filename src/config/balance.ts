@@ -109,6 +109,8 @@ export const MAPS: readonly string[] = [
   'penguin',
   'guitar',
 ];
+/** Highest tier accepted from a save or ?tier=N (keeps every budget(T) finite). */
+export const MAX_TIER = 2000;
 /** Tiers per map. */
 export const TIERS_PER_MAP = 2;
 /** Total HP of tier 1. */

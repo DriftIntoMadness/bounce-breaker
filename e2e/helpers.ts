@@ -131,6 +131,8 @@ export interface GameApi {
     cssHeight: number;
     dpr: number;
     playArea: Rect;
+    toolRow: Rect;
+    view: Rect;
     topBar: Rect;
     bottomBar: Rect;
     buttons: {
@@ -141,6 +143,7 @@ export interface GameApi {
       summon: Rect;
       bomb: Rect | null;
       zoom: Rect | null;
+      testCoins: Rect | null;
       summaryUpgrade: Rect | null;
       summaryNext: Rect | null;
       treePlay: Rect | null;
@@ -253,6 +256,8 @@ export async function openTree(page: Page, query: string): Promise<void> {
   await endRun(page);
   await page.locator('#btn-summary-upgrade').tap();
   await expect(page.locator('#tree-screen')).toBeVisible();
+  // __game is copied once per frame: wait until it reports the tree.
+  await until(page, 'g.runState === "tree"', 5000);
 }
 
 /** Tree node button. */

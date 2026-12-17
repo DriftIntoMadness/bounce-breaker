@@ -10,6 +10,7 @@ import {
   MemorySaveStore,
   type Migrations,
   parseSave,
+  roundHp,
   SAVE_KEY,
   saveToJson,
   serializeSave,
@@ -147,7 +148,7 @@ describe('save v3 round trip', () => {
     expect(h.run.earned).toBe(g.run.earned);
     expect(h.nextPrice('basic')).toBe(g.nextPrice('basic'));
     expect(h.nextPrice('heavy')).toBe(g.nextPrice('heavy'));
-    expect(Array.from(h.board.hp)).toEqual(Array.from(g.board.hp));
+    expect(Array.from(h.board.hp)).toEqual(Array.from(g.board.hp, (v, i) => Math.min(roundHp(v), g.board.maxHp[i]!)));
     expect(h.pixelsLeft).toBe(g.pixelsLeft);
     expect(h.ballsAlive).toEqual(g.ballsAlive);
     expect(h.ballHpLeft()).toEqual(g.ballHpLeft().map((v) => Math.max(1, Math.round(v))));
@@ -317,5 +318,49 @@ describe('migration v1/v2 → v3 (criterion 28)', () => {
       a: 1,
       b: 2,
     });
+  });
+});
+
+describe('gate fixes (save)', () => {
+  it('a reload on the summary keeps lastRun; a run in its banner is saved with its lastRun; old saves → null', () => {
+    const g = playedGame();
+    g.endRunNow();
+    const lr = g.lastRun;
+    expect(lr).not.toBeNull();
+    const h = new Game(all);
+    applySave(h, JSON.parse(saveToJson(g, 0)));
+    expect(h.runPhase).toBe('summary');
+    expect(h.lastRun).toEqual(lr);
+    h.startRun();
+    expect(h.lastRun).toBeNull();
+
+    const w = new Game(all);
+    w.setTier(2);
+    for (let i = 0; i < w.board.hp.length; i++) if (w.board.hp[i]! > 0) w.hitCell(i, 1e15);
+    const s = serializeSave(w, 0);
+    expect(s.lastRun).toMatchObject({ tier: 2, won: true, bankAfter: s.bank });
+    const o = new Game(all);
+    applySave(o, { v: 3, tier: 4, run: null });
+    expect(o.lastRun).toBeNull();
+    applySave(o, { v: 3, tier: 4, run: null, lastRun: { tier: 'x' } });
+    expect(o.lastRun).toBeNull();
+  });
+
+  it('pixel HP is saved to 7 significant digits; 0 stays 0 and loading keeps every live pixel alive', () => {
+    const g = playedGame();
+    const b = g.board;
+    let live = -1;
+    for (let i = 0; i < b.hp.length; i++) if (b.hp[i]! > 0) live = i;
+    b.hp[live] = 1.0000001234567;
+    const s = serializeSave(g, 0);
+    for (const v of s.run!.hp) expect(v === 0 || Number(v.toPrecision(7)) === v).toBe(true);
+    expect(s.run!.hp.filter((v) => v === 0).length).toBe(Array.from(b.hp).filter((v) => v === 0).length);
+    const h = new Game(all);
+    applySave(h, JSON.parse(JSON.stringify(s)));
+    expect(h.pixelsLeft).toBe(g.pixelsLeft);
+    for (let i = 0; i < b.hp.length; i++) {
+      expect(h.board.hp[i]! > 0).toBe(b.hp[i]! > 0);
+      if (b.hp[i]! > 0) expect(Math.abs(h.board.hp[i]! / b.hp[i]! - 1)).toBeLessThan(1e-6);
+    }
   });
 });

@@ -5,6 +5,8 @@
  * tests take a `RunView` so they can be tested with plain fake objects.
  */
 
+import { BREAK_FX_CAPACITY, type BallBreakFx } from '../game/game';
+
 export type RunPhase = 'playing' | 'won-banner' | 'fail-banner' | 'summary';
 
 export interface RunInfo {
@@ -26,16 +28,9 @@ export interface RunInfo {
   summonPulse: boolean;
 }
 
-/** Ring buffer of ball breaks (capacity 64; write at head % 64, then head++). */
-export interface BallBreakFx {
-  head: number;
-  x: Float32Array;
-  y: Float32Array;
-  cls: Uint8Array;
-  time: Float32Array;
-}
-
-export const BALL_BREAK_FX_CAPACITY = 64;
+export type { BallBreakFx };
+/** Capacity of the ball-break ring buffer (owned by the game). */
+export const BALL_BREAK_FX_CAPACITY = BREAK_FX_CAPACITY;
 
 export type HintName = 'wear' | '90';
 

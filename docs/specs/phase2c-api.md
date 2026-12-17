@@ -46,6 +46,18 @@ Phase transitions happen inside `game.step()` (won-banner -> summary after CLEAR
 - New node ids: `toughness`, `extraBall` (plus existing ids; see spec table).
 - `game.derived`: adds `damage` (float), `ballHp`, `freeBalls`, `coinMult` (existing fields stay where they still make sense).
 
+## Last run result (gate fix: reload returns to the summary)
+
+```ts
+game.lastRun: {
+  tier: number; mapId: string; won: boolean;
+  endProgress: number; bestProgress: number;
+  earned: number; clearBonus: number; bankAfter: number;
+} | null;   // set when a run's summary starts; saved in v3 (missing in old saves = null); cleared by startRun()
+```
+
+On load with `runPhase === 'summary'` and `lastRun` set, the UI reopens the summary from `lastRun`; with `lastRun` null it opens the tree as now.
+
 ## One-time hints (saved flags)
 
 - `game.hintWearDone: boolean`, `game.hint90Done: boolean` (saved in v3); `game.markHint(name: 'wear' | '90'): void` sets the flag (the UI decides when to show the hint and calls this once shown).

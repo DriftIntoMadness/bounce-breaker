@@ -5,6 +5,38 @@ import type { RunView } from './runView';
 
 export type SummaryView = Pick<RunView, 'run' | 'bank' | 'bestProgress' | 'anyNodeAffordable'>;
 
+/** The saved result of the last run (game.lastRun, phase 2c API "Last run result"). */
+export interface LastRunLike {
+  won: boolean;
+  endProgress: number;
+  bestProgress: number;
+  earned: number;
+  clearBonus: number;
+}
+
+/** A summary source made from the saved last run (after a reload between runs); bank and dot stay live. */
+export function summaryFromLastRun(last: LastRunLike, bank: () => number, anyAffordable: () => boolean): SummaryView {
+  const run = {
+    earned: last.earned,
+    clearBonus: last.clearBonus,
+    freeLeft: 0,
+    boughtBasic: 0,
+    boughtHeavy: 0,
+    won: last.won,
+    endProgress: last.endProgress,
+    lastBombGrace: null,
+    summonPulse: false,
+  };
+  return {
+    run,
+    get bank() {
+      return bank();
+    },
+    bestProgress: last.bestProgress,
+    anyNodeAffordable: anyAffordable,
+  };
+}
+
 /**
  * Run summary overlay (spec phase 2c "Run summary"): title, map and tier,
  * this run's progress bar with "Broken a / b (p%)", Best % on a fail, coins

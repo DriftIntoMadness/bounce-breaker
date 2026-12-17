@@ -36,6 +36,14 @@ describe('computeLayout', () => {
       expect(inside(b.pause, l.topBar)).toBe(true);
       for (const r of [b.chipBasic, b.chipHeavy!, b.summon, b.bomb!]) expect(inside(r, l.bottomBar)).toBe(true);
       expect(inside(b.zoom, l.playArea)).toBe(true);
+      // Zoom and test buttons sit in the tool row, never over the camera view (the picture).
+      for (const r of [b.zoom, b.testCoins]) {
+        expect(inside(r, l.toolRow)).toBe(true);
+        expect(overlaps(r, l.view)).toBe(false);
+      }
+      expect(overlaps(b.zoom, b.testCoins)).toBe(false);
+      expect(l.view.y).toBe(l.toolRow.y + l.toolRow.h);
+      expect(l.view.y + l.view.h).toBe(l.playArea.y + l.playArea.h);
       expect(overlaps(b.chipBasic, b.chipHeavy!)).toBe(false);
       expect(overlaps(b.summon, b.bomb!)).toBe(false);
       expect(overlaps(l.coins, l.progress)).toBe(false);

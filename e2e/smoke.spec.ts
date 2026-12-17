@@ -184,7 +184,7 @@ test('taps on the play area, bars and buttons never buy (criterion 9)', async ({
   for (let i = 0; i < 20; i++) {
     const p = await playPoint(page, 0.05 + 0.9 * rnd(), 0.15 + 0.8 * rnd());
     if (zoom && p.x >= zoom.x - 4 && p.y <= zoom.y + zoom.h + 4) continue; // not the zoom button
-    if (p.y < l.playArea.y + 60 && Math.abs(p.x - l.cssWidth / 2) < 90) continue; // not the temporary +test button
+    if (p.y < l.view.y + 4) continue; // not the tool row (zoom and the temporary +test button)
     await tap(page, p.x, p.y);
   }
   await tap(page, mid(b.pause).x, mid(b.pause).y);

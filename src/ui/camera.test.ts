@@ -128,11 +128,28 @@ describe('camera behaviour', () => {
     c.snap();
     const z = c.z;
     c.wheel(100);
-    expect(c.manualCellPx).toBe(Math.round(z / 1.15));
+    expect(c.manualCellPx).toBe(Math.min(Math.round(z) - 1, Math.round(z / 1.15)));
     expect(c.mode).toBe('manual');
     c.wheel(-100);
     c.wheel(-100);
     expect(c.manualCellPx).toBeLessThanOrEqual(c.autoCellPx);
+  });
+
+  it('wheel moves at least 1 cell px per notch even at small sizes', () => {
+    const c = cam(28, 36, 14, 18);
+    c.snap();
+    // Find a small manual size between fit and auto, then step: each notch changes it (until a clamp).
+    c.pinchStart();
+    c.pinch(0.001);
+    c.pinchEnd();
+    const fit = c.manualCellPx;
+    c.wheel(-100);
+    expect(c.manualCellPx).toBeGreaterThanOrEqual(Math.min(fit + 1, c.autoCellPx));
+    const z = c.manualCellPx;
+    if (z > c.fitCellPx) {
+      c.wheel(100);
+      expect(c.manualCellPx).toBeLessThanOrEqual(z - 1);
+    }
   });
 
   it('zoom button: Show all → manual at fit; Follow → auto; hidden when auto = fit; auto reaching manual returns to auto', () => {

@@ -2,6 +2,11 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-17 – Switched to the faster team rules (new TEAM_SETUP.md):** fast lane per task (builder + `check:fast` + `e2e:smoke`, then commit), QA and review together only at gates. Rules copied to `docs/TEAM.md`; agent files updated. `.claude/settings.json` still has only the deny list (see below).
+- **2026-12-17 – Playwright's preview server runs with `--bypass-lock`.**
+  Why: a stray `vite preview` on this PC held Vite's project lock and stopped local browser tests from starting. Our tests use their own port (4180), so the lock adds nothing.
+  Undo: remove `--bypass-lock` from `playwright.config.ts`.
+
 - **2026-12-17 – New core loop chosen by the user** (recorded here for completeness; details in GAME_DESIGN.md): each tap buys a ball that bounces forever; prices rise; upgrades live on a skill tree whose branches unlock ball classes; first build = core only.
 - **2026-12-17 – Phase 2 design details decided by the team (game designer, approved by lead):**
   first basic ball free, tapping when too poor shows "Need <price>"; max 300 balls (all classes) for performance; balls collide as boxes (exact mirror bounces) and pass through each other; deterministic anti-stuck (launch at least 10° off each axis, +7° nudge after 12 bounces without damage, no random jitter); the last 3% of pixels "collapse" (lose 25% max HP per second) so you never hunt the last pixel; with only one picture, clearing it rebuilds it one tier harder (HP × tier³) and balls regroup in a fountain; ball positions aren't saved (they regroup on load); upgrades apply to every ball of a class; no offline earnings yet; web and app saves are separate until cloud save; first extra class is Heavy (plows through pixels it breaks).

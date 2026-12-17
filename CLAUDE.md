@@ -4,7 +4,7 @@ Mobile incremental game: a ball bounces inside a pixel-art picture and breaks it
 
 - Game design (source of truth): `GAME_DESIGN.md`
 - Full build plan and phases: `START_HERE.md`
-- How the team of subagents works: `TEAM_SETUP.md` (lead + agents in `.claude/agents/`)
+- How the team of subagents works: `docs/TEAM.md` (copy of the rules in `TEAM_SETUP.md`; fast lane per task, QA + review only at gates)
 - Feature specs: `docs/specs/`
 - Decisions made without asking the user: `docs/decisions.md`
 
@@ -15,8 +15,10 @@ Complete beginner: has never coded or used git. He plays builds on his Android p
 ## Commands
 
 - `npm run dev` – local dev server (also reachable from a phone on the same Wi-Fi)
-- `npm run check` – typecheck + lint + unit tests + production build (must pass before every commit)
-- `npm run e2e` – Playwright, Pixel 7 portrait viewport, plays the built game, screenshots to `qa/screenshots/`, logs average FPS
+- `npm run check:fast` – typecheck + unit tests (~6 s); run during work and before every fast-lane commit
+- `npm run check` – typecheck + lint + unit tests + production build (at gates)
+- `npm run e2e:smoke` – one autoplay game at 16× until the first clear (~20 s; tests tagged `@smoke`); run during work
+- `npm run e2e` – full Playwright suite, Pixel 7 portrait viewport, screenshots to `qa/screenshots/`, logs average FPS (at gates; always builds fresh on port 4180 with `--bypass-lock`)
 - `npm test` – unit tests only (Vitest, `src/**/*.test.ts`)
 - `npm run icons` – regenerate PWA icons from the pixel grid in `scripts/make-icons.mjs`
 - `npm run sim` – balance simulator (bot plays 60 game-min × 5 seeds, checks pacing targets P1–P7)
@@ -74,7 +76,6 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1`, `coins=N`, `balls=N`, 
 - Phase 2/5: web (PWA) and the Capacitor app are different origins, so saves won't carry over between them; decide in the SaveStore spec.
 - Phase 5: set `android.minWebViewVersion` >= 84 in `capacitor.config` (ResizeObserver with device-pixel-content-box) or guard `typeof ResizeObserver`.
 - Phase 5: `env(safe-area-inset-*)` can read 0 in edge-to-edge Android WebViews; verify on a device and use Capacitor's safe-area values if needed.
-- Local `npm run e2e` fails to start if a stray `vite preview` holds Vite's project lock (seen 2026-12-17, PID not started by us). Stop that process (ask the user) or run Playwright with a config whose preview command adds `--bypass-lock`. CI is unaffected.
 - Heavy balls barely drill from tier 2 on (see Next).
 - No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.
 - Dev server URL is `http://<ip>:5173/bounce-breaker/` (not `/`).

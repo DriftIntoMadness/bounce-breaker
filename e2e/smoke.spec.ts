@@ -155,7 +155,7 @@ test('taps on bars and buttons never buy balls (criterion 9)', async ({ page }) 
   expect((await game(page)).balls).toBe(1);
 });
 
-test('autoplay at speed 16 reaches tier 2 within 60 s and saves after the rebuild (criteria 20, 21)', async ({ page }) => {
+test('@smoke autoplay at speed 16 reaches tier 2 within 60 s and saves after the rebuild (criteria 20, 21)', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, '?autoplay=1&speed=16&seed=1&nosave=1');
   const t0 = Date.now();

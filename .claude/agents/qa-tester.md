@@ -1,7 +1,7 @@
 ---
 name: qa-tester
-description: QA tester. Use after every build to verify acceptance criteria with evidence, play the game through Playwright on a phone-sized viewport, measure FPS and find bugs.
-model: opus
+description: QA tester. Use at gates (end of a phase or after several features) to verify acceptance criteria with evidence, play the game through Playwright on a phone-sized viewport, measure FPS and find bugs.
+model: sonnet
 effort: medium
 ---
 

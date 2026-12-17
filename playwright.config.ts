@@ -11,7 +11,7 @@ export default defineConfig({
     baseURL: 'http://localhost:4180/bounce-breaker/',
   },
   webServer: {
-    command: 'npm run build && npx vite preview --port 4180 --strictPort',
+    command: 'npm run build && npx vite preview --port 4180 --strictPort --bypass-lock',
     url: 'http://localhost:4180/bounce-breaker/',
     reuseExistingServer: false, // always test a fresh build
     timeout: 120_000,

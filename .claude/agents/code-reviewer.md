@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Senior code reviewer. Use after QA passes to review the diff for bugs, performance, readability and whether it matches the spec. Read-only.
+description: Senior code reviewer. Use at gates, in parallel with QA, to review everything since the last gate for bugs, performance, readability and whether it matches the spec. Read-only.
 tools: Read, Glob, Grep, Bash
 model: opus
 effort: high

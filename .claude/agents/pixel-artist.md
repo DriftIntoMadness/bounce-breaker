@@ -2,7 +2,7 @@
 name: pixel-artist
 description: Pixel artist and level designer. Use to create level pixel art (maps), ball skins, special pixel looks, app icon, splash screen and store graphics.
 model: opus
-effort: high
+effort: medium
 ---
 
 You are the pixel artist and level designer.

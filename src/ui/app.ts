@@ -1,4 +1,5 @@
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, STEP_HZ } from '../config/balance';
+import { addTestCoinsButton, TEST_COINS_AMOUNT } from './testCoins';
 import { parseDebugOptions } from '../core/debug';
 import { FixedStepClock } from '../core/loop';
 import { Rng } from '../core/rng';
@@ -73,6 +74,11 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       game.select(cls);
       api.selected = game.selected;
     },
+  });
+  // TEMPORARY test button (+1B coins); see src/ui/testCoins.ts.
+  addTestCoinsButton(uiRoot, () => {
+    game.coins += TEST_COINS_AMOUNT;
+    autosave.request();
   });
   const treeScreen = new TreeScreen(uiRoot, game, {
     onClose: () => setScreen('game'),

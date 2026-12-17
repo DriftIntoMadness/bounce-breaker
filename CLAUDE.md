@@ -70,6 +70,7 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1`, `coins=N`, `balls=N`, 
 - Phase 3: juice (GAME_DESIGN.md "Feel and juice"), hold-to-buy.
 
 ### Known issues / to handle later (from phase 1 review)
+- TEMPORARY "+1B (test)" coins button (owner's request, 2026-12-17): `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
 - Phase 2: keep physics in fixed game units (cells), convert to pixels only when drawing, so a resize or browser zoom never changes physics state (the placeholder rescales the ball position on resize and drifts on desktop zoom).
 - Phase 2: HUD must respect top/left/right safe areas too (`--safe-top` etc., like `--safe-bottom` in `src/style.css`); notches can overlap with `viewport-fit=cover`.
 - Phase 2: namespace localStorage keys (`bounce-breaker:save`); the `driftintomadness.github.io` origin is shared by all of the account's Pages sites.

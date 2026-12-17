@@ -561,3 +561,21 @@ button {
   color: #6f6394;
   cursor: default;
 }
+
+/* TEMPORARY test button (+1B coins), see src/ui/testCoins.ts */
+.test-coins-btn {
+  position: fixed;
+  top: calc(var(--safe-top) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  min-width: 96px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px dashed #f7bb35;
+  border-radius: 10px;
+  background: rgba(20, 16, 31, 0.85);
+  color: #f7bb35;
+  font: 700 15px system-ui, sans-serif;
+  touch-action: manipulation;
+}

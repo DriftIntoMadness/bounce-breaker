@@ -2,6 +2,12 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-17 – New core loop chosen by the user** (recorded here for completeness; details in GAME_DESIGN.md): each tap buys a ball that bounces forever; prices rise; upgrades live on a skill tree whose branches unlock ball classes; first build = core only.
+- **2026-12-17 – Phase 2 design details decided by the team (game designer, approved by lead):**
+  first basic ball free, tapping when too poor shows "Need <price>"; max 300 balls (all classes) for performance; balls collide as boxes (exact mirror bounces) and pass through each other; deterministic anti-stuck (launch at least 10° off each axis, +7° nudge after 12 bounces without damage, no random jitter); the last 3% of pixels "collapse" (lose 25% max HP per second) so you never hunt the last pixel; with only one picture, clearing it rebuilds it one tier harder (HP × tier³) and balls regroup in a fountain; ball positions aren't saved (they regroup on load); upgrades apply to every ball of a class; no offline earnings yet; web and app saves are separate until cloud save; first extra class is Heavy (plows through pixels it breaks).
+  Why: see docs/specs/phase2-core.md. Collapse and tier rebuild will be confirmed with the user at the phase 2 playtest.
+  Undo: change GAME_DESIGN.md and src/config/balance.ts.
+
 - **2026-12-17 – On very slow phones (below ~15 FPS) the game runs in slow motion instead of skipping ahead.**
   Why: the fixed 120 Hz clock runs at most 8 × speed steps per frame and drops the rest. Catching up would freeze the phone further ("spiral of death") and let a fast ball skip through pixels. Don't "fix" this.
   Undo: raise the cap in `src/core/loop.ts`.

@@ -4,7 +4,7 @@ Source of truth: `GAME_DESIGN.md`. This spec covers only the first build. Anythi
 
 ## Goal
 
-Replace the phase 1 placeholder with the real core loop: one original pixel-art picture in a frame; every tap buys a ball that shoots from the start cell toward the tap and bounces forever with exact mirror physics; hits break pixels and pay coins; coins buy more balls and skill-tree upgrades; one extra ball class (Heavy) unlocks on the tree; clearing the picture rebuilds it one tier harder so the loop never ends; progress is saved. Visuals are crisp and simple, with a hit flash so every hit is visible. The owner should be able to play a 5-minute session on his phone and see: the first ball instantly, about 10 balls ricocheting within 1–2 minutes, a heavy ball drilling tunnels around minute 3, and a picture clear with a "fountain" of balls around minute 4–5.
+Replace the phase 1 placeholder with the real core loop: one original pixel-art picture in a frame; every tap buys a ball that shoots from the start cell toward the tap and bounces forever with exact mirror physics; hits break pixels and pay coins; coins buy more balls and skill-tree upgrades; one extra ball class (Heavy) unlocks on the tree; clearing the picture rebuilds it one tier harder so the loop never ends; progress is saved. Visuals are crisp and simple, with a hit flash so every hit is visible. The owner should be able to play a 5-minute session on his phone and see: the first ball instantly, about 10 balls ricocheting within 1–2 minutes, Heavy Balls unlocked around minute 4 and the first heavy ball drilling tunnels around minute 4–5, and a picture clear with a "fountain" of balls around minute 4–5.
 
 ## Player-facing behaviour
 
@@ -37,15 +37,15 @@ Exactly as in GAME_DESIGN.md "Physics", with these numbers:
 - Balls pass through each other.
 
 ### Hits, damage and coins
-- Damage per hit: basic = Power = 1 + Power level. Heavy = floor(Power × 4 × (1 + 0.5 × Heavy Impact level)).
+- Damage per hit: basic = Power = 1 + Power level. Heavy = floor(Power × 3 × (1 + 0.1 × Heavy Impact level)).
 - A hit removes min(damage, HP left). Coins += removed × coin multiplier. If the pixel reaches 0 (≤ 0.000001): it breaks, coins += its max HP × coin multiplier, it becomes empty.
 - Coin multiplier = 1 + 0.10 × Coin Value level.
 - Coins are a float; the HUD shows them rounded down.
 
 ### Picture, tiers, collapse, clear
-- Pixel max HP = base HP × tier³. On a fresh game tier = 1.
+- Pixel max HP = base HP × tier^2.75 (not a whole number from tier 2 on; HP is never shown). On a fresh game tier = 1.
 - Progress = broken pixels ÷ total pixels (by count, not HP). Progress bar shows floor(progress × 100) "%" and "Tier N".
-- Collapse: while 0 < pixels left ≤ ceil(0.03 × total pixels), every remaining pixel loses 0.25 × its max HP per game second (applied every fixed step), with coins and break bonus as normal. Collapsing pixels blink: drawn white-tinted at 50% on odd eighths of a game second (floor(gameTime × 8) odd).
+- Collapse: while 0 < pixels left ≤ ceil(0.1 × total pixels), every remaining pixel loses 0.25 × its max HP per game second (applied every fixed step), with coins and break bonus as normal. Collapsing pixels blink: drawn white-tinted at 50% on odd eighths of a game second (floor(gameTime × 8) odd).
 - Clear: the moment the last pixel breaks, coins += 0.5 × (sum of all pixels' max HP at this tier) × coin multiplier, once. The banner "Picture cleared!" with "+<bonus>" shows centred for 2.5 s of game time. Balls keep bouncing and taps keep buying during the banner. After 2.5 s: tier + 1, every pixel restored to full HP for the new tier, all balls regroup (fountain), the game saves.
 
 ### Skill tree screen
@@ -54,12 +54,12 @@ Exactly as in GAME_DESIGN.md "Physics", with these numbers:
 - Layout (first build fits on one screen, but the container must be scrollable for later): root "Ball" at the bottom centre. Row 1: Power (left column), Speed (middle), Coin Value (right). Row 2: Heavy Balls above Power, Bulk Discount above Coin Value. Row 3: Heavy Impact above Heavy Balls. A line connects each node to its parent.
 - Each node (at least 64 × 64 CSS px) shows its short name, "Lv N" (or "MAX") and the next cost. States: locked (40% opacity, lock mark, "Needs <parent>"), available but unaffordable, affordable (3 px bright border), maxed ("MAX", no cost).
 - Tapping a node opens a panel at the bottom: name, effect line "now → next", cost, Buy button (at least 120 × 48 CSS px). Buy is disabled when locked, unaffordable or maxed. After buying, the panel stays open so Buy can be pressed again. Effect lines:
-  - Power: "Damage 3 → 4" (basic damage; add "Heavy 24 → 32" once Heavy is unlocked)
+  - Power: "Damage 3 → 4" (basic damage; add "Heavy 10 → 14" once Heavy is unlocked, example with Heavy Impact level 2)
   - Speed: "Speed +12% → +18%"
   - Coin Value: "Coins ×1.3 → ×1.4"
   - Bulk Discount: "Ball prices ×0.90 → ×0.86" (2 decimals)
-  - Heavy Balls: "Unlocks Heavy balls: 4× damage, plows through"
-  - Heavy Impact: "Heavy damage 24 → 30"
+  - Heavy Balls: "Unlocks Heavy balls: 3× damage, plows through"
+  - Heavy Impact: "Heavy damage 10 → 11" (example: Power 3, Heavy Impact level 2 → 3)
 - Effects apply immediately to every ball of the class (e.g. all balls speed up the moment Speed is bought; prices in the chips update immediately after Bulk Discount).
 
 ### Pause and settings
@@ -85,7 +85,7 @@ Exactly as in GAME_DESIGN.md "Physics", with these numbers:
 | `BASIC_HALF_SIZE` | 0.25 | Basic collision box half-size, cells (drawn diameter 0.5) |
 | `HEAVY_HALF_SIZE` | 0.35 | Heavy collision box half-size, cells (drawn diameter 0.7) |
 | `HEAVY_SPEED_MULT` | 0.75 | Heavy speed relative to basic |
-| `HEAVY_DAMAGE_MULT` | 4 | Heavy damage = floor(Power × 4 × (1 + 0.5 × Heavy Impact level)) |
+| `HEAVY_DAMAGE_MULT` | 3 | Heavy damage = floor(Power × 3 × (1 + 0.1 × Heavy Impact level)) |
 | `MIN_AXIS_ANGLE_DEG` | 10 | Launch directions stay at least this far from both axes |
 | `DEFAULT_LAUNCH_ANGLE_DEG` | 60 | Above horizontal, to the right; used when the tap is within 0.5 cell of the start-cell centre |
 | `DEAD_ZONE_CELLS` | 0.5 | Radius around the start-cell centre that uses the default direction |
@@ -96,13 +96,13 @@ Exactly as in GAME_DESIGN.md "Physics", with these numbers:
 | `BASIC_FREE_BALLS` | 1 | The first basic ball costs 0 |
 | `BASIC_BALL_BASE` | 50 | Basic price = round(50 × 1.24^(basicOwned − 1) × discount) once basicOwned ≥ 1 |
 | `BASIC_BALL_GROWTH` | 1.24 | |
-| `HEAVY_BALL_BASE` | 1600 | Heavy price = round(1600 × 1.5^heavyOwned × discount) |
-| `HEAVY_BALL_GROWTH` | 1.5 | |
+| `HEAVY_BALL_BASE` | 1050 | Heavy price = round(1050 × 1.35^heavyOwned × discount) |
+| `HEAVY_BALL_GROWTH` | 1.35 | |
 | `COINS_PER_DAMAGE` | 1 | Coins per HP removed (before multiplier) |
 | `BREAK_BONUS_MULT` | 1 | Break bonus = max HP × this (before multiplier) |
 | `CLEAR_BONUS_FRACTION` | 0.5 | Clear bonus = this × total max HP of the picture at that tier (before multiplier) |
-| `TIER_HP_EXPONENT` | 3 | Pixel max HP = base HP × tier^3 |
-| `COLLAPSE_THRESHOLD` | 0.03 | Collapse when pixels left ≤ ceil(this × total) |
+| `TIER_HP_EXPONENT` | 2.75 | Pixel max HP = base HP × tier^2.75 (not a whole number from tier 2; never shown) |
+| `COLLAPSE_THRESHOLD` | 0.1 | Collapse when pixels left ≤ ceil(this × total) |
 | `COLLAPSE_RATE` | 0.25 | Fraction of max HP lost per game second while collapsing |
 | `CLEAR_BANNER_S` | 2.5 | Game seconds between clear and rebuild |
 | `HIT_FLASH_S` | 0.06 | Game seconds a hit pixel stays white |
@@ -117,14 +117,14 @@ Skill tree nodes (cost of next level = round(base × growth^level)):
 | id | Name | Effect per level | Base | Growth | Max | Needs |
 |---|---|---|---|---|---|---|
 | `root` | Ball | none (always owned, level 1, not buyable) | – | – | – | – |
-| `power` | Power | Power +1 | 150 | 1.9 | 100 | `root` |
+| `power` | Power | Power +1 | 175 | 1.75 | 100 | `root` |
 | `heavyUnlock` | Heavy Balls | Unlocks Heavy class | 1000 | – | 1 | `power` ≥ 1 |
-| `heavyImpact` | Heavy Impact | Heavy damage factor +0.5 | 1600 | 1.9 | 100 | `heavyUnlock` ≥ 1 |
-| `speed` | Speed | Speed +6% (additive: 1 + 0.06 × level) | 200 | 2.0 | 15 | `root` |
-| `coinValue` | Coin Value | Coin multiplier +0.10 (additive) | 300 | 1.9 | 100 | `root` |
+| `heavyImpact` | Heavy Impact | Heavy damage factor +0.1 (`HEAVY_IMPACT_PER_LEVEL`) | 1600 | 1.85 | 100 | `heavyUnlock` ≥ 1 |
+| `speed` | Speed | Speed +6% (additive: 1 + 0.06 × level) | 200 | 1.8 | 15 | `root` |
+| `coinValue` | Coin Value | Coin multiplier +0.10 (additive) | 300 | 1.7 | 100 | `root` |
 | `bulk` | Bulk Discount | Ball prices × 0.95 per level (discount = 0.95^level) | 1200 | 2.5 | 10 | `coinValue` ≥ 1 |
 
-Rounding: `Math.round`; any price or cost is at least 1 (except the free first ball). Example values: basic prices for owning 1–5 basic balls: 50, 62, 77, 95, 118. Power costs for levels 0, 1, 3: 150, 285, 1029 (avoid testing exact .5 cases; floating point decides those).
+Rounding: `Math.round`; any price or cost is at least 1 (except the free first ball). Example values: basic prices for owning 1–5 basic balls: 50, 62, 77, 95, 118. Power costs for levels 0, 1, 3: 175, 306, 938. Heavy prices for owning 0–2 heavy balls: 1050, 1418, 1914 (avoid testing exact .5 cases; floating point decides those).
 
 Number display: below 10,000 → whole number, no separators ("9876"). From 10,000 → 3 significant digits, rounded down, with K / M / B / T ("12.3K", "123K", "1.23M"). From 1e15 → "1.23e15".
 
@@ -273,20 +273,20 @@ Physics
 
 Damage, coins, progress
 15. Unit test: a hit of damage 3 on a pixel with 2 HP left (max 6, coin multiplier 1.2) gives 2 × 1.2 + 6 × 1.2 = 9.6 coins and breaks it; a hit of 3 on a pixel with 5 left gives 3.6 coins and leaves 2.
-16. Damage formula: with Power level 4 and Heavy Impact level 2, `derived.damageBasic` = 5 and `derived.damageHeavy` = 40.
+16. Damage formula: with Power level 4 and Heavy Impact level 2, `derived.damageBasic` = 5 and `derived.damageHeavy` = 18.
 17. `progress` equals 100 × (pixelsTotal − pixelsLeft) ÷ pixelsTotal, and the bar's text shows floor of that with "%" and "Tier N".
 18. A hit pixel is drawn pure white for 0.06 s of game time (unit test on the cell-colour function: white at 0.05 s, normal at 0.07 s); a pixel at 50% HP is drawn at brightness 0.775 of its colour.
 
 Collapse, clear, tiers
-19. Unit test: with no balls and the picture set to exactly the collapse threshold (ceil(3% of pixels) left at full HP), all remaining pixels break within 4.05 s of game time and `collapsing` is true during that time.
-20. When the last pixel breaks, coins increase by exactly 0.5 × total max HP × coin multiplier once; `bannerVisible` is true for 2.5 s of game time (±1 step); then `tier` + 1, `pixelsLeft` = `pixelsTotal`, each pixel's HP = base HP × tier³, every ball is at the start-cell centre with ball i at i × 137.508° (clamped), `picturesCleared` + 1, and `saves` increases.
+19. Unit test: with no balls and the picture set to exactly the collapse threshold (ceil(10% of pixels) left at full HP), all remaining pixels break within 4.05 s of game time and `collapsing` is true during that time.
+20. When the last pixel breaks, coins increase by exactly 0.5 × total max HP × coin multiplier once; `bannerVisible` is true for 2.5 s of game time (±1 step); then `tier` + 1, `pixelsLeft` = `pixelsTotal`, each pixel's HP = base HP × tier^2.75, every ball is at the start-cell centre with ball i at i × 137.508° (clamped), `picturesCleared` + 1, and `saves` increases.
 21. `?autoplay=1&speed=16&seed=1&nosave=1` reaches `tier` 2 within 60 s of real time in the e2e run, with no console errors.
 
 Skill tree
 22. The tree screen shows 7 nodes with connecting lines in the layout above. Initially: Power, Speed and Coin Value available; Heavy Balls, Heavy Impact and Bulk Discount locked with "Needs …". Each node shows "Lv N" and its cost (or MAX).
-23. Buying a node deducts exactly its cost (Power: 150, 285, 1029 for levels 0, 1, 3), raises its level by 1, updates `derived` in the same frame, and applies to existing balls (after buying Speed, every basic ball's speed = 6 × 1.06). Buy is disabled when unaffordable, locked or maxed; Speed stops at level 15 and Bulk Discount at 10, Heavy Balls at 1.
+23. Buying a node deducts exactly its cost (Power: 175, 306, 938 for levels 0, 1, 3), raises its level by 1, updates `derived` in the same frame, and applies to existing balls (after buying Speed, every basic ball's speed = 6 × 1.06). Buy is disabled when unaffordable, locked or maxed; Speed stops at level 15 and Bulk Discount at 10, Heavy Balls at 1.
 24. The tree button dot is visible exactly when some available, non-maxed node is affordable. Coins keep increasing while the tree is open (with balls on screen and pixels left).
-25. After Heavy Balls is bought: the Heavy chip appears with "NEW"; selecting it removes "NEW" and makes play-area taps buy heavy balls at round(1600 × 1.5^heavyOwned × discount); heavy balls are drawn at 0.7 cell diameter in the heavy colours; `ballsByClass.heavy` counts them and they count toward the 300 maximum.
+25. After Heavy Balls is bought: the Heavy chip appears with "NEW"; selecting it removes "NEW" and makes play-area taps buy heavy balls at round(1050 × 1.35^heavyOwned × discount); heavy balls are drawn at 0.7 cell diameter in the heavy colours; `ballsByClass.heavy` counts them and they count toward the 300 maximum.
 
 Save
 26. `localStorage` holds the save only under `bounce-breaker:save` (plus the backup keys below when they apply); its JSON has `v` = 1 and every field listed in "Save".
@@ -309,8 +309,8 @@ Simulator
 - Ball maximum 300 (performance), shared by all classes.
 - Collision box instead of circle for exact mirror bounces; balls don't collide with each other.
 - Deterministic anti-stuck: 10° launch clamp + 12-bounce stall nudge of 7°. No random jitter.
-- Collapse of the last 3% of pixels (25% max HP per second) to avoid endless hunting for the last pixels.
-- With one picture, clearing rebuilds it at tier + 1 (HP × tier³); balls regroup in a fountain.
+- Collapse of the last 10% of pixels (25% max HP per second) to avoid endless hunting for the last pixels.
+- With one picture, clearing rebuilds it at tier + 1 (HP × tier^2.75); balls regroup in a fountain.
 - Ball positions not saved; balls regroup on load.
 - Upgrades are per class and apply to all owned balls; no per-ball levels.
 - No offline earnings in the first build.

@@ -1,88 +1,111 @@
-import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { expect, frames, game, open, SHOTS, snapshot, test, type GameApi, type Rect } from './helpers';
 
-const SHOTS = 'qa/screenshots';
-mkdirSync(SHOTS, { recursive: true });
+const inside = (a: Rect, b: Rect): boolean =>
+  a.x >= b.x - 0.01 && a.y >= b.y - 0.01 && a.x + a.w <= b.x + b.w + 0.01 && a.y + a.h <= b.y + b.h + 0.01;
 
-interface Layout {
-  width: number;
-  height: number;
-  cell: number;
-  frameTop: number;
-  frameBottom: number;
-  textTop: number;
-  textBottom: number;
-  footerTop: number;
-  footerBottom: number;
-  safeBottom: number;
+function buttonRects(g: GameApi): Rect[] {
+  return Object.values(g.layout.buttons).filter((r): r is Rect => r !== null);
 }
 
-// Text colours drawn by the placeholder: "coming soon", counter, footer.
-const TEXT_COLORS = { soon: [0xa9, 0x9c, 0xc9], counter: [0x7e, 0x70, 0xa3], footer: [0x5a, 0x4f, 0x78] };
+/** The HTML elements sit exactly at the rects `__game.layout` reports. */
+async function expectDomMatchesLayout(page: import('@playwright/test').Page, g: GameApi): Promise<void> {
+  const ids: Array<[string, Rect | null]> = [
+    ['#btn-pause', g.layout.buttons.pause],
+    ['#btn-tree', g.layout.buttons.tree],
+    ['#chip-basic', g.layout.buttons.chipBasic],
+    ['#chip-heavy', g.layout.buttons.chipHeavy],
+  ];
+  for (const [sel, r] of ids) {
+    if (!r) continue;
+    const box = (await page.locator(sel).boundingBox())!;
+    expect(Math.abs(box.x - r.x), sel).toBeLessThan(1);
+    expect(Math.abs(box.y - r.y), sel).toBeLessThan(1);
+    expect(Math.abs(box.width - r.w), sel).toBeLessThan(1);
+    expect(Math.abs(box.height - r.h), sel).toBeLessThan(1);
+  }
+}
 
-async function checkLayout(page: Page, name: string): Promise<void> {
-  await page.goto('./?seed=42');
-  await page.waitForFunction(() => (window as unknown as { __game: { frames: number } }).__game.frames > 5);
-
-  const info = await page.evaluate((colors) => {
-    const game = (window as unknown as { __game: { layout: unknown } }).__game;
-    const canvas = document.getElementById('game') as HTMLCanvasElement;
-    const ctx = canvas.getContext('2d')!;
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const counts: Record<string, number> = {};
-    for (const [key, [r, g, b]] of Object.entries(colors)) {
-      let n = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (data[i] === r && data[i + 1] === g && data[i + 2] === b) n++;
+for (const [w, h] of [
+  [360, 640],
+  [412, 915],
+] as const) {
+  test.describe(`${w}x${h}`, () => {
+    test.use({ viewport: { width: w, height: h } });
+    test('grid and frame fit, whole-number cells, buttons ≥ 44 px (criterion 33)', async ({ page }) => {
+      // Heavy unlocked so both chips are laid out.
+      await open(page, '?seed=1&nosave=1&coins=10000');
+      await page.locator('#btn-tree').tap();
+      await page.locator('button[data-node="power"]').tap();
+      await page.locator('#tree-buy').tap();
+      await page.locator('button[data-node="heavyUnlock"]').tap();
+      await page.locator('#tree-buy').tap();
+      await page.locator('#tree-close').tap();
+      await frames(page, 2);
+      const g = await game(page);
+      expect(g.layout.cssWidth).toBe(w);
+      expect(g.layout.cssHeight).toBe(h);
+      expect(Number.isInteger(g.layout.cellPx)).toBe(true);
+      expect(g.layout.cellPx).toBeGreaterThanOrEqual(1);
+      expect(inside(g.layout.frame, g.layout.playArea)).toBe(true);
+      expect(inside(g.layout.frame, { x: 0, y: 0, w, h })).toBe(true);
+      expect(g.layout.buttons.chipHeavy).not.toBeNull();
+      for (const r of buttonRects(g)) {
+        expect(r.w).toBeGreaterThanOrEqual(44);
+        expect(r.h).toBeGreaterThanOrEqual(44);
       }
-      counts[key] = n;
-    }
-    return {
-      layout: game.layout as Layout,
-      canvasW: canvas.width,
-      canvasH: canvas.height,
-      expectedW: window.innerWidth * window.devicePixelRatio,
-      expectedH: window.innerHeight * window.devicePixelRatio,
-      counts,
-    };
-  }, TEXT_COLORS);
-
-  // Backing store matches the screen's device pixels (crisp cells on DPR 2.625).
-  expect(Math.abs(info.canvasW - info.expectedW)).toBeLessThanOrEqual(1);
-  expect(Math.abs(info.canvasH - info.expectedH)).toBeLessThanOrEqual(1);
-
-  // Picture, text and footer are stacked on screen without overlapping.
-  const l = info.layout;
-  expect(l.width).toBe(info.canvasW);
-  expect(l.height).toBe(info.canvasH);
-  expect(Number.isInteger(l.cell)).toBe(true);
-  expect(l.frameTop).toBeGreaterThanOrEqual(0);
-  expect(l.frameBottom).toBeLessThanOrEqual(l.textTop);
-  expect(l.textBottom).toBeLessThanOrEqual(l.footerTop);
-  expect(l.footerBottom).toBeLessThanOrEqual(l.height - l.safeBottom);
-
-  // The text really is drawn inside the canvas (it was off-screen in landscape before).
-  for (const [key, n] of Object.entries(info.counts)) expect(n, `${key} text pixels`).toBeGreaterThan(20);
-
-  await page.screenshot({ path: `${SHOTS}/layout-${name}.png` });
+      await expectDomMatchesLayout(page, g);
+      await page.screenshot({ path: `${SHOTS}/layout-${w}x${h}.png` });
+    });
+  });
 }
 
-test.describe('portrait', () => {
-  test.use({ viewport: { width: 412, height: 839 } });
-  test('placeholder fits on screen', async ({ page }) => {
-    await checkLayout(page, 'portrait');
+test('safe areas of 40 px on all four sides keep the HUD clear of the edges (criterion 32)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&balls=5');
+  await page.evaluate(() => {
+    const s = document.documentElement.style;
+    for (const side of ['top', 'right', 'bottom', 'left']) s.setProperty(`--safe-${side}`, '40px');
+    window.dispatchEvent(new Event('resize'));
   });
+  await frames(page, 2);
+  const g = await game(page);
+  const { cssWidth: W, cssHeight: H } = g.layout;
+  for (const r of [g.layout.topBar, g.layout.bottomBar, ...buttonRects(g)]) {
+    expect(r.x).toBeGreaterThanOrEqual(40);
+    expect(r.y).toBeGreaterThanOrEqual(40);
+    expect(r.x + r.w).toBeLessThanOrEqual(W - 40);
+    expect(r.y + r.h).toBeLessThanOrEqual(H - 40);
+  }
+  expect(inside(g.layout.frame, g.layout.playArea)).toBe(true);
+  expect(Number.isInteger(g.layout.cellPx)).toBe(true);
+  await expectDomMatchesLayout(page, g);
+  await page.screenshot({ path: `${SHOTS}/layout-safe-areas-40.png` });
 });
 
-test.describe('landscape', () => {
-  test.use({ viewport: { width: 839, height: 412 } });
-  test('placeholder fits on screen', async ({ page }) => {
-    await checkLayout(page, 'landscape');
-  });
-});
-
-test('a mouse click counts as one tap', async ({ page }) => {
-  await page.goto('./?seed=1');
-  await page.mouse.click(100, 100);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __game: { taps: number } }).__game.taps)).toBe(1);
+test('resizing while paused changes no ball state; cells stay whole device pixels (criterion 14)', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await open(page, '?seed=3&balls=50&nosave=1');
+  await page.waitForTimeout(500);
+  await page.locator('#btn-pause').tap();
+  await frames(page, 2);
+  const before = await snapshot(page);
+  const t0 = (await game(page)).gameTime;
+  const cells: number[] = [];
+  for (const [w, h] of [
+    [360, 740],
+    [412, 915],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForFunction(([w, h]) => {
+      const l = (window as unknown as { __game: GameApi }).__game.layout;
+      return l.cssWidth === w && l.cssHeight === h;
+    }, [w, h] as const);
+    await frames(page, 3);
+    const g = await game(page);
+    expect(Number.isInteger(g.layout.cellPx)).toBe(true);
+    expect(inside(g.layout.frame, g.layout.playArea)).toBe(true);
+    cells.push(g.layout.cellPx);
+    expect(await snapshot(page)).toEqual(before);
+    expect(g.gameTime).toBe(t0);
+  }
+  expect(cells[0]).not.toBe(cells[1]); // the picture really re-fitted
 });

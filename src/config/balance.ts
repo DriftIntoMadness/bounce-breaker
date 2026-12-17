@@ -20,7 +20,7 @@ export const HEAVY_HALF_SIZE = 0.35;
 /** Heavy speed relative to basic. */
 export const HEAVY_SPEED_MULT = 0.75;
 /** Heavy damage = floor(Power × this × (1 + HEAVY_IMPACT_PER_LEVEL × Heavy Impact level)). */
-export const HEAVY_DAMAGE_MULT = 4;
+export const HEAVY_DAMAGE_MULT = 3;
 
 // ---------------------------------------------------------------- directions
 
@@ -47,8 +47,8 @@ export const BASIC_FREE_BALLS = 1;
 export const BASIC_BALL_BASE = 50;
 export const BASIC_BALL_GROWTH = 1.24;
 /** Heavy price = round(BASE × GROWTH^heavyOwned × discount). */
-export const HEAVY_BALL_BASE = 1600;
-export const HEAVY_BALL_GROWTH = 1.5;
+export const HEAVY_BALL_BASE = 1050;
+export const HEAVY_BALL_GROWTH = 1.35;
 
 // ---------------------------------------------------------------- economy
 
@@ -59,9 +59,9 @@ export const BREAK_BONUS_MULT = 1;
 /** Clear bonus = this × total max HP of the picture at that tier (before the coin multiplier). */
 export const CLEAR_BONUS_FRACTION = 0.5;
 /** Pixel max HP = base HP × tier^this. */
-export const TIER_HP_EXPONENT = 3;
+export const TIER_HP_EXPONENT = 2.75;
 /** Collapse starts when pixels left ≤ ceil(this × total pixels). */
-export const COLLAPSE_THRESHOLD = 0.03;
+export const COLLAPSE_THRESHOLD = 0.1;
 /** Fraction of max HP a collapsing pixel loses per game second. */
 export const COLLAPSE_RATE = 0.25;
 /** A hit leaving at most this much HP breaks the pixel; damage below it does not count as "damage". */
@@ -95,7 +95,7 @@ export const SPEED_PER_LEVEL = 0.06;
 /** Power gained per Power level (Power = 1 + this × level). */
 export const POWER_PER_LEVEL = 1;
 /** Heavy damage factor gained per Heavy Impact level (additive). */
-export const HEAVY_IMPACT_PER_LEVEL = 0.5;
+export const HEAVY_IMPACT_PER_LEVEL = 0.1;
 /** Coin multiplier gained per Coin Value level (additive: 1 + this × level). */
 export const COIN_VALUE_PER_LEVEL = 0.1;
 /** Ball price factor per Bulk Discount level (multiplicative: this^level). */
@@ -123,10 +123,10 @@ export interface TreeNodeDef {
  */
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
-  { id: 'power', base: 150, growth: 1.9, max: 100, parent: 'root', parentLevel: 1 },
+  { id: 'power', base: 175, growth: 1.75, max: 100, parent: 'root', parentLevel: 1 },
   { id: 'heavyUnlock', base: 1000, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
-  { id: 'heavyImpact', base: 1600, growth: 1.9, max: 100, parent: 'heavyUnlock', parentLevel: 1 },
-  { id: 'speed', base: 200, growth: 2.0, max: 15, parent: 'root', parentLevel: 1 },
-  { id: 'coinValue', base: 300, growth: 1.9, max: 100, parent: 'root', parentLevel: 1 },
+  { id: 'heavyImpact', base: 1600, growth: 1.85, max: 100, parent: 'heavyUnlock', parentLevel: 1 },
+  { id: 'speed', base: 200, growth: 1.8, max: 15, parent: 'root', parentLevel: 1 },
+  { id: 'coinValue', base: 300, growth: 1.7, max: 100, parent: 'root', parentLevel: 1 },
   { id: 'bulk', base: 1200, growth: 2.5, max: 10, parent: 'coinValue', parentLevel: 1 },
 ];

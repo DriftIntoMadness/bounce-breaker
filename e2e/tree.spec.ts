@@ -1,0 +1,182 @@
+import type { Page } from '@playwright/test';
+import { expect, frames, game, gridPoint, open, SHOTS, snapshot, syncTap, test } from './helpers';
+
+const node = (page: Page, id: string) => page.locator(`button.node[data-node="${id}"]`);
+
+/** Taps a node, then Buy; returns the coins paid. Coins don't change otherwise (no balls). */
+async function buy(page: Page, id: string): Promise<number> {
+  await node(page, id).tap();
+  const before = (await game(page)).coins;
+  await page.locator('#tree-buy').tap();
+  return before - (await game(page)).coins;
+}
+
+test('tree screen layout and initial node states (criterion 22)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1');
+  await page.locator('#btn-tree').tap();
+  await expect(page.locator('#tree-screen')).toBeVisible();
+  expect((await game(page)).screen).toBe('tree');
+  await expect(page.locator('button.node')).toHaveCount(7);
+  await expect(page.locator('#tree-screen svg line')).toHaveCount(6);
+
+  // Rows: root bottom centre; Power / Speed / Coin Value above it; Heavy Balls above Power,
+  // Bulk Discount above Coin Value; Heavy Impact above Heavy Balls.
+  const box = async (id: string) => (await node(page, id).boundingBox())!;
+  const [root, power, speed, coin, heavy, bulk, impact] = await Promise.all(
+    ['root', 'power', 'speed', 'coinValue', 'heavyUnlock', 'bulk', 'heavyImpact'].map(box),
+  );
+  for (const b of [root, power, speed, coin, heavy, bulk, impact]) {
+    expect(b.width).toBeGreaterThanOrEqual(64);
+    expect(b.height).toBeGreaterThanOrEqual(64);
+  }
+  expect(power.y).toBeLessThan(root.y);
+  expect(Math.abs(speed.x - root.x)).toBeLessThan(1);
+  expect(power.x).toBeLessThan(speed.x);
+  expect(coin.x).toBeGreaterThan(speed.x);
+  expect(Math.abs(heavy.x - power.x)).toBeLessThan(1);
+  expect(heavy.y).toBeLessThan(power.y);
+  expect(Math.abs(bulk.x - coin.x)).toBeLessThan(1);
+  expect(bulk.y).toBeLessThan(coin.y);
+  expect(Math.abs(impact.x - heavy.x)).toBeLessThan(1);
+  expect(impact.y).toBeLessThan(heavy.y);
+
+  for (const id of ['power', 'speed', 'coinValue']) {
+    await expect(node(page, id)).toHaveAttribute('data-state', 'unaffordable');
+    await expect(node(page, id).locator('.node-level')).toHaveText('Lv 0');
+    await expect(node(page, id).locator('.node-cost')).toHaveText(/^\d+$/);
+  }
+  for (const [id, parent] of [
+    ['heavyUnlock', 'Power'],
+    ['heavyImpact', 'Heavy Balls'],
+    ['bulk', 'Coin Value'],
+  ]) {
+    await expect(node(page, id!)).toHaveAttribute('data-state', 'locked');
+    await expect(node(page, id!).locator('.node-needs')).toHaveText(`Needs ${parent}`);
+    await expect(node(page, id!).locator('.node-level')).toHaveText('Lv 0');
+  }
+  await expect(page.locator('#tree-dot')).toBeHidden();
+});
+
+test('buying nodes deducts the cost, updates derived stats and stops at max (criteria 23, 24)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&coins=1000000000000');
+  await expect(page.locator('#tree-dot')).toBeVisible();
+  await page.locator('#btn-tree').tap();
+
+  // Power: each purchase deducts exactly the cost shown on the node; damage +1 in the same frame.
+  for (let level = 0; level < 4; level++) {
+    const shown = Number(await node(page, 'power').locator('.node-cost').textContent());
+    const d0 = (await game(page)).derived.damageBasic;
+    expect(await buy(page, 'power')).toBe(shown);
+    const g = await game(page);
+    expect(g.tree.power).toBe(level + 1);
+    expect(g.derived.damageBasic).toBe(d0 + 1);
+  }
+  await expect(page.locator('#panel-effect')).toHaveText(/^Damage \d+ → \d+$/);
+
+  // Locked → Buy disabled.
+  await node(page, 'bulk').tap();
+  await expect(page.locator('#tree-buy')).toBeDisabled();
+  await expect(page.locator('#panel-effect')).toHaveText(/^Ball prices ×1\.00 → ×0\.\d\d$/);
+
+  // Speed stops at its max; Buy stays open and becomes disabled; the node shows MAX.
+  await node(page, 'speed').tap();
+  for (let i = 0; i < 40 && (await page.locator('#tree-buy').isEnabled()); i++) await page.locator('#tree-buy').tap();
+  const g = await game(page);
+  expect(g.tree.speed).toBe(15);
+  await expect(page.locator('#tree-buy')).toBeDisabled();
+  await expect(node(page, 'speed').locator('.node-level')).toHaveText('MAX');
+  await expect(node(page, 'speed')).toHaveAttribute('data-state', 'maxed');
+
+  // Coin Value, then Bulk Discount up to 10; Heavy Balls up to 1.
+  await buy(page, 'coinValue');
+  await node(page, 'bulk').tap();
+  for (let i = 0; i < 20 && (await page.locator('#tree-buy').isEnabled()); i++) await page.locator('#tree-buy').tap();
+  await buy(page, 'heavyUnlock');
+  await expect(page.locator('#tree-buy')).toBeDisabled();
+  const h = await game(page);
+  expect(h.tree.bulk).toBe(10);
+  expect(h.tree.heavyUnlock).toBe(1);
+  await page.screenshot({ path: `${SHOTS}/tree-bought.png` });
+});
+
+test('Speed applies to existing balls at once; coins keep rising while the tree is open (criteria 23, 24)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&balls=20&coins=1000');
+  await page.locator('#btn-tree').tap();
+  const c0 = (await game(page)).coins;
+  await page.waitForTimeout(1000);
+  expect((await game(page)).coins).toBeGreaterThan(c0);
+
+  const s0 = (await game(page)).derived.speedBasic;
+  await node(page, 'speed').tap();
+  await expect(page.locator('#panel-effect')).toHaveText(/^Speed \+0% → \+\d+%$/);
+  await page.locator('#tree-buy').tap();
+  const g = await game(page);
+  expect(g.tree.speed).toBe(1);
+  expect(g.derived.speedBasic).toBeGreaterThan(s0);
+  for (const b of await snapshot(page)) expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(g.derived.speedBasic, 9);
+  await page.screenshot({ path: `${SHOTS}/tree.png` });
+});
+
+test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls (criterion 25)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&coins=100000');
+  await page.locator('#btn-tree').tap();
+  await buy(page, 'power');
+  await buy(page, 'heavyUnlock');
+  await page.locator('#tree-close').tap();
+  await frames(page, 2);
+
+  const chip = page.locator('#chip-heavy');
+  await expect(chip).toBeVisible();
+  await expect(chip.locator('.chip-new')).toBeVisible();
+  await expect(chip.locator('.chip-new')).toHaveText('NEW');
+  const g0 = await game(page);
+  expect(g0.layout.buttons.chipHeavy).not.toBeNull();
+  expect(g0.selected).toBe('basic'); // selection does not change by itself
+  const price = g0.nextPrice.heavy!;
+  await expect(chip.locator('.chip-price')).toHaveText(String(price));
+  await page.screenshot({ path: `${SHOTS}/game-heavy-chip-new.png` });
+
+  await chip.tap();
+  await expect(chip.locator('.chip-new')).toBeHidden();
+  expect((await game(page)).selected).toBe('heavy');
+
+  const p = await gridPoint(page, 0.85, 0.1);
+  const r = await syncTap(page, p.x, p.y);
+  expect(r.result).toBe('bought');
+  const g = await game(page);
+  expect(g.ballsByClass.heavy).toBe(1);
+  expect(g.balls).toBe(1);
+  expect(r.coins).toBe(g0.coins - price);
+  expect(r.snapshot[0]!.cls).toBe('heavy');
+  expect(Math.hypot(r.snapshot[0]!.vx, r.snapshot[0]!.vy)).toBeCloseTo(g.derived.speedHeavy, 9);
+
+  // Drawn as a heavy ball: pause, then sample the canvas at the ball centre and 0.27 cell out.
+  await page.locator('#btn-pause').tap();
+  await frames(page, 2);
+  const px = await page.evaluate(() => {
+    const w = window as unknown as {
+      __game: { layout: { gridDevX?: number; grid: { x: number; y: number }; dpr: number; cellPx: number }; ballsSnapshot(): { x: number; y: number }[] };
+    };
+    const g = w.__game;
+    const b = g.ballsSnapshot()[0]!;
+    const c = document.getElementById('game') as HTMLCanvasElement;
+    const ctx = c.getContext('2d')!;
+    const gx = Math.round(g.layout.grid.x * g.layout.dpr);
+    const gy = Math.round(g.layout.grid.y * g.layout.dpr);
+    const at = (dx: number, dy: number) => {
+      const d = ctx.getImageData(Math.round(gx + (b.x + dx) * g.layout.cellPx), Math.round(gy + (b.y + dy) * g.layout.cellPx), 1, 1).data;
+      return [d[0], d[1], d[2]];
+    };
+    return { centre: at(0, 0), ring: [at(0.27, 0), at(-0.27, 0), at(0, 0.27), at(0, -0.27)] };
+  });
+  const near = (a: number[], b: number[], tol: number) => a.every((v, i) => Math.abs(v - b[i]!) <= tol);
+  expect(near(px.centre, [0x5a, 0x5f, 0x6e], 6), `centre ${px.centre}`).toBe(true);
+  // At 0.27 cell (outside a basic ball's 0.25 radius) the heavy ball is still there: fill or rim.
+  // Fill #5a5f6e, rim #c9cfdb and their anti-aliased blends are all blue-greys with B ≈ R + 20;
+  // the background is darker and the picture colours are warm (B < R).
+  const heavyish = px.ring.filter((c) => c[0]! >= 0x5a - 8 && c[0]! <= 0xc9 + 8 && c[2]! - c[0]! >= 10 && c[2]! - c[0]! <= 30);
+  expect(heavyish.length, `ring ${JSON.stringify(px.ring)}`).toBeGreaterThanOrEqual(3);
+  await page.locator('#btn-resume').tap();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/game-heavy-ball.png` });
+});

@@ -40,7 +40,7 @@ When the balls must be placed again (a picture tier is rebuilt, or the game is l
 - All art is original: simple generic subjects (heart, mushroom, potion, rocket, cat face, crown, planet, treasure chest). No copyrighted characters or logos.
 - Cells are drawn at a whole-number pixel size that fits the screen, `imageSmoothingEnabled = false`, `devicePixelRatio` handled. Grids up to 40 × 48.
 - Each palette colour has a base HP. Darker and outline colours are harder. The pixels right around the start cell should be soft (HP 1) so the first ball breaks things immediately.
-- Pixel HP at a tier = base HP × tier³ (tier 1 = ×1, tier 2 = ×8, tier 3 = ×27, …).
+- Pixel HP at a tier = base HP × tier^2.75 (tier 1 = ×1, tier 2 ≈ ×6.7, tier 3 ≈ ×20.5, tier 4 ≈ ×45.3, tier 8 ≈ ×304; not whole numbers, HP is never shown).
 
 ## Balls
 
@@ -55,7 +55,7 @@ When the balls must be placed again (a picture tier is rebuilt, or the game is l
 | Class | Idea | Phase |
 |---|---|---|
 | Basic | White ball. Power damage, normal speed. | 2 (first build) |
-| Heavy | Bigger, darker, 25% slower, 4× damage. **Plows through**: if its hit breaks the pixel, it keeps going straight instead of bouncing. Carves long straight tunnels. | 2 (first build) |
+| Heavy | Bigger, darker, 25% slower, 3× damage. **Plows through**: if its hit breaks the pixel, it keeps going straight instead of bouncing. Carves long straight tunnels. | 2 (first build) |
 | Explosive | Every hit also deals 50% damage to the 8 neighbouring pixels. | later |
 | Bouncy | Small and fast (1.6× speed). Each frame bounce stores +1 damage charge (up to 10); the next pixel hit spends all charges. Rewards open, late-picture space. | later |
 | Splitter | 10% chance on a break to spawn a mini-ball that lives 5 seconds (does not count toward the max). Chain reactions. | later |
@@ -78,11 +78,11 @@ First build (phase 2), 6 buyable nodes plus the root. Numbers are starting value
 | Node | Branch | Effect per level | Base cost | Growth | Max level | Needs |
 |---|---|---|---|---|---|---|
 | Ball (root) | – | – | owned | – | – | – |
-| Power | Power | +1 damage (Power) for all balls | 150 | 1.9 | 100 | Ball |
+| Power | Power | +1 damage (Power) for all balls | 175 | 1.75 | 100 | Ball |
 | Heavy Balls | Power | Unlocks the Heavy class | 1,000 | – | 1 | Power 1 |
-| Heavy Impact | Power | +50% Heavy damage | 1,600 | 1.9 | 100 | Heavy Balls |
-| Speed | Speed | +6% speed for all balls | 200 | 2.0 | 15 | Ball |
-| Coin Value | Coins | +10% coins from everything | 300 | 1.9 | 100 | Ball |
+| Heavy Impact | Power | +10% Heavy damage | 1,600 | 1.85 | 100 | Heavy Balls |
+| Speed | Speed | +6% speed for all balls | 200 | 1.8 | 15 | Ball |
+| Coin Value | Coins | +10% coins from everything | 300 | 1.7 | 100 | Ball |
 | Bulk Discount | Coins | All ball prices ×0.95 | 1,200 | 2.5 | 10 | Coin Value 1 |
 
 Full intended tree for later phases (names are placeholders for the writer):
@@ -98,7 +98,7 @@ Rule for future classes: every class gets one unlock node and 1–3 nodes that m
 
 - A hit removes min(damage, HP left) from the pixel. You get 1 coin per HP removed (no coins for overkill), plus a break bonus equal to the pixel's max HP when it breaks. Everything is multiplied by the Coin Value multiplier.
 - Picture clear bonus: 50% of the picture's total max HP at that tier, × Coin Value.
-- Collapse: once 3% or fewer of a picture's pixels are left, every remaining pixel loses 25% of its max HP per second (paying coins as normal) and blinks. The last pixels can never take forever to find. This is not a physics change; the balls still move by pure mirror rules.
+- Collapse: once 10% or fewer of a picture's pixels are left, every remaining pixel loses 25% of its max HP per second (paying coins as normal) and blinks. The last pixels can never take forever to find. This is not a physics change; the balls still move by pure mirror rules.
 - Costs grow exponentially. Numbers show with short suffixes once they get big (12.3K, 4.56M, 7.89B, 1.23T, then 1.23e15).
 - No offline earnings in the first build: the game simply stops while closed and continues where it was. Offline earnings are a later tree node.
 
@@ -119,17 +119,17 @@ They are marked in an optional `specials` layer of the picture data (format in t
 
 `npm run sim` plays the real game logic headless with a bot, for seeds 1 to 5, and prints a table with one PASS/FAIL per target. The bot taps every 0.5 seconds of game time at a random point inside the picture rectangle; on each tap it buys the single cheapest affordable thing (next ball of any unlocked class, or the next level of any available tree node). It does nothing on a tap when nothing is affordable.
 
-| # | Target | Prototype estimate (2026-12-17) |
+| # | Target | `npm run sim`, picture 1, seeds 1–5 (2026-12-17) |
 |---|---|---|
 | P1 | Second ball bought within 10 s of the first tap | 5–8 s |
-| P2 | At least 10 balls owned at 3:00 | 14–15 |
-| P3 | Heavy Balls unlocked between 2:00 and 5:00 | 3:09–3:31 |
-| P4 | Picture 1, tier 1 cleared in 4 to 7 minutes | 4:12–4:51 |
-| P5 | Longest wait with nothing affordable: at most 45 s in minutes 0–10, at most 120 s in minutes 10–30 | 23–32 s / about 75 s |
-| P6 | The last 5% of pixels take at most 15% of that tier's time (tiers 1–5) | 6–10% |
-| P7 | Tier 2 takes at least 90 s; tiers 3–8 each take 0.7× to 1.6× the previous tier; no tier up to 8 takes more than 10 minutes | T2 ≈ 2.3 min, T8 ≈ 6.4 min |
+| P2 | At least 10 balls owned at 3:00 | 13–15 |
+| P3 | Heavy Balls unlocked between 2:00 and 5:00 | 3:45–4:06 (first heavy ball bought 4:10–4:45) |
+| P4 | Picture 1, tier 1 cleared in 4 to 7 minutes | 4:11–4:45 |
+| P5 | Longest wait with nothing affordable: at most 45 s in minutes 0–10, at most 120 s in minutes 10–30 | 22–33 s / 74–102 s |
+| P6 | The last 5% of pixels take at most 15% of that tier's time (tiers 1–5) | 0–1% (collapse starts at 10% left) |
+| P7 | Tier 2 takes at least 90 s; tiers 3–8 each take 0.7× to 1.6× the previous tier; no tier up to 8 takes more than 10 minutes | T2 2:08–2:37, steps 1.04–1.57×, T8 7:44–8:05 |
 
-The estimates come from a rough prototype simulator with a placeholder picture (28 × 36, 791 pixels, 5,366 base HP), not from the real game; the real `npm run sim` replaces them. A 5-minute bus session should contain: the first ball within a second, about 10 balls ricocheting by minute 1–2, the first heavy ball drilling tunnels around minute 3, and the first picture clear with its fountain around minute 4–5.
+The results come from the real `npm run sim` with picture 1 (gift box, 811 pixels, 5,308 base HP). The same numbers also pass every target on seeds 6–45. A 5-minute bus session should contain: the first ball within a second, about 10 balls ricocheting by minute 1–2, Heavy Balls unlocked around minute 4 and the first heavy ball drilling tunnels around minute 4–5 (it breaks every tier-1 pixel in one hit; from tier 3 on it only drills the softest pixels), and the first picture clear with its fountain around minute 4–5.
 
 ## Feel and juice (phase 3)
 

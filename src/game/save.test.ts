@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection } from './direction';
+import { tierHpMult } from './economy';
 import { Game } from './game';
 import { loadPicture } from './picture';
 import {
@@ -191,7 +192,8 @@ describe('loading rules (criterion 29)', () => {
     expect(Array.from(h.tree)).toEqual(Array.from(g.tree));
     expect(h.tier).toBe(3);
     expect(h.pixelsLeft).toBe(h.pixelsTotal);
-    for (let i = 0; i < h.board.hp.length; i++) expect(h.board.hp[i]).toBe(pic1.baseHp[i]! * 27);
+    expect(tierHpMult(3)).toBeGreaterThan(tierHpMult(1));
+    for (let i = 0; i < h.board.hp.length; i++) expect(h.board.hp[i]).toBe(pic1.baseHp[i]! * tierHpMult(3));
   });
 
   it('unknown picture id → picture rebuilt at the saved tier', () => {

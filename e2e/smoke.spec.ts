@@ -221,7 +221,7 @@ test('@smoke autoplay at speed 16 clears level 0 and reaches level 2 within 60 s
   console.log(
     `Autoplay x16: level 2 after ${((Date.now() - t0) / 1000).toFixed(1)} s real, ${g.gameTime.toFixed(0)} s game time, ${g.balls} balls, bombs ${g.bomb.launched}, FPS ${g.fps}`,
   );
-  expect(g.levelId).toBe('p1');
+  expect(g.levelId).toBe('flower');
   expect(g.tier).toBe(1);
   expect(g.picturesCleared).toBe(2);
   expect(g.rescues).toBe(0);

@@ -41,7 +41,7 @@ test('clearing level 0: bonus once, banner 2.5 s game time, then level 1 at the 
   expect(r.endAt - r.clearAt).toBeLessThan(2.65);
   expect(r.mode).toBe('intro');
   const g = await game(page);
-  expect(g.levelId).toBe('p2');
+  expect(g.levelId).toBe('p1'); // level 1 = the gift
   expect(g.tier).toBe(1);
   expect(g.balls).toBe(40);
   expect(g.pixelsLeft).toBeGreaterThan(g.pixelsTotal * 0.9);
@@ -62,31 +62,39 @@ test('the level-clear banner text and screenshot', async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/level-clear-banner.png` });
 });
 
-test('level 1 → level 2 (gift) at tier 1; the gift repeats at tier 2 with "Level 2 · Tier 2" (criterion 19)', async ({ page }) => {
-  test.setTimeout(120_000);
+test('level 1 (gift) → level 2 (flower) at tier 1; the last level (16, guitar) repeats at tier 2 with "Level 16 · Tier 2" (criterion 19)', async ({ page }) => {
+  test.setTimeout(150_000);
   await open(page, '?level=1&balls=150&nosave=1&seed=1&speed=16&coins=100000000&autoplay=1');
   await until(page, 'g.level === 2', 60_000);
   let g = await game(page);
-  expect(g.levelId).toBe('p1');
+  expect(g.levelId).toBe('flower');
   expect(g.tier).toBe(1);
-  await expect(page.locator('#progress-text')).toHaveText(/^\d+% · Level 2 · Tier 1$/);
-  await until(page, 'g.tier === 2', 90_000);
+  await expect(page.locator('#progress-text')).toHaveText(/^\d+% · Level 2$/);
+
+  await open(page, '?level=16&balls=300&nosave=1&seed=1&speed=16&coins=100000000&autoplay=1');
   g = await game(page);
-  expect(g.level).toBe(2);
-  await expect(page.locator('#progress-text')).toHaveText(/^\d+% · Level 2 · Tier 2$/);
+  expect(g.levelId).toBe('guitar');
+  expect(g.levelCount).toBe(17);
+  await expect(page.locator('#progress-text')).toHaveText(/^\d+% · Level 16 · Tier 1$/);
+  await until(page, 'g.tier === 2', 120_000);
+  g = await game(page);
+  expect(g.level).toBe(16);
+  await expect(page.locator('#progress-text')).toHaveText(/^\d+% · Level 16 · Tier 2$/);
 });
 
-test('?level=2&tier=3 starts on the gift at tier 3 with full HP (criterion 23)', async ({ page }) => {
-  await open(page, '?level=2&tier=3&nosave=1&seed=1');
+test('?level=16&tier=3 starts on the last level at tier 3 with full HP; ?level=99 clamps (criterion 23)', async ({ page }) => {
+  await open(page, '?level=16&tier=3&nosave=1&seed=1');
   const g = await game(page);
-  expect(g.level).toBe(2);
-  expect(g.levelId).toBe('p1');
+  expect(g.level).toBe(16);
+  expect(g.levelId).toBe('guitar');
   expect(g.tier).toBe(3);
   expect(g.pixelsLeft).toBe(g.pixelsTotal);
-  await expect(page.locator('#progress-text')).toHaveText('0% · Level 2 · Tier 3');
+  await expect(page.locator('#progress-text')).toHaveText('0% · Level 16 · Tier 3');
+  await open(page, '?level=99&nosave=1&seed=1');
+  expect((await game(page)).level).toBe(16);
 });
 
-test('a v1 save from phase 2 lands on the gift (level 2) with the same tier and HP; next write is v2', async ({ page }) => {
+test('a v1 save from phase 2 lands on the gift (now level 1, tier 1) and loads cleanly; next write is v2', async ({ page }) => {
   // Write the old save from a non-game page of the same origin: a running game would overwrite it on pagehide.
   await page.goto('./manifest.webmanifest');
   await page.evaluate(() => {
@@ -112,13 +120,14 @@ test('a v1 save from phase 2 lands on the gift (level 2) with the same tier and 
   });
   await open(page, '?seed=1');
   const g = await game(page);
-  expect(g.level).toBe(2);
-  expect(g.tier).toBe(3);
+  expect(g.level).toBe(1);
+  expect(g.levelId).toBe('p1');
+  expect(g.tier).toBe(1); // only the last level is played above tier 1
   expect(g.balls).toBe(5);
   expect(g.camera.mode).toBe('auto');
   await page.waitForFunction(() => (window as unknown as { __game: { saves: number } }).__game.saves >= 1, undefined, { timeout: 15_000 });
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
   expect(saved.v).toBe(2);
-  expect(saved.level).toBe(2);
+  expect(saved.level).toBe(1);
   expect(saved.settings).toEqual({ sound: true });
 });

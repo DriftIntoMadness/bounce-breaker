@@ -82,8 +82,22 @@ export interface LevelDef {
 /** Level order (index = level number). The last one repeats at tier + 1. */
 export const LEVELS: readonly LevelDef[] = [
   { id: 'p0', clearBonusFraction: 0.5 },
-  { id: 'p2', clearBonusFraction: 0.5 },
   { id: 'p1', clearBonusFraction: 0.5 },
+  { id: 'flower', clearBonusFraction: 0.5 },
+  { id: 'panda', clearBonusFraction: 0.5 },
+  { id: 'car', clearBonusFraction: 0.5 },
+  { id: 'picture', clearBonusFraction: 0.5 },
+  { id: 'snowglobe', clearBonusFraction: 0.5 },
+  { id: 'monitor', clearBonusFraction: 0.5 },
+  { id: 'strawberry', clearBonusFraction: 0.5 },
+  { id: 'duck', clearBonusFraction: 0.5 },
+  { id: 'dinosaur', clearBonusFraction: 0.5 },
+  { id: 'sunflower', clearBonusFraction: 0.5 },
+  { id: 'burger', clearBonusFraction: 0.5 },
+  { id: 'mouth', clearBonusFraction: 0.5 },
+  { id: 'skull', clearBonusFraction: 0.5 },
+  { id: 'penguin', clearBonusFraction: 0.5 },
+  { id: 'guitar', clearBonusFraction: 0.5 },
 ];
 /** Pixel max HP = base HP × tier^this. */
 export const TIER_HP_EXPONENT = 2.75;

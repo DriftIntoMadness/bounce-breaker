@@ -360,6 +360,8 @@ describe('migrations', () => {
 // ------------------------------------------------------------ phase 2b: levels, v1 → v2 (criterion 21)
 
 const allLevels = (): Game => new Game(loadLevelPictures());
+const LAST = LEVELS.length - 1;
+const GIFT = LEVELS.findIndex((l) => l.id === 'p1');
 
 /** A v1 save as phase 2 wrote it (gift picture). */
 function v1Save(tier: number, hpOf: (max: number, i: number) => number): Record<string, unknown> {
@@ -381,15 +383,16 @@ function v1Save(tier: number, hpOf: (max: number, i: number) => number): Record<
 }
 
 describe('save v2 and the v1 migration (criterion 21)', () => {
-  it('a v1 save on p1 tier 3 loads as level 2, tier 3, same HP, coins, balls, tree, stats; Sound on; bomb cooldown 0', async () => {
-    const raw = v1Save(3, (max, i) => (i % 3 === 0 ? 0 : max / 2));
+  it('a v1 save on p1 loads on the gift level with the same HP, coins, balls, tree, stats; Sound on; bomb cooldown 0', async () => {
+    // Tier 1: the gift is no longer the last level, so it is only played at tier 1.
+    const raw = v1Save(1, (max, i) => (i % 3 === 0 ? 0 : max / 2));
     const store = new MemorySaveStore();
     await store.save(JSON.stringify(raw));
     const g = allLevels();
     expect(await loadGame(store, g)).toBe('ok');
-    expect(g.level).toBe(2);
+    expect(g.level).toBe(GIFT);
     expect(g.levelId).toBe('p1');
-    expect(g.tier).toBe(3);
+    expect(g.tier).toBe(1);
     expect(Array.from(g.board.hp)).toEqual((raw.picture as { hp: number[] }).hp);
     expect(g.coins).toBe(1234.5);
     expect(g.owned[0]).toBe(17);
@@ -407,28 +410,37 @@ describe('save v2 and the v1 migration (criterion 21)', () => {
     // The next write is v2.
     const out = serializeSave(g, 1);
     expect(out.v).toBe(2);
-    expect(out.level).toBe(2);
+    expect(out.level).toBe(GIFT);
   });
 
-  it('a v1 save with 0 pixels left loads as level 2 at tier 4', async () => {
+  it('a v1 save with 0 pixels left moves on to the level after the gift; a higher v1 tier is not carried to a non-last level', async () => {
     const store = new MemorySaveStore();
     await store.save(JSON.stringify(v1Save(3, () => 0)));
     const g = allLevels();
     await loadGame(store, g);
-    expect(g.level).toBe(2);
-    expect(g.tier).toBe(4);
+    expect(g.level).toBe(GIFT + 1);
+    expect(g.tier).toBe(1);
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
+    // A v1 save at tier 3 (HP above the tier-1 max) loads cleanly at tier 1, HP clamped.
+    const store3 = new MemorySaveStore();
+    await store3.save(JSON.stringify(v1Save(3, (max) => max)));
+    const h = allLevels();
+    expect(await loadGame(store3, h)).toBe('ok');
+    expect(h.level).toBe(GIFT);
+    expect(h.tier).toBe(1);
+    expect(h.pixelsLeft).toBe(h.pixelsTotal);
+    for (let i = 0; i < h.board.hp.length; i++) expect(h.board.hp[i]).toBeLessThanOrEqual(h.board.maxHp[i]!);
   });
 
-  it('a v2 save with level 7 is clamped to the last level; bad levels → 0', () => {
+  it('a v2 save with level 99 is clamped to the last level; bad levels → 0', () => {
     const g = allLevels();
-    g.setLevel(2);
+    g.setLevel(LAST);
     const s = serializeSave(g, 0) as unknown as Record<string, unknown>;
-    s.level = 7;
+    s.level = 99;
     const h = allLevels();
     applySave(h, s);
-    expect(h.level).toBe(2);
-    expect(h.levelId).toBe('p1');
+    expect(h.level).toBe(LAST);
+    expect(h.levelId).toBe(LEVELS[LAST]!.id);
     for (const bad of [undefined, 'x', -3]) {
       applySave(h, { ...s, level: bad });
       expect(h.level).toBe(0);
@@ -437,7 +449,7 @@ describe('save v2 and the v1 migration (criterion 21)', () => {
 
   it('a v2 save whose picture does not match its level rebuilds that level at tier 1 (levels 0–1)', () => {
     const g = allLevels();
-    g.setLevel(2);
+    g.setLevel(LAST);
     g.setTier(3);
     const s = serializeSave(g, 0) as unknown as Record<string, unknown>;
     for (const level of [0, 1]) {

@@ -8,6 +8,7 @@ import { makePictureDef } from './testing';
 
 const pictures = loadLevelPictures();
 const fresh = (): Game => new Game(pictures);
+const LAST = LEVELS.length - 1;
 
 /** Breaks every live pixel with direct hits (as a ball would), returning coins earned. */
 function clearAll(g: Game): number {
@@ -37,7 +38,7 @@ describe('level progression (criteria 17–19)', () => {
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
   });
 
-  it('clearing level 0 pays 0.5 × total max HP × mult once, then level 1 (p2) at tier 1 with a fountain at the new S', () => {
+  it('clearing level 0 pays 0.5 × total max HP × mult once, then level 1 (the gift, p1) at tier 1 with a fountain at the new S', () => {
     const g = fresh();
     g.tree[1] = 0;
     g.setBallCounts(40, 0);
@@ -52,7 +53,7 @@ describe('level progression (criteria 17–19)', () => {
     const steps = finishBanner(g);
     expect(Math.abs(steps + 1 - CLEAR_BANNER_S * STEP_HZ)).toBeLessThanOrEqual(1);
     expect(g.level).toBe(1);
-    expect(g.levelId).toBe('p2');
+    expect(g.levelId).toBe(LEVELS[1]!.id);
     expect(g.tier).toBe(1);
     expect(g.events.rebuilds).toBe(rebuilds + 1);
     expect(g.totalBalls).toBe(40);
@@ -66,24 +67,28 @@ describe('level progression (criteria 17–19)', () => {
     }
   });
 
-  it('level 1 → level 2 (p1) at tier 1; level 2 repeats at tier 2, 3', () => {
+  it('every level leads to the next at tier 1; the last level repeats at tier 2, 3', () => {
     const g = fresh();
-    g.setLevel(1);
+    for (let l = 0; l < LAST; l++) {
+      expect(g.level).toBe(l);
+      clearAll(g);
+      expect(g.bannerLevel).toBe(l);
+      finishBanner(g);
+      expect(g.level).toBe(l + 1);
+      expect(g.levelId).toBe(LEVELS[l + 1]!.id);
+      expect(g.tier).toBe(1);
+      expect(g.pixelsLeft).toBe(g.pixelsTotal);
+    }
     clearAll(g);
-    finishBanner(g);
-    expect(g.level).toBe(2);
-    expect(g.levelId).toBe('p1');
-    expect(g.tier).toBe(1);
-    clearAll(g);
-    expect(g.bannerLevel).toBe(2);
+    expect(g.bannerLevel).toBe(LAST);
     expect(g.bannerTier).toBe(1);
     finishBanner(g);
-    expect(g.level).toBe(2);
+    expect(g.level).toBe(LAST);
     expect(g.tier).toBe(2);
     clearAll(g);
     finishBanner(g);
     expect(g.tier).toBe(3);
-    expect(g.stats.picturesCleared).toBe(3);
+    expect(g.stats.picturesCleared).toBe(LAST + 2);
   });
 
   it('coins, balls, tree, selection, bomb cooldown carry over; setLevel clamps; reset goes back to level 0', () => {
@@ -100,10 +105,10 @@ describe('level progression (criteria 17–19)', () => {
     expect(g.totalBalls).toBe(5);
     expect(g.bomb.cooldown).toBeGreaterThan(9);
     g.setLevel(99);
-    expect(g.level).toBe(2);
+    expect(g.level).toBe(LAST);
     g.setLevel(-4);
     expect(g.level).toBe(0);
-    g.setLevel(2);
+    g.setLevel(LAST);
     g.setTier(3);
     expect(g.tier).toBe(3);
     g.reset();

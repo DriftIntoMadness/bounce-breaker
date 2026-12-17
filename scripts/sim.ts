@@ -20,7 +20,9 @@ const GAME_SECONDS = 60 * 60;
 const TIERS_CHECKED = 8;
 const LAST_FRACTION = 0.05;
 const LAZY_LIMIT_S = 15 * 60;
-const GIFT = LEVELS.length - 1;
+/** The gift picture's level, and the last level (the one that repeats at higher tiers). */
+const GIFT = Math.max(0, LEVELS.findIndex((l) => l.id === 'p1'));
+const LAST = LEVELS.length - 1;
 
 /** One cleared picture: level, tier, start and clear time, time of the last 5 %. */
 interface Segment {
@@ -42,7 +44,7 @@ interface SeedResult {
   heavyUnlock: number | null;
   giftT1: number | null;
   firstGiftClear: number | null;
-  /** Index t−1: seconds gift tier t took. */
+  /** Index t−1: seconds tier t of the last level took. */
   giftTiers: number[];
   segments: Segment[];
   waitL0: number;
@@ -147,7 +149,7 @@ function runSeed(seed: number, lazy: number | null): SeedResult {
   const g1 = seg(GIFT, 1);
   const giftTiers: number[] = [];
   for (let t = 1; t <= TIERS_CHECKED; t++) {
-    const d = dur(seg(GIFT, t));
+    const d = dur(seg(LAST, t));
     if (d === null) break;
     giftTiers.push(d);
   }
@@ -165,7 +167,7 @@ function runSeed(seed: number, lazy: number | null): SeedResult {
   // P5: longest wait ≤ 20 s in level 0, ≤ 45 s in minutes 0–10, ≤ 120 s in 10–30.
   pass.push(waitL0 <= 20 && wait0to10 <= 45 && wait10to30 <= 120);
   // P6: last 5% ≤ 15% of the time (levels 0 and 1, gift tiers 1–5).
-  const p6segs = [l0, l1, ...[1, 2, 3, 4, 5].map((t) => seg(GIFT, t))];
+  const p6segs = [l0, l1, ...[1, 2, 3, 4, 5].map((t) => seg(LAST, t))];
   pass.push(p6segs.every((s) => s !== undefined && s.last <= 0.15 * (s.end - s.start)));
   // P7: gift tier 2 ≥ 90 s; tiers 3–8 each 0.7×–1.6× the previous; none up to 8 over 10 minutes.
   let p7 = giftTiers.length >= TIERS_CHECKED && giftTiers[1]! >= 90;
@@ -202,10 +204,10 @@ function runSeed(seed: number, lazy: number | null): SeedResult {
   };
 }
 
-/** Microseconds per fixed step with 300 balls (all basic) at Speed level 15 on the gift, plus a bomb. */
+/** Microseconds per fixed step with 300 balls (all basic) at Speed level 15 on the last level. */
 function benchmark(): number {
   const game = new Game(loadLevelPictures());
-  game.setLevel(GIFT);
+  game.setLevel(LAST);
   game.tree[NODE_SPEED] = nodeDef(NODE_SPEED).max;
   game.refreshDerived();
   game.setBallCounts(MAX_BALLS, 0);
@@ -269,14 +271,14 @@ function main(): void {
   }
 
   console.log('\nTime per level / gift tier (last 5% of pixels as % of that time)');
-  const heads = ['L0', 'L1', ...Array.from({ length: TIERS_CHECKED }, (_, i) => `G T${i + 1}`)];
+  const heads = ['L0', 'L1', ...Array.from({ length: TIERS_CHECKED }, (_, i) => `L${LAST} T${i + 1}`)];
   console.log(pad('seed', 5) + heads.map((h) => pad(h, 14)).join(''));
   for (const r of results) {
     let line = pad(String(r.seed), 5);
     const segs = [
       r.segments.find((s) => s.level === 0),
       r.segments.find((s) => s.level === 1),
-      ...Array.from({ length: TIERS_CHECKED }, (_, i) => r.segments.find((s) => s.level === GIFT && s.tier === i + 1)),
+      ...Array.from({ length: TIERS_CHECKED }, (_, i) => r.segments.find((s) => s.level === LAST && s.tier === i + 1)),
     ];
     for (const s of segs) {
       const d = s ? s.end - s.start : undefined;

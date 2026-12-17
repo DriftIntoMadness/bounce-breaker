@@ -97,7 +97,7 @@ test('autoplay x4 for 60 s: auto zoom never zooms in within a picture, follows i
 });
 
 test('pinch (debug helper and a real two-finger touch gesture) and the mouse wheel (criterion 7)', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&level=2');
+  await open(page, '?seed=1&nosave=1&level=1');
   await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.autoCellPx', 5000);
   let g = await game(page);
   const z = g.camera.z;
@@ -156,7 +156,7 @@ test('pinch (debug helper and a real two-finger touch gesture) and the mouse whe
 });
 
 test('zoom button: Show all → fit within 2 s (manual, Follow) → back to auto; hidden at fit (criterion 8)', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&level=2');
+  await open(page, '?seed=1&nosave=1&level=1');
   await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.autoCellPx', 5000);
   await expect(page.locator('#btn-zoom')).toHaveText('Show all');
   expect((await game(page)).layout.buttons.zoom).not.toBeNull();
@@ -181,10 +181,38 @@ test('zoom button: Show all → fit within 2 s (manual, Follow) → back to auto
 });
 
 test('mid zoom screenshot while the picture opens up', async ({ page }) => {
-  await open(page, '?seed=1&nosave=1&level=1&balls=25');
+  await open(page, '?seed=1&nosave=1&level=1&balls=25&speed=4');
   await until(page, 'g.progress > 25 && g.camera.mode === "auto"', 30_000);
   const g = await game(page);
   expect(g.camera.cellPx).toBeLessThan(g.camera.startCellPx);
   expect(g.camera.cellPx).toBeGreaterThanOrEqual(g.camera.fitCellPx);
   await page.screenshot({ path: `${SHOTS}/camera-mid-zoom-level1.png` });
+});
+
+test.describe('360x640, the biggest maps', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+  test('every level fits with whole-number cells; level 16 zoomed start and Show all', async ({ page }) => {
+    for (let level = 0; level <= 16; level++) {
+      await open(page, `?seed=1&nosave=1&level=${level}`);
+      const g = await game(page);
+      expect(g.level).toBe(level);
+      await expect(page.locator('#progress-text')).toHaveText(level === 16 ? '0% · Level 16 · Tier 1' : `0% · Level ${level}`);
+      const c = g.camera;
+      expect(Number.isInteger(c.fitCellPx) && c.fitCellPx >= 1, `level ${level} fit ${c.fitCellPx}`).toBe(true);
+    }
+    // Level 16: zoomed start, then the whole picture.
+    await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.startCellPx', 5000);
+    await page.screenshot({ path: `${SHOTS}/level16-start-360x640.png` });
+    await page.locator('#btn-zoom').tap();
+    await until(page, 'g.camera.cellPx === g.camera.fitCellPx', 3000);
+    const g = await game(page);
+    expect(Number.isInteger(g.camera.originX) && Number.isInteger(g.camera.originY)).toBe(true);
+    // Grid + frame inside the play area (device px).
+    const p = g.layout.playArea;
+    const d = g.layout.dpr;
+    expect(g.camera.originX - g.camera.cellPx).toBeGreaterThanOrEqual(Math.floor(p.x * d));
+    expect(g.camera.originY - g.camera.cellPx).toBeGreaterThanOrEqual(Math.floor(p.y * d));
+    console.log(`Level 16 at 360x640: fit ${g.camera.fitCellPx} px/cell, start ${g.camera.startCellPx} px/cell`);
+    await page.screenshot({ path: `${SHOTS}/level16-show-all-360x640.png` });
+  });
 });

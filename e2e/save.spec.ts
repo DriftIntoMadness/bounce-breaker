@@ -73,7 +73,7 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
     expect(d, f).toHaveProperty(f);
   }
   expect(d.level).toBe(1);
-  expect(d.picture.id).toBe('p2');
+  expect(d.picture.id).toBe('p1');
   expect(d.bomb).toEqual({ cooldown: 0 });
   expect(d.settings).toEqual({ sound: true });
   for (const id of ['bombUnlock', 'blastPower', 'blastRadius', 'recharge']) expect(d.tree, id).toHaveProperty(id);
@@ -98,7 +98,7 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
   expect(g.tree).toEqual(saved.tree);
   expect(g.tier).toBe(saved.tier);
   expect(g.level).toBe(1);
-  expect(g.levelId).toBe('p2');
+  expect(g.levelId).toBe('p1');
   expect(g.camera.mode).toBe('auto');
   expect(g.camera.cellPx).toBe(g.camera.autoCellPx);
   expect(g.picturesCleared).toBe(saved.picturesCleared);
@@ -127,8 +127,8 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
 test('save timing: within 1 s of a purchase, at most one write per second, every 10 s, on hide (criterion 28)', async ({ page }) => {
   test.setTimeout(90_000);
   await recordWrites(page);
-  // On the big gift picture, so no level clear (which also saves) happens during the 10 s autosave check.
-  await open(page, '?seed=1&coins=100000&level=2');
+  // On a big picture (the last level), so no level clear (which also saves) happens during the 10 s autosave check.
+  await open(page, '?seed=1&coins=100000&level=16');
   await page.waitForTimeout(1200);
 
   // One purchase → a write within 1 s.
@@ -149,7 +149,8 @@ test('save timing: within 1 s of a purchase, at most one write per second, every
   for (let i = 1; i < w.length; i++) expect(w[i]! - w[i - 1]!, `gap ${i}`).toBeGreaterThanOrEqual(990);
   const g = await game(page);
   expect(g.saves).toBe(w.length);
-  expect(g.lastSaveAt).toBe(w[w.length - 1]);
+  // lastSaveAt is taken just before the JSON is built; the storage write is a few ms later on big maps.
+  expect(Math.abs(g.lastSaveAt - w[w.length - 1]!)).toBeLessThanOrEqual(50);
 
   // No purchases → autosave every 10 s (±1 s).
   const k = w.length;

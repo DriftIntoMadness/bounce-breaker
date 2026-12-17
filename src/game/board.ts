@@ -1,6 +1,7 @@
 import { SUMMON_SECTORS } from '../config/balance';
 import { sectorOf } from './direction';
-import { collapseThreshold, tierHpMult } from './economy';
+import { collapseThreshold } from './economy';
+import { budget } from './tiers';
 import type { Picture } from './picture';
 
 /** Far in the past: "never hit". */
@@ -82,10 +83,14 @@ export class Board {
     this.allChanged();
   }
 
-  /** Sets tier and max HP without touching current HP (used by loading). */
+  /**
+   * Sets tier and max HP without touching current HP (used by loading).
+   * Tier ≥ 1: every pixel's max HP = base HP × budget(T) / total base HP, so
+   * the picture's total is budget(T) whatever its size. Tier 0: base HP.
+   */
   setTier(tier: number): void {
     this.tier = tier;
-    const mult = tierHpMult(tier);
+    const mult = tier >= 1 ? budget(tier) / this.picture.totalBaseHp : 1;
     const base = this.picture.baseHp;
     for (let i = 0; i < base.length; i++) this.maxHp[i] = base[i]! * mult;
     this.totalMaxHp = this.picture.totalBaseHp * mult;

@@ -1,19 +1,27 @@
 import { TREE_NODES, type TreeNodeId } from '../config/balance';
 import { formatNumber } from '../game/format';
-import type { Game } from '../game/game';
 import type { NodeState } from '../game/tree';
 import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
-import { nodeEffect } from './treeText';
+import { nodeEffect, type TreeTextView } from './treeText';
+
+/** What the tree screen reads from the game (Game satisfies it). */
+export interface TreeScreenView extends TreeTextView {
+  readonly bank: number;
+  readonly tier: number;
+  nodeState(id: string): NodeState;
+  nodeCost(id: string): number;
+}
 
 /**
  * Grid position of each node: column 0–3 (left to right), row 0–4 (bottom to
- * top). Spec phase 2b "Tree layout" (its columns 1–4 are 0–3 here; the root
+ * top). Spec phase 2c "Tree layout" (its columns 1–4 are 0–3 here; the root
  * sits at the bottom centre, between columns 1 and 2).
  */
 export const NODE_POS: Record<TreeNodeId, { col: number; row: number }> = {
   root: { col: 1.5, row: 0 },
   power: { col: 0, row: 1 },
+  toughness: { col: 1, row: 1 },
   speed: { col: 2, row: 1 },
   coinValue: { col: 3, row: 1 },
   heavyUnlock: { col: 0, row: 2 },
@@ -22,6 +30,7 @@ export const NODE_POS: Record<TreeNodeId, { col: number; row: number }> = {
   heavyImpact: { col: 0, row: 3 },
   blastPower: { col: 1, row: 3 },
   recharge: { col: 2, row: 3 },
+  extraBall: { col: 3, row: 3 },
   blastRadius: { col: 1, row: 4 },
 };
 
@@ -53,14 +62,19 @@ interface NodeView {
 }
 
 /**
- * Full-screen skill tree (HTML). The game keeps running underneath. Nodes
+ * Full-screen skill tree (HTML), open only between runs; nodes are paid
+ * from the bank. The header shows the bank, the bottom a big "Play Tier T"
+ * button that starts the next run. Nodes
  * show name, level and cost with state classes; tapping one opens the bottom
  * panel with the effect line and the Buy button, which stays open after
  * buying. Only touches the DOM when something shown changed.
  */
 export class TreeScreen {
   readonly root: HTMLElement;
-  private readonly coinsText: HTMLElement;
+  private readonly bankText: HTMLElement;
+  private readonly closeBtn: HTMLButtonElement;
+  /** "Play Tier T" (starts the next run). */
+  readonly playBtn: HTMLButtonElement;
   private readonly nodes: NodeView[] = [];
   private readonly panel: HTMLElement;
   private readonly panelName: HTMLElement;
@@ -68,18 +82,19 @@ export class TreeScreen {
   private readonly panelCost: HTMLElement;
   private readonly buyBtn: HTMLButtonElement;
   private selected: NodeView | null = null;
-  private lastCoins = -1;
+  private lastBank = -1;
+  private lastTier = -1;
   /** What the panel text was written for; rewritten when any of these change. */
   private panelNode: NodeView | null = null;
   private panelLevel = -1;
-  private panelPurchases = -1;
+  private panelBank = -1;
   private panelHeavy = false;
   private lastBuyEnabled: boolean | null = null;
 
   constructor(
     parent: HTMLElement,
-    private readonly game: Game,
-    private readonly handlers: { onClose(): void; onBuy(id: TreeNodeId): void; onNode?(): void },
+    private readonly game: TreeScreenView,
+    private readonly handlers: { onClose(): void; onBuy(id: TreeNodeId): void; onPlay(): void; onNode?(): void },
   ) {
     this.root = el('div', 'screen tree-screen', parent);
     this.root.id = 'tree-screen';
@@ -88,10 +103,11 @@ export class TreeScreen {
     const header = el('div', 'tree-header', this.root);
     const coins = el('div', 'coins tree-coins', header);
     el('span', 'coin-icon', coins);
-    this.coinsText = el('span', 'coins-text', coins, '0');
-    this.coinsText.id = 'tree-coins';
+    this.bankText = el('span', 'coins-text', coins, STR.bank('0'));
+    this.bankText.id = 'tree-bank';
     el('div', 'tree-title', header, STR.treeTitle);
     const close = button('icon-btn close-btn', header, '', handlers.onClose);
+    this.closeBtn = close;
     close.id = 'tree-close';
     close.setAttribute('aria-label', STR.close);
     close.innerHTML =
@@ -156,6 +172,15 @@ export class TreeScreen {
     });
     this.buyBtn.id = 'tree-buy';
     this.buyBtn.hidden = true;
+
+    const foot = el('div', 'tree-foot', this.root);
+    this.playBtn = button('play-btn', foot, STR.playTier(0), handlers.onPlay);
+    this.playBtn.id = 'tree-play';
+  }
+
+  /** The close button goes back to the run summary; hidden when there is none (after a reload). */
+  setCloseVisible(on: boolean): void {
+    show(this.closeBtn, on);
   }
 
   get isOpen(): boolean {
@@ -181,13 +206,17 @@ export class TreeScreen {
     this.update();
   }
 
-  /** Call every frame while open (coins keep rising underneath). */
+  /** Call every frame while open (the test button can change the bank). */
   update(): void {
     const game = this.game;
-    const coins = Math.floor(game.coins);
-    if (coins !== this.lastCoins) {
-      this.lastCoins = coins;
-      setText(this.coinsText, formatNumber(coins));
+    const bank = game.bank;
+    if (bank !== this.lastBank) {
+      this.lastBank = bank;
+      setText(this.bankText, STR.bank(formatNumber(bank)));
+    }
+    if (game.tier !== this.lastTier) {
+      this.lastTier = game.tier;
+      setText(this.playBtn, STR.playTier(game.tier));
     }
 
     for (const v of this.nodes) {
@@ -219,16 +248,10 @@ export class TreeScreen {
     if (sel) {
       const state = sel.lastState;
       const level = game.nodeLevel(sel.id);
-      const purchases = game.events.purchases;
-      if (
-        sel !== this.panelNode ||
-        level !== this.panelLevel ||
-        purchases !== this.panelPurchases ||
-        game.heavyUnlocked !== this.panelHeavy
-      ) {
+      if (sel !== this.panelNode || level !== this.panelLevel || bank !== this.panelBank || game.heavyUnlocked !== this.panelHeavy) {
         this.panelNode = sel;
         this.panelLevel = level;
-        this.panelPurchases = purchases;
+        this.panelBank = bank;
         this.panelHeavy = game.heavyUnlocked;
         setText(this.panelName, STR.nodeNames[sel.id]);
         setText(this.panelEffect, nodeEffect(game, sel.id));
@@ -261,6 +284,7 @@ export class TreeScreen {
       v.lastLevel = -1;
       v.lastCost = -2;
     }
-    this.lastCoins = -1;
+    this.lastBank = -1;
+    this.lastTier = -1;
   }
 }

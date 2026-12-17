@@ -5,9 +5,13 @@ import {
   CLEAR_BONUS_FRACTION,
   COLLAPSE_RATE,
   HP_EPSILON,
-  LEVELS,
+  LAST_BOMB_GRACE_S,
   MAX_BALLS,
+  OUT_OF_BALLS_BANNER_S,
   STEP_HZ,
+  TUTORIAL_CLEAR_BONUS_FRACTION,
+  TUTORIAL_MAP,
+  TUTORIAL_WEAR,
 } from '../config/balance';
 import { BallPool } from './balls';
 import { Board } from './board';
@@ -27,6 +31,7 @@ import {
 } from './economy';
 import { HIT_BROKE, HIT_DAMAGED, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
 import type { Picture } from './picture';
+import { budget, mapIdForTier, mapIndexForTier } from './tiers';
 import {
   computeDerived,
   freshTreeLevels,
@@ -42,26 +47,40 @@ import {
   type NodeState,
 } from './tree';
 
-/** Result of a summon attempt. 'locked' only if the selected class is not unlocked (should not happen). */
+/** Result of a summon attempt. 'locked' if the class is locked or no run is being played. */
 export type SummonResult = 'bought' | 'too-poor' | 'max' | 'locked';
 /** Result of pressing the Bomb button. */
 export type BombLaunchResult = 'launched' | 'locked' | 'flying' | 'cooling' | 'blocked';
 /** Bomb button state: not unlocked, ready, in flight, recharging, or no pixels left. */
 export type BombState = 'locked' | 'ready' | 'flying' | 'cooling' | 'blocked';
+/** Run state machine ('tree' is a UI-only screen on top of 'summary'). */
+export type RunPhase = 'playing' | 'won-banner' | 'fail-banner' | 'summary';
 
 /** Player settings (saved; kept by Reset progress). */
 export interface GameSettings {
   sound: boolean;
 }
 
-/** One level of the game: its picture, the board (allocated once) and its clear bonus fraction. */
-export interface GameLevel {
-  picture: Picture;
-  board: Board;
-  clearBonusFraction: number;
+/** The run in progress (or the one just finished, while in 'summary'). */
+export interface RunState {
+  /** Coins earned this run (incl. clear bonus); goes to the bank at the end. */
+  earned: number;
+  /** Clear bonus (0 unless won). */
+  clearBonus: number;
+  /** Free basic balls left this run. */
+  freeLeft: number;
+  /** Paid basic / heavy balls bought this run (prices depend on these). */
+  boughtBasic: number;
+  boughtHeavy: number;
+  /** Valid in won-banner / summary. */
+  won: boolean;
+  /** Progress % at run end. */
+  endProgress: number;
+  /** Seconds left of the "Last bomb!" grace, or null. */
+  lastBombGrace: number | null;
+  /** True when no living balls but a ball is affordable (Summon pulses). */
+  summonPulse: boolean;
 }
-/** Result of buying a tree node level. */
-export type NodeBuyResult = 'bought' | 'too-poor' | 'max' | 'locked';
 
 /** Lifetime stats (saved). */
 export interface GameStats {
@@ -69,21 +88,24 @@ export interface GameStats {
   coinsEarned: number;
   picturesCleared: number;
   ballsBought: number;
+  ballsBroken: number;
   bombsLaunched: number;
+  runs: number;
+  runsFailed: number;
   taps: number;
   playSeconds: number;
 }
 
 /**
  * Counters that only ever go up during a session, so the app can detect
- * events without callbacks: e.g. save when `purchases` or `rebuilds` changed.
+ * events without callbacks.
  */
 export interface GameEvents {
   /** Balls and tree levels bought. */
   purchases: number;
   /** Pictures cleared (the moment the last pixel broke). */
   clears: number;
-  /** Picture rebuilds after the banner (and on load of a cleared save). */
+  /** A new picture was built (every run start): camera intro, save. */
   rebuilds: number;
   /** Safety rescues (ball found inside a solid cell). Should stay 0. */
   rescues: number;
@@ -95,7 +117,21 @@ export interface GameEvents {
   breaks: number;
   /** Bomb explosions. */
   explosions: number;
+  /** Balls broken by wear. */
+  ballsBroken: number;
+  /** Runs ended (win or fail): the summary starts, the app saves. */
+  runEnds: number;
 }
+
+/** Ball break effects (shrinking ring), ring buffer of BREAK_FX_CAPACITY; write at head % capacity, then head++. */
+export interface BallBreakFx {
+  head: number;
+  x: Float32Array;
+  y: Float32Array;
+  cls: Uint8Array;
+  time: Float32Array;
+}
+export const BREAK_FX_CAPACITY = 64;
 
 export interface BallSnapshot {
   cls: BallClass;
@@ -104,28 +140,22 @@ export interface BallSnapshot {
   vx: number;
   vy: number;
   nudges: number;
+  hp: number;
 }
 
-const BANNER_STEPS = Math.round(CLEAR_BANNER_S * STEP_HZ);
-
-/** Clear bonus fraction of a picture id from LEVELS in balance.ts (default CLEAR_BONUS_FRACTION). */
-function bonusFractionOf(id: string): number {
-  const def = LEVELS.find((l) => l.id === id);
-  return def ? def.clearBonusFraction : CLEAR_BONUS_FRACTION;
-}
+const WIN_BANNER_STEPS = Math.round(CLEAR_BANNER_S * STEP_HZ);
+const FAIL_BANNER_STEPS = Math.round(OUT_OF_BALLS_BANNER_S * STEP_HZ);
 
 /**
- * The whole headless game state and rules: a sequence of levels (pictures),
- * the last of which repeats at higher tiers. No DOM, no canvas, no real
- * time: call `step()` once per fixed step (1/120 game s).
- * See src/game/README.md.
+ * The whole headless game: runs on tiers (tier 0 = tutorial, then MAPS with 2
+ * tiers each, looping), ball wear, wallet / bank, the permanent skill tree.
+ * No DOM, no canvas, no real time: call `step()` once per fixed step
+ * (1/120 game s). See src/game/README.md and docs/specs/phase2c-api.md.
  */
 export class Game implements HitSink {
-  /** Levels in play order. */
-  readonly levels: readonly GameLevel[];
-  /** Current level index (0-based). */
-  level = 0;
-  /** Picture and board of the current level (change on level change). */
+  /** Every playable picture by id (tutorial + maps). */
+  readonly pictures: ReadonlyMap<string, Picture>;
+  /** Picture and board of the current tier's map. */
   picture: Picture;
   board: Board;
   readonly balls: BallPool;
@@ -135,43 +165,78 @@ export class Game implements HitSink {
   readonly tree: Int32Array;
   /** Derived stats; updated in place whenever the tree changes. */
   readonly derived: DerivedStats;
-  /** Balls owned per class id (CLS_BASIC, CLS_HEAVY). */
+  /** Living balls per class id (CLS_BASIC, CLS_HEAVY). */
   readonly owned: Int32Array;
+  /** Living balls per class name (same numbers as `owned`). */
+  readonly ballsAlive = { basic: 0, heavy: 0 };
   readonly stats: GameStats;
   readonly events: GameEvents;
   /** Per-class physics stats (from `derived`). */
   readonly classStats: ClassStats;
+  readonly ballBreakFx: BallBreakFx = {
+    head: 0,
+    x: new Float32Array(BREAK_FX_CAPACITY),
+    y: new Float32Array(BREAK_FX_CAPACITY),
+    cls: new Uint8Array(BREAK_FX_CAPACITY),
+    time: new Float32Array(BREAK_FX_CAPACITY),
+  };
 
-  coins = 0;
+  /** Current (highest unlocked) tier; 0 = tutorial. */
+  tier = 0;
+  runPhase: RunPhase = 'playing';
+  readonly run: RunState = {
+    earned: 0,
+    clearBonus: 0,
+    freeLeft: 0,
+    boughtBasic: 0,
+    boughtHeavy: 0,
+    won: false,
+    endProgress: 0,
+    lastBombGrace: null,
+    summonPulse: false,
+  };
+  /** Banked coins (tree currency). */
+  bank = 0;
+  /** Run coins. */
+  wallet = 0;
+  /** Best progress % (0–100) on the current tier. */
+  bestProgress = 0;
   selected: BallClass = 'basic';
   /** False until the Heavy chip has been selected once ("NEW" label). */
   seenHeavy = false;
-  /** True once the first ball was bought (hint hidden for good). */
+  /** "Tap Summon!" done for this run. */
   hintDone = false;
+  /** One-time hints (saved). */
+  hintWearDone = false;
+  hint90Done = false;
   /** Fixed steps run this session; gameTime = steps / 120. */
   steps = 0;
-  /** Steps left until the rebuild; > 0 while the "Picture cleared!" banner shows. */
+  /** Steps left of the win / fail banner. */
   bannerStepsLeft = 0;
-  /** Bonus shown on the banner ("+<bonus>"). */
-  bannerBonus = 0;
-  /** Level and tier the banner is about. */
-  bannerLevel = 0;
-  bannerTier = 1;
+  /** Tier the banner / summary is about. */
+  bannerTier = 0;
   /** Player settings (saved; Reset progress keeps them). */
   settings: GameSettings = { sound: true };
   /** Screen angle (degrees, counter-clockwise from right, after the clamp) of the last summon or bomb launch. */
   lastSummonAngleDeg = 0;
+  /** Debug (?wear=0): balls never wear. */
+  wearEnabled = true;
 
+  private readonly boards = new Map<string, Board>();
   private readonly dir = makeDirection();
   private readonly hit = makeHitResult();
+  private graceSteps = -1;
 
-  /** One picture (tests) or every level's picture in play order. */
+  /** One picture (tests: it is used for every tier) or every playable picture (`loadLevelPictures()`). */
   constructor(pictures: Picture | readonly Picture[]) {
     const list: readonly Picture[] = Array.isArray(pictures) ? pictures : [pictures as Picture];
     if (list.length === 0) throw new Error('Game needs at least one picture');
-    this.levels = list.map((p) => ({ picture: p, board: new Board(p), clearBonusFraction: bonusFractionOf(p.id) }));
+    const map = new Map<string, Picture>();
+    for (const p of list) if (!map.has(p.id)) map.set(p.id, p);
+    this.pictures = map;
+    for (const p of map.values()) this.boards.set(p.id, new Board(p));
     this.picture = list[0]!;
-    this.board = this.levels[0]!.board;
+    this.board = this.boards.get(this.picture.id)!;
     this.balls = new BallPool(MAX_BALLS);
     this.tree = freshTreeLevels();
     this.derived = makeDerived();
@@ -181,53 +246,237 @@ export class Game implements HitSink {
       coinsEarned: 0,
       picturesCleared: 0,
       ballsBought: 0,
+      ballsBroken: 0,
       bombsLaunched: 0,
+      runs: 0,
+      runsFailed: 0,
       taps: 0,
       playSeconds: 0,
     };
-    this.events = { purchases: 0, clears: 0, rebuilds: 0, rescues: 0, hits: 0, heavyHits: 0, breaks: 0, explosions: 0 };
+    this.events = {
+      purchases: 0,
+      clears: 0,
+      rebuilds: 0,
+      rescues: 0,
+      hits: 0,
+      heavyHits: 0,
+      breaks: 0,
+      explosions: 0,
+      ballsBroken: 0,
+      runEnds: 0,
+    };
     this.classStats = {
       speed: new Float64Array(CLASS_COUNT),
       damage: new Float64Array(CLASS_COUNT),
       half: Float64Array.from(HALF_SIZE),
       plows: Uint8Array.from([0, 1]),
+      wear: 1,
     };
     this.reset();
   }
 
   /**
-   * Fresh first-launch state at level 0, tier 1 (also "Reset progress").
-   * Settings are kept. Session counters (steps, events, bomb counters) keep counting.
+   * Fresh first-launch state: tier 0, bank 0, empty tree, a tutorial run in
+   * progress (also "Reset progress"). Settings are kept. Session counters
+   * (steps, events, bomb counters) keep counting.
    */
   reset(): void {
-    this.coins = 0;
     this.selected = 'basic';
     this.seenHeavy = false;
-    this.hintDone = false;
-    this.bannerStepsLeft = 0;
-    this.bannerBonus = 0;
+    this.hintWearDone = false;
+    this.hint90Done = false;
+    this.bank = 0;
+    this.tier = 0;
+    this.bestProgress = 0;
     this.tree.set(freshTreeLevels());
-    this.owned.fill(0);
-    this.balls.clear();
-    this.bomb.clear();
     const s = this.stats;
     s.pixelsBroken = 0;
     s.coinsEarned = 0;
     s.picturesCleared = 0;
     s.ballsBought = 0;
+    s.ballsBroken = 0;
     s.bombsLaunched = 0;
+    s.runs = 0;
+    s.runsFailed = 0;
     s.taps = 0;
     s.playSeconds = 0;
-    this.useLevel(0);
-    this.board.rebuild(1);
     this.refreshDerived();
+    this.startRun();
   }
 
-  private useLevel(i: number): void {
-    this.level = i;
-    const l = this.levels[i]!;
-    this.picture = l.picture;
-    this.board = l.board;
+  // ------------------------------------------------------------ maps and tiers
+
+  /** Picture id of the map for tier T (missing maps skipped). */
+  mapIdFor(tier: number): string {
+    const has = (id: string): boolean => this.pictures.has(id);
+    const id = mapIdForTier(tier, has);
+    if (has(id)) return id;
+    // Single-picture games (tests) or a missing tutorial: use the first picture.
+    if (tier < 1 && has(TUTORIAL_MAP)) return TUTORIAL_MAP;
+    return this.pictures.keys().next().value as string;
+  }
+
+  /** Picture id of the current tier's map. */
+  get mapId(): string {
+    return this.picture.id;
+  }
+  /** 0-based index into MAPS of the current tier (−1 on tier 0). */
+  get mapIndex(): number {
+    return mapIndexForTier(this.tier);
+  }
+  /** Total HP of the current tier (budget(T); tier 0: sum of base HP). */
+  get budget(): number {
+    return this.tier >= 1 ? budget(this.tier) : this.board.totalMaxHp;
+  }
+
+  private useMap(id: string): void {
+    const b = this.boards.get(id) ?? this.boards.get(this.mapIdFor(this.tier))!;
+    this.board = b;
+    this.picture = b.picture;
+  }
+
+  // ------------------------------------------------------------ run state machine
+
+  /**
+   * Builds a fresh run on `tier`: full HP, no balls, wallet 0, free balls =
+   * 1 + Extra Ball, Bomb ready. Camera intro and save follow (events.rebuilds).
+   */
+  startRun(): void {
+    this.useMap(this.mapIdFor(this.tier));
+    this.board.rebuild(this.tier);
+    this.balls.clear();
+    this.owned.fill(0);
+    this.syncAlive();
+    this.bomb.clear();
+    this.wallet = 0;
+    const r = this.run;
+    r.earned = 0;
+    r.clearBonus = 0;
+    r.freeLeft = this.derived.freeBalls;
+    r.boughtBasic = 0;
+    r.boughtHeavy = 0;
+    r.won = false;
+    r.endProgress = 0;
+    r.lastBombGrace = null;
+    r.summonPulse = false;
+    this.graceSteps = -1;
+    this.bannerStepsLeft = 0;
+    this.bannerTier = this.tier;
+    this.hintDone = false;
+    this.runPhase = 'playing';
+    this.applyWear();
+    this.events.rebuilds++;
+  }
+
+  /** Pause menu "End run": fail at once, no banner, → 'summary'. No-op on tier 0 or when not playing. */
+  endRunNow(): void {
+    if (this.tier === 0 || this.runPhase !== 'playing') return;
+    this.run.won = false;
+    this.run.endProgress = this.progress;
+    this.finishRun();
+  }
+
+  /** Debug (?tier=N): sets the highest tier to N and starts a fresh run there. */
+  setTier(tier: number): void {
+    this.tier = Math.max(0, Math.floor(tier) || 0);
+    this.bestProgress = 0;
+    this.startRun();
+  }
+
+  /** Debug (?bank=N). */
+  setBank(n: number): void {
+    this.bank = Math.max(0, Number.isFinite(n) ? n : 0);
+  }
+
+  /** Debug (?wear=0): balls never wear when false. */
+  setWear(on: boolean): void {
+    this.wearEnabled = on;
+    this.applyWear();
+  }
+
+  /** Test button: adds to the bank in any phase. */
+  addBank(n: number): void {
+    if (Number.isFinite(n) && n > 0) this.bank += n;
+  }
+
+  /** One-time hints: the UI calls this once the hint was shown. */
+  markHint(name: 'wear' | '90'): void {
+    if (name === 'wear') this.hintWearDone = true;
+    else this.hint90Done = true;
+  }
+
+  private applyWear(): void {
+    this.classStats.wear = this.wearEnabled && (this.tier >= 1 || TUTORIAL_WEAR) ? 1 : 0;
+  }
+
+  /** End of a run (win or fail): bank += earned, tier / best updated, → 'summary'. */
+  private finishRun(): void {
+    const r = this.run;
+    this.bank += r.earned;
+    this.stats.runs++;
+    this.bannerStepsLeft = 0;
+    this.bannerTier = this.tier;
+    if (r.won) {
+      this.tier++;
+      this.bestProgress = 0;
+    } else {
+      this.stats.runsFailed++;
+      if (r.endProgress > this.bestProgress) this.bestProgress = r.endProgress;
+    }
+    r.lastBombGrace = null;
+    r.summonPulse = false;
+    this.graceSteps = -1;
+    this.balls.clear();
+    this.owned.fill(0);
+    this.syncAlive();
+    this.bomb.clear();
+    this.runPhase = 'summary';
+    this.events.runEnds++;
+  }
+
+  private startFail(): void {
+    this.run.won = false;
+    this.run.endProgress = this.progress;
+    this.run.lastBombGrace = null;
+    this.graceSteps = -1;
+    this.runPhase = 'fail-banner';
+    this.bannerStepsLeft = FAIL_BANNER_STEPS;
+  }
+
+  /** Cheapest next price among unlocked classes this run (0 with a free ball left). */
+  private cheapestPrice(): number {
+    if (this.run.freeLeft > 0) return 0;
+    const pm = this.derived.priceMult;
+    let p = ballPrice(CLS_BASIC, this.run.boughtBasic, pm);
+    if (this.derived.heavyUnlocked) p = Math.min(p, ballPrice(CLS_HEAVY, this.run.boughtHeavy, pm));
+    return p;
+  }
+
+  /** Out-of-balls check (spec "Fail"): only while playing, not collapsing, pixels left. */
+  private checkOutOfBalls(): void {
+    const r = this.run;
+    const affordable = this.wallet >= this.cheapestPrice();
+    const noBalls = this.balls.count === 0;
+    r.summonPulse = noBalls && affordable;
+    if (this.board.collapsing || this.board.pixelsLeft === 0) {
+      r.lastBombGrace = null;
+      this.graceSteps = -1;
+      return;
+    }
+    const out = noBalls && !affordable && !this.bomb.active;
+    if (!out) {
+      r.lastBombGrace = null;
+      this.graceSteps = -1;
+      return;
+    }
+    if (this.bombState === 'ready') {
+      if (this.graceSteps < 0) this.graceSteps = Math.round(LAST_BOMB_GRACE_S * STEP_HZ);
+      else this.graceSteps--;
+      r.lastBombGrace = this.graceSteps * STEP_S;
+      if (this.graceSteps <= 0) this.startFail();
+      return;
+    }
+    this.startFail();
   }
 
   // ------------------------------------------------------------ read-only views
@@ -235,18 +484,12 @@ export class Game implements HitSink {
   get gameTime(): number {
     return this.steps * STEP_S;
   }
-  get tier(): number {
-    return this.board.tier;
+  /** Run coins (alias of `wallet`). */
+  get coins(): number {
+    return this.wallet;
   }
-  get levelCount(): number {
-    return this.levels.length;
-  }
-  get levelId(): string {
-    return this.picture.id;
-  }
-  /** True on the last level (the one that repeats at higher tiers). */
-  get onLastLevel(): boolean {
-    return this.level === this.levels.length - 1;
+  set coins(v: number) {
+    this.wallet = v;
   }
   get pixelsTotal(): number {
     return this.board.pixelsTotal;
@@ -262,8 +505,13 @@ export class Game implements HitSink {
     return this.board.collapsing;
   }
   get bannerVisible(): boolean {
-    return this.bannerStepsLeft > 0;
+    return this.runPhase === 'won-banner' || this.runPhase === 'fail-banner';
   }
+  /** Clear bonus of the run (banner "+<bonus>"). */
+  get bannerBonus(): number {
+    return this.run.clearBonus;
+  }
+  /** Living balls. */
   get totalBalls(): number {
     return this.balls.count;
   }
@@ -275,15 +523,19 @@ export class Game implements HitSink {
     return this.board.cellHp(col, row);
   }
 
+  private syncAlive(): void {
+    this.ballsAlive.basic = this.owned[CLS_BASIC]!;
+    this.ballsAlive.heavy = this.owned[CLS_HEAVY]!;
+  }
+
   // ------------------------------------------------------------ simulation
 
   /** Runs one fixed step (1/120 game second). Allocation-free. */
   step(): void {
     this.steps++;
-    if (this.bannerStepsLeft > 0) {
-      this.bannerStepsLeft--;
-      if (this.bannerStepsLeft === 0) this.startNextPicture();
-    }
+    this.stats.playSeconds += STEP_S;
+    const phase = this.runPhase;
+    if (phase === 'summary') return;
     stepBalls(this.balls, this.board, this.classStats, this);
     const bomb = this.bomb;
     if (bomb.active) {
@@ -305,7 +557,13 @@ export class Game implements HitSink {
       if (bomb.cooldown < 1e-9) bomb.cooldown = 0;
     }
     if (this.board.collapsing) this.collapseStep();
-    this.stats.playSeconds += STEP_S;
+    // The clear (set inside the hits above) wins over the out-of-balls check.
+    if (this.runPhase === 'playing') {
+      this.checkOutOfBalls();
+    } else if (this.bannerStepsLeft > 0 && phase !== 'playing') {
+      this.bannerStepsLeft--;
+      if (this.bannerStepsLeft === 0) this.finishRun();
+    }
   }
 
   /** HitSink / BombSink: pixel cell i takes `damage`. kind: 0 basic ball, 1 heavy ball, 2 bomb. */
@@ -332,6 +590,21 @@ export class Game implements HitSink {
     this.events.rescues++;
   }
 
+  /** HitSink: ball i wore out (removed after this step's physics). */
+  onBallBroken(_i: number, x: number, y: number, cls: number): void {
+    const fx = this.ballBreakFx;
+    const k = fx.head % BREAK_FX_CAPACITY;
+    fx.x[k] = x;
+    fx.y[k] = y;
+    fx.cls[k] = cls;
+    fx.time[k] = this.gameTime;
+    fx.head++;
+    this.owned[cls] = this.owned[cls]! - 1;
+    this.syncAlive();
+    this.stats.ballsBroken++;
+    this.events.ballsBroken++;
+  }
+
   private collapseStep(): void {
     const board = this.board;
     const hp = board.hp;
@@ -349,7 +622,8 @@ export class Game implements HitSink {
   }
 
   private earn(coins: number): void {
-    this.coins += coins;
+    this.wallet += coins;
+    this.run.earned += coins;
     this.stats.coinsEarned += coins;
   }
 
@@ -362,50 +636,31 @@ export class Game implements HitSink {
     if (board.pixelsLeft === 0) this.onClear();
   }
 
-  /** Clear bonus of the current level at its current tier, before the coin multiplier. */
+  /** Clear bonus of the current tier before the coin multiplier (tier 0: the tutorial fraction). */
   get clearBonusBase(): number {
-    return this.levels[this.level]!.clearBonusFraction * this.board.totalMaxHp;
+    const f = this.tier === 0 ? TUTORIAL_CLEAR_BONUS_FRACTION : CLEAR_BONUS_FRACTION;
+    return f * this.board.totalMaxHp;
   }
 
   private onClear(): void {
+    if (this.runPhase !== 'playing') return;
     const bonus = this.clearBonusBase * this.derived.coinMult;
     this.earn(bonus);
-    this.bannerBonus = bonus;
-    this.bannerLevel = this.level;
-    this.bannerTier = this.board.tier;
-    this.bannerStepsLeft = BANNER_STEPS;
+    const r = this.run;
+    r.clearBonus = bonus;
+    r.won = true;
+    r.endProgress = 100;
+    r.lastBombGrace = null;
+    r.summonPulse = false;
+    this.graceSteps = -1;
+    this.runPhase = 'won-banner';
+    this.bannerTier = this.tier;
+    this.bannerStepsLeft = WIN_BANNER_STEPS;
     this.stats.picturesCleared++;
     this.events.clears++;
   }
 
-  /**
-   * After a clear: the next level at tier 1, or (on the last level) the same
-   * picture at tier + 1. Full HP, balls regroup at the new start cell, a bomb
-   * in flight is removed (its cooldown starts). The app should save and play
-   * the camera intro after this (events.rebuilds).
-   */
-  startNextPicture(): void {
-    this.bannerStepsLeft = 0;
-    if (this.onLastLevel) {
-      this.board.rebuild(this.board.tier + 1);
-    } else {
-      this.useLevel(this.level + 1);
-      this.board.rebuild(1);
-    }
-    this.newPictureStarted(true);
-  }
-
-  /** Common part of every picture change: balls regroup, the bomb in flight is removed. */
-  private newPictureStarted(cooldown: boolean): void {
-    if (this.bomb.active) {
-      if (cooldown) this.bomb.remove(this.derived.bombCooldown);
-      else this.bomb.active = false;
-    }
-    this.regroup();
-    this.events.rebuilds++;
-  }
-
-  /** Every ball to the start-cell centre; ball i at i × 137.508° (clamped). */
+  /** Every ball to the start-cell centre; ball i at i × 137.508° (clamped). Keeps ball HP. */
   regroup(): void {
     const b = this.balls;
     for (let i = 0; i < b.count; i++) {
@@ -417,42 +672,52 @@ export class Game implements HitSink {
   // ------------------------------------------------------------ balls
 
   /**
-   * Price of the next ball of a class: null if the class is locked, −1 at the
-   * ball maximum, otherwise the price (0 for the free first basic ball).
+   * Price of the next ball of a class this run: null if the class is locked,
+   * −1 at 300 living balls, 0 for a free basic ball, otherwise the price.
    */
   nextPrice(cls: BallClass): number | null {
     const c = classId(cls);
     if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return null;
     if (this.balls.count >= MAX_BALLS) return -1;
-    return ballPrice(c, this.owned[c]!, this.derived.priceMult);
+    if (c === CLS_BASIC && this.run.freeLeft > 0) return 0;
+    return ballPrice(c, c === CLS_BASIC ? this.run.boughtBasic : this.run.boughtHeavy, this.derived.priceMult);
   }
 
   /**
    * One Summon attempt (button press, hold repeat or bot): counts it in
-   * stats.taps and buys one ball of the selected class, launched toward the
-   * fullest direction sector (spec "Direction rule").
+   * stats.taps and buys one ball of the selected class.
    */
   summon(): SummonResult {
     this.stats.taps++;
     return this.buyBall(this.selected);
   }
 
-  /** Buys one ball of `cls` with the summon direction, if affordable and below the maximum. Does not count a tap. */
+  /** Buys one ball of `cls` with the summon direction (free basic balls first). Does not count a tap. */
   buyBall(cls: BallClass): SummonResult {
     const c = classId(cls);
+    if (this.runPhase === 'summary') return 'locked';
     if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return 'locked';
     if (this.balls.count >= MAX_BALLS) return 'max';
-    const price = ballPrice(c, this.owned[c]!, this.derived.priceMult);
-    if (this.coins < price) return 'too-poor';
-    this.coins -= price;
+    const price = this.nextPrice(cls)!;
+    if (this.wallet < price) return 'too-poor';
+    const r = this.run;
+    if (c === CLS_BASIC && r.freeLeft > 0) {
+      r.freeLeft--;
+    } else {
+      this.wallet -= price;
+      if (c === CLS_BASIC) r.boughtBasic++;
+      else r.boughtHeavy++;
+    }
     const board = this.board;
     summonDirection(this.stats.ballsBought, board.sectorCount, this.dir);
     this.lastSummonAngleDeg = directionScreenAngle(this.dir);
-    this.balls.add(c, board.startX, board.startY, this.dir);
+    this.balls.add(c, board.startX, board.startY, this.dir, this.derived.ballHp);
     this.owned[c] = this.owned[c]! + 1;
+    this.syncAlive();
     this.stats.ballsBought++;
     this.events.purchases++;
     this.hintDone = true;
+    r.summonPulse = false;
     return 'bought';
   }
 
@@ -462,7 +727,7 @@ export class Game implements HitSink {
     if (!this.derived.bombUnlocked) return 'locked';
     if (this.bomb.active) return 'flying';
     if (this.bomb.cooldown > 0) return 'cooling';
-    if (this.board.pixelsLeft === 0) return 'blocked';
+    if (this.board.pixelsLeft === 0 || this.runPhase === 'summary') return 'blocked';
     return 'ready';
   }
 
@@ -476,6 +741,8 @@ export class Game implements HitSink {
     this.lastSummonAngleDeg = directionScreenAngle(this.dir);
     this.bomb.launch(board.startX, board.startY, this.dir);
     this.stats.bombsLaunched++;
+    this.run.lastBombGrace = null;
+    this.graceSteps = -1;
     return 'launched';
   }
 
@@ -488,41 +755,38 @@ export class Game implements HitSink {
   }
 
   /**
-   * Replaces all balls by `counts` per class id (basic first, then heavy),
-   * clamped so the total is ≤ MAX_BALLS, then regroups. For loading and ?balls=N.
+   * Replaces all living balls by `basic` + `heavy` balls at full ball HP
+   * (clamped to 300 total), then regroups. For loading and ?balls=N.
    */
   setBallCounts(basic: number, heavy: number): void {
     const nb = Math.max(0, Math.min(MAX_BALLS, Math.floor(basic) || 0));
     const nh = Math.max(0, Math.min(MAX_BALLS - nb, Math.floor(heavy) || 0));
+    const hp = this.derived.ballHp;
     this.balls.clear();
-    for (let i = 0; i < nb; i++) this.balls.add(CLS_BASIC, this.board.startX, this.board.startY, this.dir);
-    for (let i = 0; i < nh; i++) this.balls.add(CLS_HEAVY, this.board.startX, this.board.startY, this.dir);
+    for (let i = 0; i < nb; i++) this.balls.add(CLS_BASIC, this.board.startX, this.board.startY, this.dir, hp);
+    for (let i = 0; i < nh; i++) this.balls.add(CLS_HEAVY, this.board.startX, this.board.startY, this.dir, hp);
     this.owned[CLS_BASIC] = nb;
     this.owned[CLS_HEAVY] = nh;
+    this.syncAlive();
     this.regroup();
   }
 
-  /** Debug (?tier=N): current level's picture at tier N with full HP, balls regroup. Clears any banner. */
-  setTier(tier: number): void {
-    this.bannerStepsLeft = 0;
-    this.board.rebuild(Math.max(1, Math.floor(tier) || 1));
-    this.newPictureStarted(false);
+  /** Loading: adds one living ball with `hp` ball HP left (call regroup() after). */
+  addLoadedBall(cls: number, hp: number): void {
+    if (this.balls.add(cls, this.board.startX, this.board.startY, this.dir, hp) < 0) return;
+    this.owned[cls] = this.owned[cls]! + 1;
+    this.syncAlive();
   }
 
-  /** Debug (?level=N) and loading: level N (clamped) with full HP at tier 1, balls regroup. Clears any banner. */
-  setLevel(level: number): void {
-    this.bannerStepsLeft = 0;
-    this.useLevel(clampLevel(level, this.levels.length));
-    this.board.rebuild(1);
-    this.newPictureStarted(false);
+  /** Loading: restores a saved run in progress on `mapId` with the given HP array (already validated). */
+  restoreRun(mapId: string, hp: ArrayLike<number>): void {
+    this.startRun();
+    this.useMap(mapId);
+    this.board.setTier(this.tier);
+    this.board.loadHp(hp);
   }
 
-  /** Switches to level i without touching its board (loading only). */
-  selectLevelForLoad(i: number): void {
-    this.useLevel(clampLevel(i, this.levels.length));
-  }
-
-  // ------------------------------------------------------------ tree
+  // ------------------------------------------------------------ tree (paid from the bank)
 
   /** Recompute derived and per-class physics stats from the tree. Call after changing `tree` directly. */
   refreshDerived(): void {
@@ -547,36 +811,37 @@ export class Game implements HitSink {
     return i < 0 ? -1 : nextNodeCost(this.tree, i);
   }
 
+  /** Node state against the bank. */
   nodeState(id: string): NodeState {
     const i = nodeIndex(id);
-    return i < 0 ? 'locked' : nodeState(this.tree, i, this.coins);
+    return i < 0 ? 'locked' : nodeState(this.tree, i, this.bank);
   }
 
-  /** True when some available, non-maxed node is affordable (tree button dot). */
+  /** True when some available, non-maxed node is affordable from the bank. */
   anyNodeAffordable(): boolean {
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i !== NODE_ROOT && nodeState(this.tree, i, this.coins) === 'affordable') return true;
+      if (i !== NODE_ROOT && nodeState(this.tree, i, this.bank) === 'affordable') return true;
     }
     return false;
   }
 
-  /** Buys the next level of a node. Effects apply to all balls immediately. */
-  buyNode(id: string): NodeBuyResult {
+  /** Buys the next level of a node from the bank. Only between runs ('summary'). Effects apply to the next run. */
+  buyNode(id: string): boolean {
+    if (this.runPhase !== 'summary') return false;
     const i = nodeIndex(id);
-    if (i < 0 || i === NODE_ROOT || !isNodeUnlocked(this.tree, i)) return 'locked';
-    if (isNodeMaxed(this.tree, i)) return 'max';
+    if (i < 0 || i === NODE_ROOT || !isNodeUnlocked(this.tree, i) || isNodeMaxed(this.tree, i)) return false;
     const cost = nextNodeCost(this.tree, i);
-    if (this.coins < cost) return 'too-poor';
-    this.coins -= cost;
+    if (this.bank < cost) return false;
+    this.bank -= cost;
     this.tree[i] = this.tree[i]! + 1;
     this.refreshDerived();
     this.events.purchases++;
-    return 'bought';
+    return true;
   }
 
   // ------------------------------------------------------------ tests / debugging
 
-  /** New array of every ball's state, grid units (tests only; allocates). */
+  /** New array of every living ball's state, grid units (tests only; allocates). */
   ballsSnapshot(): BallSnapshot[] {
     const b = this.balls;
     const out: BallSnapshot[] = [];
@@ -590,14 +855,14 @@ export class Game implements HitSink {
         vx: b.sx[i]! * b.cos[i]! * speed,
         vy: b.sy[i]! * b.sin[i]! * speed,
         nudges: b.nudges[i]!,
+        hp: b.hp[i]!,
       });
     }
     return out;
   }
-}
 
-/** Level index clamped into 0..count−1 (non-numbers → 0, fractions floored). */
-export function clampLevel(x: unknown, count: number): number {
-  const v = typeof x === 'number' && Number.isFinite(x) ? Math.floor(x) : 0;
-  return Math.max(0, Math.min(count - 1, v));
+  /** Ball HP left of every living ball (tests only; allocates). */
+  ballHpLeft(): number[] {
+    return Array.from(this.balls.hp.subarray(0, this.balls.count));
+  }
 }

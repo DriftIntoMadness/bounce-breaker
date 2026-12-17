@@ -1,7 +1,8 @@
 import { STR } from '../text/strings';
 import { button, el } from './dom';
 
-export type Screen = 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset';
+/** UI screens. 'summary' and 'tree' are between runs; the rest are over a run. */
+export type Screen = 'game' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'summary' | 'tree';
 
 export interface OverlayHandlers {
   onResume(): void;
@@ -11,11 +12,17 @@ export interface OverlayHandlers {
   onCancelReset(): void;
   onDelete(): void;
   onSound(): void;
+  onEndRun(): void;
+  onConfirmEnd(): void;
+  onCancelEnd(): void;
 }
 
-/** Pause, Settings and the reset confirmation: HTML cards over a dimmed screen. */
+/** Pause (with End run), Settings and the reset / end-run confirmations: HTML cards over a dimmed screen. */
 export class Overlays {
   private readonly pause: HTMLElement;
+  private readonly confirmEnd: HTMLElement;
+  /** Pause menu "End run" (hidden on tier 0). */
+  readonly endRunBtn: HTMLButtonElement;
   private readonly settings: HTMLElement;
   private readonly confirm: HTMLElement;
   private readonly soundBtn: HTMLButtonElement;
@@ -24,6 +31,8 @@ export class Overlays {
     this.pause = this.card(parent, 'pause-screen', STR.paused);
     const pc = this.pause.firstElementChild as HTMLElement;
     button('menu-btn primary', pc, STR.resume, h.onResume).id = 'btn-resume';
+    this.endRunBtn = button('menu-btn danger', pc, STR.endRun, h.onEndRun);
+    this.endRunBtn.id = 'btn-end-run';
     button('menu-btn', pc, STR.settings, h.onSettings).id = 'btn-settings';
     el('div', 'build-line', pc, buildLine).id = 'build-line';
 
@@ -40,6 +49,18 @@ export class Overlays {
     const row = el('div', 'btn-row', cc);
     button('menu-btn', row, STR.cancel, h.onCancelReset).id = 'btn-cancel';
     button('menu-btn danger', row, STR.delete, h.onDelete).id = 'btn-delete';
+
+    this.confirmEnd = this.card(parent, 'confirm-end-screen', '');
+    const ec = this.confirmEnd.firstElementChild as HTMLElement;
+    el('p', 'confirm-text', ec, STR.confirmEndRun);
+    const erow = el('div', 'btn-row', ec);
+    button('menu-btn', erow, STR.cancel, h.onCancelEnd).id = 'btn-cancel-end';
+    button('menu-btn danger', erow, STR.endRun, h.onConfirmEnd).id = 'btn-confirm-end';
+  }
+
+  /** End run exists only on tiers ≥ 1 (the tutorial cannot be ended). */
+  setEndRunVisible(on: boolean): void {
+    if (this.endRunBtn.hidden === on) this.endRunBtn.hidden = !on;
   }
 
   private card(parent: HTMLElement, id: string, title: string): HTMLElement {
@@ -62,5 +83,6 @@ export class Overlays {
     this.pause.hidden = screen !== 'pause';
     this.settings.hidden = screen !== 'settings';
     this.confirm.hidden = screen !== 'confirm-reset';
+    this.confirmEnd.hidden = screen !== 'confirm-end';
   }
 }

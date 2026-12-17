@@ -23,7 +23,6 @@ export interface Insets {
 
 export interface GameButtons {
   pause: Rect;
-  tree: Rect;
   chipBasic: Rect;
   chipHeavy: Rect | null;
   summon: Rect;
@@ -58,12 +57,11 @@ export interface GameLayout {
 }
 
 export const TOP_BAR_H = 56;
-/** Row A (chips + tree) 56, gap 8, row B (Summon/Bomb) 64, margin 8. */
+/** Row A (ball chips; the tree opens from the run summary since phase 2c) 56, gap 8, row B (Summon/Bomb) 64, margin 8. */
 export const BOTTOM_BAR_H = 136;
 export const ROW_A_H = 56;
 export const ROW_B_H = 64;
 export const PAUSE_SIZE = 44;
-export const TREE_BUTTON_SIZE = 56;
 export const CHIP_MIN_W = 120;
 export const CHIP_MAX_W = 140;
 export const CHIP_H = 56;
@@ -113,11 +111,10 @@ export function computeLayout(inp: LayoutInput): GameLayout {
   const progX = coins.x + coins.w + 8;
   const progress = rect(progX, topBar.y + 8, Math.max(0, pause.x - 12 - progX), TOP_BAR_H - 16);
 
-  // Row A: chips left, tree button right.
+  // Row A: ball chips from the left (no tree button during runs, phase 2c).
   const rowAY = bottomBar.y;
-  const tree = rect(bottomBar.x + bottomBar.w - BAR_PAD - TREE_BUTTON_SIZE, rowAY, TREE_BUTTON_SIZE, TREE_BUTTON_SIZE);
   const chipCount = inp.heavyChip ? 2 : 1;
-  const chipSpace = tree.x - BAR_PAD - (bottomBar.x + BAR_PAD) - BAR_PAD * (chipCount - 1);
+  const chipSpace = bottomBar.w - 2 * BAR_PAD - BAR_PAD * (chipCount - 1);
   const chipW = Math.floor(Math.min(CHIP_MAX_W, Math.max(CHIP_MIN_W, chipSpace / chipCount)));
   const chipBasic = rect(bottomBar.x + BAR_PAD, rowAY, chipW, CHIP_H);
   const chipHeavy = inp.heavyChip ? rect(chipBasic.x + chipW + BAR_PAD, rowAY, chipW, CHIP_H) : null;
@@ -145,7 +142,7 @@ export function computeLayout(inp: LayoutInput): GameLayout {
     playArea,
     coins,
     progress,
-    buttons: { pause, tree, chipBasic, chipHeavy, summon, bomb, zoom },
+    buttons: { pause, chipBasic, chipHeavy, summon, bomb, zoom },
     messageRect: above(summon, bottomBar.y, MESSAGE_H),
     bombMessageRect: bomb ? above(bomb, bottomBar.y, MESSAGE_H) : null,
     hint: above(summon, bottomBar.y, 40),

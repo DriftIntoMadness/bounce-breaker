@@ -1,5 +1,7 @@
 import {
+  BALL_HP,
   BALL_SPEED,
+  BASIC_FREE_BALLS,
   BLAST_POWER_PER_LEVEL,
   BLAST_RADIUS_PER_LEVEL,
   BOMB_COOLDOWN_S,
@@ -7,12 +9,14 @@ import {
   BOMB_RADIUS_BASE,
   RECHARGE_PER_LEVEL,
   BULK_DISCOUNT_PER_LEVEL,
-  COIN_VALUE_PER_LEVEL,
+  COIN_VALUE_MULT_PER_LEVEL,
+  EXTRA_BALL_PER_LEVEL,
   HEAVY_DAMAGE_MULT,
   HEAVY_IMPACT_PER_LEVEL,
   HEAVY_SPEED_MULT,
-  POWER_PER_LEVEL,
+  POWER_MULT_PER_LEVEL,
   SPEED_PER_LEVEL,
+  TOUGHNESS_PER_LEVEL,
   TREE_NODES,
   type TreeNodeDef,
   type TreeNodeId,
@@ -41,6 +45,8 @@ export const NODE_HEAVY_IMPACT = idx('heavyImpact');
 export const NODE_SPEED = idx('speed');
 export const NODE_COIN_VALUE = idx('coinValue');
 export const NODE_BULK = idx('bulk');
+export const NODE_TOUGHNESS = idx('toughness');
+export const NODE_EXTRA_BALL = idx('extraBall');
 export const NODE_BOMB_UNLOCK = idx('bombUnlock');
 export const NODE_BLAST_POWER = idx('blastPower');
 export const NODE_BLAST_RADIUS = idx('blastRadius');
@@ -95,7 +101,14 @@ export function nodeState(levels: Int32Array, i: number, coins: number): NodeSta
 
 /** Stats derived from tree levels. Shared by all balls of a class, so upgrades apply to existing balls instantly. */
 export interface DerivedStats {
+  /** Basic ball damage = 1.18^Power (float). Same as `damage`. */
   power: number;
+  /** Basic ball damage (float, never floored). */
+  damage: number;
+  /** Ball HP (bounces) of a new ball. */
+  ballHp: number;
+  /** Free basic balls per run. */
+  freeBalls: number;
   damageBasic: number;
   damageHeavy: number;
   speedBasic: number;
@@ -115,6 +128,9 @@ export interface DerivedStats {
 export function makeDerived(): DerivedStats {
   return {
     power: 0,
+    damage: 0,
+    ballHp: 0,
+    freeBalls: 0,
     damageBasic: 0,
     damageHeavy: 0,
     speedBasic: 0,
@@ -129,24 +145,34 @@ export function makeDerived(): DerivedStats {
   };
 }
 
-/**
- * Relative tolerance before flooring heavy damage. The balance constants are
- * short decimals (e.g. 0.1), so the exact product is a fraction with a small
- * denominator; float error is ~1e-15 relative and must not floor it 1 too low
- * (15 × 3 × 1.4 = 62.99999999999999 in floats).
- */
-const HEAVY_FLOOR_EPS = 1e-9;
-
-/** Heavy damage with the given Power and Heavy Impact level. */
-export function heavyDamage(power: number, impactLevel: number): number {
-  const x = power * HEAVY_DAMAGE_MULT * (1 + HEAVY_IMPACT_PER_LEVEL * impactLevel);
-  return Math.floor(x + Math.max(1, Math.abs(x)) * HEAVY_FLOOR_EPS);
+/** Basic ball damage at a Power level: 1.18^level (float). */
+export function powerDamage(level: number): number {
+  return POWER_MULT_PER_LEVEL ** level;
 }
 
-/** Bomb damage with the given Power and Blast Power level: floor(Power × 5 × (1 + 0.25 × level)). */
-export function bombDamage(power: number, blastPowerLevel: number): number {
-  const x = power * BOMB_DAMAGE_MULT * (1 + BLAST_POWER_PER_LEVEL * blastPowerLevel);
-  return Math.floor(x + Math.max(1, Math.abs(x)) * HEAVY_FLOOR_EPS);
+/** Heavy damage: basic damage × 3 × (1 + 0.1 × Heavy Impact level). Not floored. */
+export function heavyDamage(damage: number, impactLevel: number): number {
+  return damage * HEAVY_DAMAGE_MULT * (1 + HEAVY_IMPACT_PER_LEVEL * impactLevel);
+}
+
+/** Bomb damage: basic damage × 5 × (1 + 0.25 × Blast Power level). Not floored. */
+export function bombDamage(damage: number, blastPowerLevel: number): number {
+  return damage * BOMB_DAMAGE_MULT * (1 + BLAST_POWER_PER_LEVEL * blastPowerLevel);
+}
+
+/** Coin multiplier at a Coin Value level: 1.08^level. */
+export function coinMultAt(level: number): number {
+  return COIN_VALUE_MULT_PER_LEVEL ** level;
+}
+
+/** Ball HP at a Toughness level: round(60 × (1 + 0.1 × level)). */
+export function ballHpAt(level: number): number {
+  return Math.round(BALL_HP * (1 + TOUGHNESS_PER_LEVEL * level));
+}
+
+/** Free basic balls per run at an Extra Ball level. */
+export function freeBallsAt(level: number): number {
+  return BASIC_FREE_BALLS + EXTRA_BALL_PER_LEVEL * level;
 }
 
 /** Blast radius (cells) at a Blast Radius level. */
@@ -166,18 +192,21 @@ function round9(x: number): number {
 
 /** Recomputes derived stats from tree levels into `out`. */
 export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedStats {
-  const power = 1 + POWER_PER_LEVEL * levels[NODE_POWER]!;
+  const damage = powerDamage(levels[NODE_POWER]!);
   const speed = BALL_SPEED * (1 + SPEED_PER_LEVEL * levels[NODE_SPEED]!);
-  out.power = power;
-  out.damageBasic = power;
-  out.damageHeavy = heavyDamage(power, levels[NODE_HEAVY_IMPACT]!);
+  out.power = damage;
+  out.damage = damage;
+  out.damageBasic = damage;
+  out.damageHeavy = heavyDamage(damage, levels[NODE_HEAVY_IMPACT]!);
   out.speedBasic = speed;
   out.speedHeavy = speed * HEAVY_SPEED_MULT;
-  out.coinMult = 1 + COIN_VALUE_PER_LEVEL * levels[NODE_COIN_VALUE]!;
+  out.coinMult = coinMultAt(levels[NODE_COIN_VALUE]!);
   out.priceMult = BULK_DISCOUNT_PER_LEVEL ** levels[NODE_BULK]!;
+  out.ballHp = ballHpAt(levels[NODE_TOUGHNESS]!);
+  out.freeBalls = freeBallsAt(levels[NODE_EXTRA_BALL]!);
   out.heavyUnlocked = levels[NODE_HEAVY_UNLOCK]! >= 1;
   out.bombUnlocked = levels[NODE_BOMB_UNLOCK]! >= 1;
-  out.bombDamage = bombDamage(power, levels[NODE_BLAST_POWER]!);
+  out.bombDamage = bombDamage(damage, levels[NODE_BLAST_POWER]!);
   out.bombRadius = bombRadius(levels[NODE_BLAST_RADIUS]!);
   out.bombCooldown = bombCooldown(levels[NODE_RECHARGE]!);
   return out;

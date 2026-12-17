@@ -113,7 +113,7 @@ test('Bomb: launch → flying → explosion → cooling with fill bar and second
   expect(r.gameTime - startGame).toBeLessThan(25.6);
 });
 
-test('@smoke-bomb autoplay x16 with bomb=1 launches whenever ready and reaches level 2 within 90 s (criterion 29)', async ({ page }) => {
+test('@smoke-bomb autoplay x16 with bomb=1 launches whenever ready and reaches tier 2 within 90 s (criterion 29)', async ({ page }) => {
   test.setTimeout(150_000);
   await open(page, '?autoplay=1&speed=16&seed=1&nosave=1&bomb=1');
   const t0 = Date.now();
@@ -123,12 +123,12 @@ test('@smoke-bomb autoplay x16 with bomb=1 launches whenever ready and reaches l
     const g = await game(page);
     if (g.bomb.launched > lastLaunched) increases++;
     lastLaunched = g.bomb.launched;
-    if (g.level >= 2) break;
-    expect(Date.now() - t0, 'level 2 within 90 s').toBeLessThan(90_000);
+    if ((g as unknown as { tier: number }).tier >= 2) break;
+    expect(Date.now() - t0, 'tier 2 within 90 s').toBeLessThan(90_000);
     await page.waitForTimeout(500);
   }
   const g = await game(page);
-  console.log(`Autoplay x16 with Bomb: level 2 after ${((Date.now() - t0) / 1000).toFixed(1)} s, bombs ${g.bomb.launched}, exploded ${g.bomb.exploded}`);
+  console.log(`Autoplay x16 with Bomb: tier 2 after ${((Date.now() - t0) / 1000).toFixed(1)} s, bombs ${g.bomb.launched}, exploded ${g.bomb.exploded}`);
   expect(increases).toBeGreaterThanOrEqual(2);
   expect(g.bomb.launched).toBeGreaterThan(3);
 });

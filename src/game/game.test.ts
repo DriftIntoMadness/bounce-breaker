@@ -2,30 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   BALL_SPEED,
   BREAK_BONUS_MULT,
-  BULK_DISCOUNT_PER_LEVEL,
   CLEAR_BANNER_S,
   CLEAR_BONUS_FRACTION,
   COINS_PER_DAMAGE,
   COLLAPSE_RATE,
   MAX_BALLS,
-  POWER_PER_LEVEL,
   SPEED_PER_LEVEL,
   STEP_HZ,
+  TUTORIAL_CLEAR_BONUS_FRACTION,
 } from '../config/balance';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection, screenAngleDeg } from './direction';
-import { ballPrice, CLS_BASIC, CLS_HEAVY, tierHpMult } from './economy';
+import { ballPrice, CLS_BASIC, CLS_HEAVY } from './economy';
 import { Game } from './game';
+import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import { makeGame } from './testing';
-import { NODE_BULK, NODE_COIN_VALUE, NODE_HEAVY_UNLOCK, NODE_POWER, NODE_SPEED, nodeCostAt, nodeDef } from './tree';
+import { budget } from './tiers';
+import { NODE_BULK, NODE_EXTRA_BALL, NODE_HEAVY_UNLOCK, NODE_POWER, NODE_SPEED, NODE_TOUGHNESS, nodeCostAt, nodeDef } from './tree';
 
 const pic1 = loadPicture(picture1);
-
-/** Price of the next basic ball with `owned` basic balls and no discount. */
-function basicPrice(owned: number): number {
-  return ballPrice(CLS_BASIC, owned, 1);
-}
+const all = loadLevelPictures();
 
 function fresh(): Game {
   return new Game(pic1);
@@ -46,277 +43,324 @@ function leavePixels(g: Game, keep: number): number[] {
   return kept;
 }
 
-describe('first launch and buying', () => {
-  it('starts fresh (criterion 3)', () => {
-    const g = fresh();
+/** Steps until the summary (max 20000 steps); returns steps. */
+function toSummary(g: Game): number {
+  let n = 0;
+  while (g.runPhase !== 'summary' && n < 20000) {
+    g.step();
+    n++;
+  }
+  return n;
+}
+
+describe('fresh state (phase 2c criterion 3)', () => {
+  it('starts a tutorial run: tier 0 on p0, wallet 0, bank 0, no balls, Summon FREE', () => {
+    const g = new Game(all);
+    expect(g.tier).toBe(0);
+    expect(g.mapId).toBe('p0');
+    expect(g.mapIndex).toBe(-1);
+    expect(g.runPhase).toBe('playing');
+    expect(g.wallet).toBe(0);
     expect(g.coins).toBe(0);
+    expect(g.bank).toBe(0);
     expect(g.totalBalls).toBe(0);
-    expect(g.tier).toBe(1);
-    expect(g.progress).toBe(0);
+    expect(g.ballsAlive).toEqual({ basic: 0, heavy: 0 });
     expect(g.nextPrice('basic')).toBe(0);
     expect(g.nextPrice('heavy')).toBeNull();
+    expect(g.run.freeLeft).toBe(1);
     expect(g.hintDone).toBe(false);
-    expect(g.selected).toBe('basic');
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
+    // Tier 0: base HP, no scaling.
+    for (let i = 0; i < g.board.hp.length; i++) expect(g.board.maxHp[i]).toBe(g.picture.baseHp[i]);
   });
+});
 
-  it('first summon buys the free ball at the start-cell centre in the summon direction (criterion 12)', () => {
+describe('summoning in a run (criteria 7, 8, 12)', () => {
+  it('first summon is free at the start-cell centre; then 3, 4, 5, 6, 8; the run earns coins', () => {
     const g = fresh();
     expect(g.summon()).toBe('bought');
     expect(g.totalBalls).toBe(1);
-    expect(g.coins).toBe(0);
+    expect(g.wallet).toBe(0);
     expect(g.hintDone).toBe(true);
     expect(g.stats.taps).toBe(1);
     const [b] = g.ballsSnapshot();
     expect(b!.x).toBe(g.board.startX);
     expect(b!.y).toBe(g.board.startY);
+    expect(b!.hp).toBe(g.derived.ballHp);
     expect(screenAngleDeg(b!.vx, b!.vy)).toBeCloseTo(g.lastSummonAngleDeg, 9);
-    expect(g.nextPrice('basic')).toBe(basicPrice(1));
-    expect(g.nextPrice('basic')).toBeGreaterThan(0);
+    const prices: number[] = [];
+    g.wallet = 1000;
+    for (let k = 0; k < 5; k++) {
+      prices.push(g.nextPrice('basic')!);
+      expect(g.summon()).toBe('bought');
+    }
+    expect(prices).toEqual([3, 4, 5, 6, 8]);
+    expect(g.wallet).toBe(1000 - 26);
+    expect(g.run.boughtBasic).toBe(5);
   });
 
-  it('too poor: nothing changes (criterion 7)', () => {
+  it('too poor: nothing changes; coins exactly equal to the price buy', () => {
     const g = fresh();
     g.summon();
-    const poor = basicPrice(1) - 0.1;
-    g.coins = poor;
+    g.wallet = 2.9;
     expect(g.summon()).toBe('too-poor');
-    expect(g.coins).toBe(poor);
+    expect(g.wallet).toBe(2.9);
     expect(g.totalBalls).toBe(1);
-    expect(g.events.purchases).toBe(1);
-  });
-
-  it('coins exactly equal to the price: succeeds and coins become 0; buying deducts the price (criterion 6)', () => {
-    const g = fresh();
-    g.summon();
-    g.coins = basicPrice(1);
+    g.wallet = 3;
     expect(g.summon()).toBe('bought');
-    expect(g.coins).toBe(0);
-    g.coins = 1000;
-    g.summon();
-    expect(g.coins).toBe(1000 - basicPrice(2));
+    expect(g.wallet).toBe(0);
   });
 
-  it('at 300 balls taps report max and the price is −1 (criterion 8)', () => {
+  it('Extra Ball 2: the first 3 summons of every run are free, the 4th costs 3; Cheaper Balls 2 → first paid costs 2', () => {
+    const g = fresh();
+    g.tree[NODE_EXTRA_BALL] = 2;
+    g.refreshDerived();
+    g.startRun();
+    for (let k = 0; k < 3; k++) {
+      expect(g.nextPrice('basic')).toBe(0);
+      expect(g.summon()).toBe('bought');
+    }
+    expect(g.nextPrice('basic')).toBe(3);
+    g.tree[NODE_BULK] = 2;
+    g.refreshDerived();
+    expect(g.nextPrice('basic')).toBe(2);
+    // A new run: free again, then the first paid price.
+    g.startRun();
+    expect(g.run.freeLeft).toBe(3);
+    expect(g.nextPrice('basic')).toBe(0);
+  });
+
+  it('300 living balls report max; when some break Summon works again', () => {
     const g = fresh();
     g.setBallCounts(1000, 0);
     expect(g.totalBalls).toBe(MAX_BALLS);
-    g.coins = 1e300;
+    g.wallet = 1e300;
     expect(g.summon()).toBe('max');
-    expect(g.totalBalls).toBe(MAX_BALLS);
     expect(g.nextPrice('basic')).toBe(-1);
   });
 
-  it('10 quick taps with coins for exactly 4 balls buy 4, coins never negative (criterion 10)', () => {
-    const g = fresh();
-    g.summon();
-    g.coins = basicPrice(1) + basicPrice(2) + basicPrice(3) + basicPrice(4);
-    let bought = 0;
-    for (let i = 0; i < 10; i++) {
-      if (g.summon() === 'bought') bought++;
-      expect(g.coins).toBeGreaterThanOrEqual(0);
-    }
-    expect(bought).toBe(4);
-    expect(g.coins).toBe(0);
-    expect(g.totalBalls).toBe(5);
-  });
-});
-
-describe('heavy class (criterion 25)', () => {
-  it('unlocks via the tree, needs selecting, uses its own price and counts toward the max', () => {
+  it('heavy: needs unlocking and selecting, uses the per-run heavy price, free balls stay for Basic', () => {
     const g = fresh();
     expect(g.select('heavy')).toBe(false);
-    g.coins = nodeCostAt(NODE_POWER, 0) + nodeCostAt(NODE_HEAVY_UNLOCK, 0);
-    expect(g.buyNode('heavyUnlock')).toBe('locked');
-    expect(g.buyNode('power')).toBe('bought');
-    expect(g.buyNode('heavyUnlock')).toBe('bought');
-    expect(g.coins).toBe(0);
-    expect(g.heavyUnlocked).toBe(true);
-    expect(g.selected).toBe('basic'); // selection does not change by itself
-    expect(g.seenHeavy).toBe(false); // "NEW"
-    const heavy = (owned: number): number => ballPrice(CLS_HEAVY, owned, 1);
-    expect(heavy(0)).not.toBe(basicPrice(0)); // its own price, not the (free) basic one
-    expect(g.nextPrice('heavy')).toBe(heavy(0));
+    g.tree[NODE_POWER] = 5;
+    g.tree[NODE_HEAVY_UNLOCK] = 1;
+    g.refreshDerived();
     expect(g.select('heavy')).toBe(true);
     expect(g.seenHeavy).toBe(true);
-    g.coins = heavy(0) + heavy(1);
+    const heavy0 = ballPrice(CLS_HEAVY, 0, 1);
+    expect(g.nextPrice('heavy')).toBe(heavy0);
+    g.wallet = heavy0;
     expect(g.summon()).toBe('bought');
-    expect(g.summon()).toBe('bought');
-    expect(g.coins).toBe(0);
-    expect(g.owned[1]).toBe(2);
-    expect(g.ballsSnapshot().every((b) => b.cls === 'heavy')).toBe(true);
-    expect(g.nextPrice('heavy')).toBe(heavy(2));
-    g.setBallCounts(MAX_BALLS - 2, 2);
-    g.coins = 1e300;
-    expect(g.summon()).toBe('max');
-    expect(g.nextPrice('heavy')).toBe(-1);
+    expect(g.wallet).toBe(0);
+    expect(g.run.freeLeft).toBe(1);
+    expect(g.ballsAlive).toEqual({ basic: 0, heavy: 1 });
+    expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 1, 1));
+  });
+
+  it('nothing can be summoned on the summary', () => {
+    const g = fresh();
+    g.setTier(3);
+    g.endRunNow();
+    expect(g.runPhase).toBe('summary');
+    g.wallet = 1e9;
+    expect(g.summon()).toBe('locked');
   });
 });
 
-describe('skill tree purchases (criteria 22–23)', () => {
-  it('deducts exact costs, raises levels, applies to existing balls immediately', () => {
+describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
+  it('buyNode is refused during a run and banners; on the summary it pays exactly from the bank', () => {
     const g = fresh();
-    g.setBallCounts(5, 0);
-    const power0 = nodeCostAt(NODE_POWER, 0);
-    const power1 = nodeCostAt(NODE_POWER, 1);
-    g.coins = power0 + power1;
+    g.setTier(1);
+    g.bank = 1e6;
+    expect(g.buyNode('power')).toBe(false);
+    expect(g.bank).toBe(1e6);
+    g.endRunNow();
+    expect(g.runPhase).toBe('summary');
+    g.bank = 75 + 109 + 158;
     expect(g.anyNodeAffordable()).toBe(true);
-    expect(g.buyNode('power')).toBe('bought');
-    expect(g.coins).toBe(power1);
-    expect(g.derived.damageBasic).toBe(1 + POWER_PER_LEVEL);
-    expect(g.buyNode('power')).toBe('bought');
-    expect(g.coins).toBe(0);
-    expect(g.nodeLevel('power')).toBe(2);
-    expect(g.buyNode('power')).toBe('too-poor');
+    expect(g.buyNode('power')).toBe(true);
+    expect(g.bank).toBe(109 + 158);
+    expect(g.buyNode('power')).toBe(true);
+    expect(g.buyNode('power')).toBe(true);
+    expect(g.bank).toBe(0);
+    expect(g.buyNode('power')).toBe(false);
+    expect(g.nodeState('power')).toBe('unaffordable');
     expect(g.anyNodeAffordable()).toBe(false);
+    g.startRun();
+    expect(Math.abs(g.derived.damage - 1.18 ** 3)).toBeLessThan(1e-9);
+  });
 
-    g.coins = nodeCostAt(NODE_SPEED, 0);
-    expect(g.buyNode('speed')).toBe('bought');
-    expect(g.coins).toBe(0);
-    for (const b of g.ballsSnapshot()) expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(BALL_SPEED * (1 + SPEED_PER_LEVEL), 12);
-
-    g.coins = 1e30;
-    while (g.buyNode('speed') === 'bought');
+  it('max levels, locks, unknown ids; Toughness and Speed apply to the next run', () => {
+    const g = fresh();
+    g.setTier(1);
+    g.endRunNow();
+    g.bank = 1e30;
+    while (g.buyNode('speed'));
     expect(g.nodeLevel('speed')).toBe(nodeDef(NODE_SPEED).max);
-    expect(g.buyNode('speed')).toBe('max');
     expect(g.nodeCost('speed')).toBe(-1);
     expect(g.nodeState('speed')).toBe('maxed');
-    expect(g.buyNode('bulk')).toBe('locked');
-    expect(g.buyNode('coinValue')).toBe('bought');
-    while (g.buyNode('bulk') === 'bought');
-    expect(g.nodeLevel('bulk')).toBe(nodeDef(NODE_BULK).max);
-    expect(g.buyNode('root')).toBe('locked');
-    expect(g.buyNode('nope')).toBe('locked');
+    expect(g.buyNode('bulk')).toBe(false); // needs Coin Value 1
+    expect(g.buyNode('coinValue')).toBe(true);
+    expect(g.buyNode('bulk')).toBe(true);
+    expect(g.buyNode('root')).toBe(false);
+    expect(g.buyNode('nope')).toBe(false);
+    expect(g.buyNode('toughness')).toBe(true);
+    expect(g.nodeLevel('toughness')).toBe(1);
+    g.startRun();
+    g.summon();
+    expect(g.ballsSnapshot()[0]!.hp).toBe(66);
+    for (const b of g.ballsSnapshot()) expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(BALL_SPEED * (1 + SPEED_PER_LEVEL * 10), 9);
   });
 
-  it('Bulk Discount updates prices immediately', () => {
+  it('addBank adds in any phase', () => {
     const g = fresh();
-    g.summon();
-    g.coins = nodeCostAt(NODE_COIN_VALUE, 0) + nodeCostAt(NODE_BULK, 0) + nodeCostAt(NODE_BULK, 1);
-    expect(g.nextPrice('basic')).toBe(basicPrice(1));
-    expect(g.buyNode('coinValue')).toBe('bought');
-    expect(g.buyNode('bulk')).toBe('bought');
-    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 1, BULK_DISCOUNT_PER_LEVEL));
-    expect(g.buyNode('bulk')).toBe('bought');
-    expect(g.coins).toBe(0);
-    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 1, BULK_DISCOUNT_PER_LEVEL ** 2));
-    expect(g.nextPrice('basic')).toBeLessThan(basicPrice(1));
+    g.addBank(1e14);
+    expect(g.bank).toBe(1e14);
+    g.setBank(5);
+    expect(g.bank).toBe(5);
+  });
+
+  it('every summoned ball starts with derived.ballHp at Toughness 0, 3, 10', () => {
+    const g = fresh();
+    for (const [t, hp] of [
+      [0, 60],
+      [3, 78],
+      [10, 120],
+    ] as const) {
+      g.tree[NODE_TOUGHNESS] = t;
+      g.refreshDerived();
+      g.setTier(1);
+      g.wallet = 1e6;
+      for (let k = 0; k < 4; k++) g.summon();
+      expect(g.derived.ballHp).toBe(hp);
+      expect(g.ballHpLeft()).toEqual([hp, hp, hp, hp]);
+    }
   });
 });
 
-describe('progress, collapse, clear', () => {
-  it('progress = 100 × broken ÷ total (criterion 17)', () => {
+describe('progress, collapse, win (criterion 15)', () => {
+  it('at the threshold with no balls, all remaining pixels collapse within 4.05 s and win the run', () => {
     const g = fresh();
-    leavePixels(g, g.pixelsTotal - 100);
-    expect(g.progress).toBeCloseTo((100 * 100) / g.pixelsTotal, 12);
-  });
-
-  it('at the threshold with no balls, all remaining pixels collapse within 4.05 s (criterion 19)', () => {
-    const g = fresh();
+    g.setTier(1);
+    g.summon();
     const th = g.board.collapseAt;
-    leavePixels(g, th + 1);
-    g.step();
-    expect(g.collapsing).toBe(false);
     leavePixels(g, th);
+    g.balls.clear();
+    g.owned.fill(0);
     expect(g.collapsing).toBe(true);
     let steps = 0;
     while (g.pixelsLeft > 0 && steps < 1000) {
-      expect(g.collapsing).toBe(true);
+      expect(g.runPhase).toBe('playing'); // never fails during collapse
       g.step();
       steps++;
     }
     expect(g.pixelsLeft).toBe(0);
     expect(steps / STEP_HZ).toBeLessThanOrEqual(1 / COLLAPSE_RATE + 0.05);
-    expect(g.collapsing).toBe(false);
-    expect(g.coins).toBeGreaterThan(0);
-    expect(g.stats.picturesCleared).toBe(1); // collapse finishing the picture is a normal clear
+    expect(g.runPhase).toBe('won-banner');
   });
 
-  it('clear pays the bonus once, shows the banner 2.5 s, then rebuilds one tier higher with a fountain (criterion 20)', () => {
+  it('win: bonus 0.5 × budget × mult once, banner 2.5 s, then bank + earned, tier + 1, best 0, summary; Next tier starts T + 1', () => {
     const g = fresh();
+    g.setTier(4);
+    expect(g.board.totalMaxHp).toBeCloseTo(budget(4), 6);
     g.setBallCounts(7, 0);
+    g.bestProgress = 40;
     const [last] = leavePixels(g, 1);
-    // The physics would also find it eventually; hit it directly to control timing.
     g.board.hp[last!] = 0.5;
-    const coins0 = g.coins;
-    const bonus = CLEAR_BONUS_FRACTION * g.board.totalMaxHp * g.derived.coinMult;
     const flags = g.hitCell(last!, 1);
     expect(flags & 2).toBe(2);
+    const bonus = CLEAR_BONUS_FRACTION * budget(4) * g.derived.coinMult;
     const hitCoins = (0.5 * COINS_PER_DAMAGE + g.board.maxHp[last!]! * BREAK_BONUS_MULT) * g.derived.coinMult;
-    expect(g.coins - coins0).toBeCloseTo(hitCoins + bonus, 6);
-    expect(g.bannerBonus).toBe(bonus);
+    expect(g.run.clearBonus).toBeCloseTo(bonus, 6);
+    expect(g.run.earned).toBeCloseTo(hitCoins + bonus, 6);
+    expect(g.runPhase).toBe('won-banner');
+    expect(g.bannerVisible).toBe(true);
+    const earned = g.run.earned;
+    const steps = toSummary(g);
+    expect(Math.abs(steps - CLEAR_BANNER_S * STEP_HZ)).toBeLessThanOrEqual(1);
+    expect(g.bank).toBeCloseTo(earned, 6);
+    expect(g.tier).toBe(5);
+    expect(g.bestProgress).toBe(0);
+    expect(g.run.won).toBe(true);
+    expect(g.stats.runs).toBe(1);
     expect(g.stats.picturesCleared).toBe(1);
-    expect(g.events.clears).toBe(1);
-
-    let visibleSteps = 0;
-    while (g.bannerVisible) {
-      g.step();
-      if (g.bannerVisible) visibleSteps++;
-      expect(visibleSteps).toBeLessThan(1000);
-    }
-    // Visible right after the clear and for the rest of CLEAR_BANNER_S (2.5 s = 300 steps).
-    expect(visibleSteps + 1).toBe(Math.round(CLEAR_BANNER_S * STEP_HZ));
-    expect(g.coins - coins0).toBeCloseTo(hitCoins + bonus, 6); // paid once
-    expect(g.tier).toBe(2);
-    expect(g.events.rebuilds).toBe(1);
+    expect(g.events.runEnds).toBe(1);
+    g.startRun();
+    expect(g.tier).toBe(5);
+    expect(g.wallet).toBe(0);
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
-    expect(tierHpMult(2)).toBeGreaterThan(1);
-    for (let i = 0; i < g.board.hp.length; i++) expect(g.board.hp[i]).toBe(pic1.baseHp[i]! * tierHpMult(2));
-
-    // Balls were regrouped at the rebuild, then moved one step.
-    const d = makeDirection();
-    const b = g.balls;
-    for (let i = 0; i < b.count; i++) {
-      expect(b.prevX[i]).toBe(g.board.startX);
-      expect(b.prevY[i]).toBe(g.board.startY);
-      regroupDirection(i, d);
-      expect(b.sx[i]).toBe(d.sx);
-      expect(b.sy[i]).toBe(d.sy);
-      expect(b.angle[i]).toBeCloseTo(d.angleDeg, 12);
-    }
+    expect(g.runPhase).toBe('playing');
   });
 
-  it('summons during the banner buy balls that regroup at the rebuild', () => {
+  it('tutorial win pays the tutorial bonus fraction', () => {
+    const g = new Game(all);
+    const total = g.board.totalMaxHp;
+    leavePixels(g, 1);
+    const [i] = Array.from(g.board.hp.keys()).filter((k) => g.board.hp[k]! > 0);
+    const before = g.run.earned;
+    g.hitCell(i!, 1e9);
+    expect(g.run.clearBonus).toBeCloseTo(TUTORIAL_CLEAR_BONUS_FRACTION * total, 9);
+    expect(g.run.earned - before).toBeGreaterThan(g.run.clearBonus);
+  });
+
+  it('summons during the win banner still work (balls keep bouncing)', () => {
     const g = makeGame(10, 10, 5, 5, [[1, 1]], 1);
+    g.setTier(1);
     g.summon();
-    const pixels = Array.from(g.board.hp.keys()).filter((i) => g.board.hp[i]! > 0);
-    for (const i of pixels) g.hitCell(i, 100);
-    expect(g.bannerVisible).toBe(true);
-    g.coins = basicPrice(1);
+    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12);
+    expect(g.runPhase).toBe('won-banner');
+    g.wallet = 1e6;
     expect(g.summon()).toBe('bought');
-    for (let i = 0; i < 300; i++) g.step();
-    expect(g.tier).toBe(2);
-    expect(g.balls.prevX[1]).toBe(g.board.startX);
   });
 
   it('records hit flash time and dirty cells for the renderer', () => {
     const g = makeGame(12, 12, 2, 2, [[8, 5]], 100);
     g.board.clearDirty();
     const v = g.board.version;
-    g.balls.add(CLS_BASIC, 8 - 0.26, 5.5, { sx: 1, sy: 1, angleDeg: 30 });
+    g.balls.add(CLS_BASIC, 8 - 0.26, 5.5, { sx: 1, sy: 1, angleDeg: 30 }, 60);
     g.step();
     const i = 5 * 12 + 8;
     expect(g.board.lastHit[i]).toBe(g.gameTime);
     expect(g.board.dirtyCount).toBe(1);
     expect(g.board.dirtyList[0]).toBe(i);
-    g.board.clearDirty();
-    expect(g.board.dirtyCount).toBe(0);
     expect(g.board.version).toBe(v);
   });
 
-  it('reset returns to the fresh state', () => {
-    const g = fresh();
+  it('reset returns to the fresh state, keeping settings', () => {
+    const g = new Game(all);
     g.summon();
-    g.coins = 1e6;
-    g.buyNode('power');
-    g.setTier(4);
+    g.setTier(9);
+    g.bank = 1e6;
+    g.tree[NODE_POWER] = 3;
+    g.settings.sound = false;
     g.reset();
-    expect(g.coins).toBe(0);
-    expect(g.totalBalls).toBe(0);
-    expect(g.tier).toBe(1);
+    expect(g.tier).toBe(0);
+    expect(g.mapId).toBe('p0');
+    expect(g.bank).toBe(0);
     expect(g.nodeLevel('power')).toBe(0);
-    expect(g.nextPrice('basic')).toBe(0);
-    expect(g.hintDone).toBe(false);
-    expect(g.pixelsLeft).toBe(g.pixelsTotal);
+    expect(g.totalBalls).toBe(0);
+    expect(g.runPhase).toBe('playing');
+    expect(g.settings.sound).toBe(false);
+  });
+
+  it('regroup: ball i at i × 137.508° (clamped) from S, keeping its HP', () => {
+    const g = fresh();
+    g.setTier(1);
+    g.setBallCounts(5, 0);
+    g.balls.hp[2] = 7;
+    g.regroup();
+    const d = makeDirection();
+    for (let i = 0; i < 5; i++) {
+      regroupDirection(i, d);
+      expect(g.balls.angle[i]).toBeCloseTo(d.angleDeg, 12);
+      expect(g.balls.x[i]).toBe(g.board.startX);
+    }
+    expect(g.balls.hp[2]).toBe(7);
+  });
+
+  it('golden: Power cost row is 75, 109, 158', () => {
+    expect([0, 1, 2].map((l) => nodeCostAt(NODE_POWER, l))).toEqual([75, 109, 158]);
+    expect(nodeDef(NODE_BULK).max).toBe(15);
+    expect(nodeDef(NODE_HEAVY_UNLOCK).parentLevel).toBe(5);
   });
 });

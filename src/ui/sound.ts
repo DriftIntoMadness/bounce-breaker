@@ -8,10 +8,24 @@ import { SOUND_GAP_MS, SOUND_MASTER_GAIN, SOUND_MAX_VOICES, SUMMON_STREAK_MAX, S
  * No randomness from Math.random or the game Rng (noise uses a fixed LCG).
  */
 
-export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied';
+export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak';
 export type AudioState = 'locked' | 'running' | 'suspended' | 'off' | 'unsupported';
 
-export const SOUND_NAMES: readonly SoundName[] = ['hit', 'break', 'summon', 'bomb', 'explosion', 'purchase', 'clear', 'click', 'denied'];
+export const SOUND_NAMES: readonly SoundName[] = [
+  'hit',
+  'break',
+  'summon',
+  'bomb',
+  'explosion',
+  'purchase',
+  'clear',
+  'click',
+  'denied',
+  'ballBreak',
+];
+
+/** Min gap of the ball-break sound (spec phase 2c "Readout": 60 ms). */
+export const BALL_BREAK_GAP_MS = 60;
 
 type Wave = 'sine' | 'triangle' | 'square';
 
@@ -81,6 +95,8 @@ export const RECIPES: Record<Exclude<SoundName, 'bomb'>, Layer[]> = {
   denied: [
     { kind: 'tone', wave: 'square', start: 0, f0: 200, f1: 150, sweep: 0.12, attack: 0.002, decay: 0.14, gain: 0.08, lowpass: 1000 },
   ],
+  // Phase 2c: a ball wore out (sine 520 → 180 Hz over 90 ms, decay 110 ms, peak 0.10).
+  ballBreak: [{ kind: 'tone', wave: 'sine', start: 0, f0: 520, f1: 180, sweep: 0.09, attack: 0.002, decay: 0.11, gain: 0.1 }],
 };
 
 const LN1000 = Math.log(1000);
@@ -206,10 +222,11 @@ const zeroCounts = (): Record<SoundName, number> => ({
   clear: 0,
   click: 0,
   denied: 0,
+  ballBreak: 0,
 });
 
 /** Gap (ms) per sound; explosion and clear have none. */
-const GAP: Record<SoundName, number> = { ...SOUND_GAP_MS, explosion: 0, clear: 0 };
+const GAP: Record<SoundName, number> = { ...SOUND_GAP_MS, explosion: 0, clear: 0, ballBreak: BALL_BREAK_GAP_MS };
 
 /**
  * The audio engine. `unlock()` on the first pointerdown/keydown; `play()` to

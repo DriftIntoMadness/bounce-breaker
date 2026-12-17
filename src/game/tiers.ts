@@ -1,0 +1,48 @@
+import {
+  MAP_FINAL_TIER_HP_MULT,
+  MAPS,
+  TIER_HP_BASE,
+  TIER_HP_GROWTH,
+  TIER_HP_LATE_FROM,
+  TIER_HP_LATE_GROWTH,
+  TIERS_PER_MAP,
+  TUTORIAL_MAP,
+} from '../config/balance';
+
+/**
+ * Tiers and maps (docs/specs/phase2c-runs-economy.md section 3). Tier 0 is the
+ * tutorial; tier T ≥ 1 plays MAPS[((T − 1) div 2) mod 16], so maps loop.
+ */
+
+/**
+ * Total HP of every map at tier T ≥ 1: TIER_HP_BASE × GROWTH^(min(T, 30) − 1)
+ * × LATE_GROWTH^max(0, T − 30) × (MAP_FINAL_TIER_HP_MULT on even tiers).
+ * Tier 0 has no budget (pixels keep their base HP): returns 0.
+ */
+export function budget(tier: number): number {
+  if (tier < 1) return 0;
+  const early = Math.min(tier, TIER_HP_LATE_FROM) - 1;
+  const late = Math.max(0, tier - TIER_HP_LATE_FROM);
+  const final = tier % TIERS_PER_MAP === 0 ? MAP_FINAL_TIER_HP_MULT : 1;
+  return TIER_HP_BASE * TIER_HP_GROWTH ** early * TIER_HP_LATE_GROWTH ** late * final;
+}
+
+/** 0-based index into MAPS of the map for tier T ≥ 1 (before skipping missing maps); −1 for tier 0. */
+export function mapIndexForTier(tier: number): number {
+  if (tier < 1) return -1;
+  return Math.floor((tier - 1) / TIERS_PER_MAP) % MAPS.length;
+}
+
+/**
+ * Picture id for tier T. A map whose picture does not exist (`has(id)` false)
+ * is skipped: the next existing map in MAPS order is used; if none exist, 'p1' (the Gift).
+ */
+export function mapIdForTier(tier: number, has: (id: string) => boolean = () => true): string {
+  if (tier < 1) return TUTORIAL_MAP;
+  const start = mapIndexForTier(tier);
+  for (let k = 0; k < MAPS.length; k++) {
+    const id = MAPS[(start + k) % MAPS.length]!;
+    if (has(id)) return id;
+  }
+  return MAPS[0]!;
+}

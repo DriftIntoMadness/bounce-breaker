@@ -1,29 +1,34 @@
+import { COLLAPSE_THRESHOLD } from '../config/balance';
 import type { BallClass } from '../game/economy';
 import { formatNumber } from '../game/format';
-import type { BombState, Game } from '../game/game';
+import type { BombState } from '../game/game';
 import { STR } from '../text/strings';
 import type { Camera } from './camera';
 import { button, el, place, setText, show } from './dom';
 import type { GameLayout, Rect } from './layout';
+import { bannerTitle, progressLabel } from './runText';
+import type { RunPhase, RunView } from './runView';
 import type { TapMessages } from './tapMessages';
 
 export interface HudHandlers {
   onPause(): void;
-  onTree(): void;
   onSelect(cls: BallClass): void;
   onZoom(): void;
 }
 
-/** Progress bar text: "37% · Level 1", with " · Tier T" on the last level. */
-export function progressText(game: Game): string {
-  return STR.progress(Math.floor(game.progress), game.level, game.onLastLevel ? game.tier : null);
+/** What the HUD reads from the game: the phase 2c run API plus existing Game members. */
+export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'wallet' | 'run' | 'ballsAlive'> {
+  readonly progress: number;
+  readonly selected: BallClass;
+  readonly heavyUnlocked: boolean;
+  readonly seenHeavy: boolean;
+  readonly bombState: BombState;
+  readonly bomb: { readonly cooldown: number; readonly cooldownTotal: number };
+  nextPrice(cls: BallClass): number | null;
 }
 
-/** Banner title for the level/tier that was just cleared. */
-export function bannerText(game: Game): string {
-  const last = game.bannerLevel === game.levelCount - 1;
-  return STR.levelCleared(game.bannerLevel, last ? game.bannerTier : null);
-}
+/** Position of the progress bar marker (the collapse point, 90%), in %. */
+export const COLLAPSE_MARK_PCT = Math.round((1 - COLLAPSE_THRESHOLD) * 1000) / 10;
 
 /** Price label of a chip: "FREE", a number or "MAX". */
 export function priceLabel(price: number | null): string {
@@ -57,9 +62,9 @@ interface Chip {
 }
 
 /**
- * HTML HUD over the canvas: top bar (coins, progress, pause), bottom bar
- * (ball chips, tree button with dot), the first-launch hint and the clear
- * banner. Positioned from the computed layout; updated every frame but only
+ * HTML HUD over the canvas during a run: top bar (wallet, progress with the
+ * 90% marker, pause), bottom bar (living-ball chips, Summon, Bomb), the hint
+ * above Summon, "Last bomb!", and the win / fail banner. Positioned from the computed layout; updated every frame but only
  * touches the DOM when a shown value changes.
  */
 export class Hud {
@@ -71,8 +76,6 @@ export class Hud {
   private readonly progressFill: HTMLElement;
   private readonly progressText: HTMLElement;
   private readonly pause: HTMLButtonElement;
-  private readonly tree: HTMLButtonElement;
-  private readonly treeDot: HTMLElement;
   private readonly chips: Chip[];
   private readonly hint: HTMLElement;
   private readonly banner: HTMLElement;
@@ -87,6 +90,7 @@ export class Hud {
   private readonly bombFill: HTMLElement;
   readonly zoom: HTMLButtonElement;
   private readonly message: HTMLElement;
+  private readonly lastBomb: HTMLElement;
   private layoutRef: GameLayout | null = null;
 
   private lastCoins = -1;
@@ -102,9 +106,12 @@ export class Hud {
   private lastZoom: string | null | undefined = undefined;
   private lastMessage = '';
   private lastMessageX = NaN;
-  private lastLevel = -1;
+  private lastMapId = '';
   private lastTier = -1;
-  private lastBannerKey = -1;
+  private lastBannerPhase: RunPhase | '' = '';
+  private lastHint = '\u0000';
+  private lastSummonPulse: boolean | null = null;
+  private lastBombGrace: boolean | null = null;
 
   constructor(parent: HTMLElement, handlers: HudHandlers) {
     const root = el('div', 'hud', parent);
@@ -122,23 +129,14 @@ export class Hud {
     this.progressText.id = 'progress-text';
     const track = el('div', 'progress-track', this.progress);
     this.progressFill = el('div', 'progress-fill', track);
+    const mark = el('div', 'progress-mark', track);
+    mark.id = 'progress-mark';
+    mark.style.left = `${COLLAPSE_MARK_PCT}%`;
 
     this.pause = button('icon-btn pause-btn', root, '', handlers.onPause);
     this.pause.id = 'btn-pause';
     this.pause.setAttribute('aria-label', STR.pauseLabel);
     el('span', 'pause-icon', this.pause);
-
-    this.tree = button('icon-btn tree-btn', root, '', handlers.onTree);
-    this.tree.id = 'btn-tree';
-    this.tree.setAttribute('aria-label', STR.treeLabel);
-    this.tree.innerHTML =
-      '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">' +
-      '<path d="M12 19V12M12 12L6 7M12 12L18 7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>' +
-      '<circle cx="12" cy="19" r="2.6" fill="currentColor"/><circle cx="6" cy="6" r="2.6" fill="currentColor"/>' +
-      '<circle cx="18" cy="6" r="2.6" fill="currentColor"/></svg>';
-    this.treeDot = el('span', 'tree-dot', this.tree);
-    this.treeDot.id = 'tree-dot';
-    this.treeDot.hidden = true;
 
     this.chips = (['basic', 'heavy'] as const).map((cls) => {
       const b = button(`chip chip-${cls}`, root, '', () => handlers.onSelect(cls));
@@ -180,6 +178,10 @@ export class Hud {
     this.message.id = 'message';
     this.message.hidden = true;
 
+    this.lastBomb = el('div', 'message last-bomb', parent, STR.lastBomb);
+    this.lastBomb.id = 'last-bomb';
+    this.lastBomb.hidden = true;
+
     this.hint = el('div', 'hint', parent, STR.hint);
     this.hint.id = 'hint';
     el('span', 'hint-arrow', this.hint, '▼');
@@ -198,11 +200,11 @@ export class Hud {
     place(this.coins, l.coins);
     place(this.progress, l.progress);
     place(this.pause, l.buttons.pause);
-    place(this.tree, l.buttons.tree);
     place(this.chips[0]!.root, l.buttons.chipBasic);
     if (l.buttons.chipHeavy) place(this.chips[1]!.root, l.buttons.chipHeavy);
     place(this.summon, l.buttons.summon);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
+    if (l.bombMessageRect) place(this.lastBomb, l.bombMessageRect);
     place(this.zoom, l.buttons.zoom);
     place(this.hint, l.hint);
     const p = l.playArea;
@@ -218,19 +220,20 @@ export class Hud {
     return bomb ? l.bombMessageRect : l.messageRect;
   }
 
-  update(game: Game, camera: Camera, messages: TapMessages): void {
-    const coins = Math.floor(game.coins);
+  /** Per frame during a run. `hint` is the text above Summon ('' = none, see hints.ts). */
+  update(game: HudView, camera: Camera, messages: TapMessages, hint: string): void {
+    const coins = Math.floor(game.wallet);
     if (coins !== this.lastCoins) {
       this.lastCoins = coins;
       setText(this.coinsText, formatNumber(coins));
     }
 
     const pct = Math.floor(game.progress);
-    if (pct !== this.lastPct || game.level !== this.lastLevel || game.tier !== this.lastTier) {
+    if (pct !== this.lastPct || game.mapId !== this.lastMapId || game.tier !== this.lastTier) {
       this.lastPct = pct;
-      this.lastLevel = game.level;
+      this.lastMapId = game.mapId;
       this.lastTier = game.tier;
-      const text = progressText(game);
+      const text = progressLabel(game.tier, game.mapId, game.progress);
       if (text !== this.lastProgress) {
         this.lastProgress = text;
         setText(this.progressText, text);
@@ -242,7 +245,7 @@ export class Hud {
       const heavy = chip.cls === 'heavy';
       if (heavy) show(chip.root, game.heavyUnlocked);
       if (heavy && !game.heavyUnlocked) continue;
-      const count = game.owned[heavy ? 1 : 0]!;
+      const count = heavy ? game.ballsAlive.heavy : game.ballsAlive.basic;
       if (count !== chip.lastCount) {
         chip.lastCount = count;
         setText(chip.count, String(count));
@@ -252,7 +255,7 @@ export class Hud {
         chip.lastPrice = price;
         setText(chip.price, priceLabel(price));
       }
-      const state = priceState(price, game.coins);
+      const state = priceState(price, game.wallet);
       if (state !== chip.lastState) {
         chip.lastState = state;
         chip.price.dataset.state = state;
@@ -270,22 +273,29 @@ export class Hud {
       }
     }
 
-    show(this.treeDot, game.anyNodeAffordable());
-    show(this.hint, !game.hintDone);
+    if (hint !== this.lastHint) {
+      this.lastHint = hint;
+      show(this.hint, hint !== '');
+      // The text node comes first; the arrow span stays.
+      if (hint !== '' && this.hint.firstChild) this.hint.firstChild.nodeValue = hint;
+    }
 
-    const banner = game.bannerVisible;
+    // Win / fail banner: "Tier T cleared!" + clear bonus, or "Out of balls!".
+    const phase = game.runPhase;
+    const banner = phase === 'won-banner' || phase === 'fail-banner';
     show(this.banner, banner);
     if (banner) {
-      if (game.bannerBonus !== this.lastBonus) {
-        this.lastBonus = game.bannerBonus;
-        setText(this.bannerBonus, STR.clearBonus(formatNumber(game.bannerBonus)));
+      if (phase !== this.lastBannerPhase) {
+        this.lastBannerPhase = phase;
+        setText(this.bannerTitle, bannerTitle(phase, game.tier));
       }
-      // Rebuilt only when the cleared level/tier changes (one string per clear).
-      const key = game.bannerLevel * 1e7 + game.bannerTier;
-      if (key !== this.lastBannerKey) {
-        this.lastBannerKey = key;
-        setText(this.bannerTitle, bannerText(game));
+      const bonus = phase === 'won-banner' ? game.run.clearBonus : 0;
+      if (bonus !== this.lastBonus) {
+        this.lastBonus = bonus;
+        setText(this.bannerBonus, bonus > 0 ? STR.clearBonus(formatNumber(bonus)) : '');
       }
+    } else {
+      this.lastBannerPhase = '';
     }
 
     // Summon: selected class dot + its next price; 60% opacity when not affordable.
@@ -298,10 +308,16 @@ export class Hud {
       this.lastSummonCls = game.selected;
       this.summonDot.classList.toggle('heavy', game.selected === 'heavy');
     }
-    const poor = price !== null && (price < 0 || price > game.coins);
+    const poor = price !== null && (price < 0 || price > game.wallet);
     if (poor !== this.lastPoor) {
       this.lastPoor = poor;
       this.summon.classList.toggle('poor', poor);
+    }
+    // Summon pulses when no ball is alive but one is affordable.
+    const pulse = game.run.summonPulse;
+    if (pulse !== this.lastSummonPulse) {
+      this.lastSummonPulse = pulse;
+      this.summon.classList.toggle('pulse', pulse);
     }
 
     // Bomb.
@@ -332,6 +348,14 @@ export class Hud {
       }
     }
 
+    // "Last bomb!" grace: the Bomb pulses with the label above it.
+    const grace = game.run.lastBombGrace !== null && bs !== 'locked';
+    if (grace !== this.lastBombGrace) {
+      this.lastBombGrace = grace;
+      this.bomb.classList.toggle('pulse', grace);
+      show(this.lastBomb, grace);
+    }
+
     // Zoom button.
     const z = camera.zoomButton;
     if (z !== this.lastZoom) {
@@ -358,9 +382,12 @@ export class Hud {
     this.lastCoins = -1;
     this.lastPct = -1;
     this.lastTier = -1;
-    this.lastLevel = -1;
+    this.lastMapId = '';
     this.lastBonus = -1;
-    this.lastBannerKey = -1;
+    this.lastBannerPhase = '';
+    this.lastHint = '\u0000';
+    this.lastSummonPulse = null;
+    this.lastBombGrace = null;
     this.lastSummonPrice = undefined;
     this.lastSummonCls = '';
     this.lastPoor = null;

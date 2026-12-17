@@ -1,17 +1,14 @@
 import {
   BASIC_BALL_BASE,
   BASIC_BALL_GROWTH,
-  BASIC_FREE_BALLS,
   BASIC_HALF_SIZE,
   BREAK_BONUS_MULT,
-  CLEAR_BONUS_FRACTION,
   COINS_PER_DAMAGE,
   COLLAPSE_THRESHOLD,
   HEAVY_BALL_BASE,
   HEAVY_BALL_GROWTH,
   HEAVY_HALF_SIZE,
   HP_EPSILON,
-  TIER_HP_EXPONENT,
 } from '../config/balance';
 
 /** Ball classes. Numeric ids index the per-class typed arrays. */
@@ -28,31 +25,19 @@ export function classId(cls: BallClass): number {
 }
 
 /**
- * Price of the next ball of a class, given how many of that class are owned
- * and the Bulk Discount price multiplier. Free basic balls cost 0. Otherwise
- * round(base × growth^n × priceMult), at least 1. Ignores MAX_BALLS and locks.
+ * Price of the next paid ball of a class in this run, given how many of that
+ * class were already bought (paid) this run and the Cheaper Balls price
+ * multiplier: max(1, round(base × growth^bought × priceMult)). Free balls are
+ * handled by the Game. Ignores MAX_BALLS and locks.
  */
-export function ballPrice(cls: number, owned: number, priceMult: number): number {
-  if (cls === CLS_BASIC) {
-    if (owned < BASIC_FREE_BALLS) return 0;
-    return Math.max(1, Math.round(BASIC_BALL_BASE * BASIC_BALL_GROWTH ** (owned - BASIC_FREE_BALLS) * priceMult));
-  }
-  return Math.max(1, Math.round(HEAVY_BALL_BASE * HEAVY_BALL_GROWTH ** owned * priceMult));
-}
-
-/** Pixel max HP multiplier at a tier: tier^TIER_HP_EXPONENT. */
-export function tierHpMult(tier: number): number {
-  return tier ** TIER_HP_EXPONENT;
+export function ballPrice(cls: number, bought: number, priceMult: number): number {
+  if (cls === CLS_BASIC) return Math.max(1, Math.round(BASIC_BALL_BASE * BASIC_BALL_GROWTH ** bought * priceMult));
+  return Math.max(1, Math.round(HEAVY_BALL_BASE * HEAVY_BALL_GROWTH ** bought * priceMult));
 }
 
 /** Collapse starts when pixels left ≤ this. */
 export function collapseThreshold(totalPixels: number): number {
   return Math.ceil(COLLAPSE_THRESHOLD * totalPixels);
-}
-
-/** Clear bonus for a picture with the given total max HP at the current tier. */
-export function clearBonus(totalMaxHp: number, coinMult: number): number {
-  return CLEAR_BONUS_FRACTION * totalMaxHp * coinMult;
 }
 
 /** Result of one hit on one pixel. Reuse one object (no allocations in the loop). */

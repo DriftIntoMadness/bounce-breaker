@@ -1,20 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { BREAK_BONUS_MULT, COINS_PER_DAMAGE, MAX_BALLS, STEP_HZ } from '../config/balance';
+import { BREAK_BONUS_MULT, COINS_PER_DAMAGE, MAX_BALLS, STEP_HZ, TUTORIAL_CLEAR_BONUS_FRACTION } from '../config/balance';
 import { Bomb, explode, type BombSink } from './bomb';
 import { makeDirection, summonDirection, type Direction } from './direction';
 import { Game } from './game';
 import { loadPicture } from './picture';
 import { makeGame, makePictureDef } from './testing';
-import { NODE_BLAST_POWER, NODE_BLAST_RADIUS, NODE_POWER, NODE_RECHARGE } from './tree';
+import { NODE_BLAST_POWER, NODE_BLAST_RADIUS, NODE_BOMB_UNLOCK, NODE_POWER, NODE_RECHARGE } from './tree';
 
 const dir = (sx: number, sy: number, angleDeg: number): Direction => ({ sx, sy, angleDeg });
 
-/** Unlocks the Bomb with Power level `power` (damage = floor((1 + power) × 5)). */
+/** Unlocks the Bomb with Power level `power` (bomb damage = 1.18^power × 5 × (1 + 0.25 × Blast Power)). */
 function unlock(g: Game, power = 1): void {
   g.tree[NODE_POWER] = power;
-  g.coins = 1e9;
-  expect(g.buyNode('bombUnlock')).toBe('bought');
-  g.coins = 0;
+  g.tree[NODE_BOMB_UNLOCK] = 1;
+  g.refreshDerived();
 }
 
 /** Steps until the bomb is gone (max 2000 steps); returns steps taken. */
@@ -39,14 +38,14 @@ describe('bomb derived stats (criterion 27)', () => {
     const g = makeGame(10, 10, 5, 5);
     g.tree[NODE_POWER] = 1;
     g.refreshDerived();
-    expect(g.derived.bombDamage).toBe(10);
+    expect(g.derived.bombDamage).toBeCloseTo(1.18 * 5, 12);
     expect(g.derived.bombRadius).toBe(1.6);
     expect(g.derived.bombCooldown).toBe(25);
     g.tree[NODE_BLAST_POWER] = 2;
     g.tree[NODE_BLAST_RADIUS] = 3;
     g.tree[NODE_RECHARGE] = 2;
     g.refreshDerived();
-    expect(g.derived.bombDamage).toBe(15);
+    expect(g.derived.bombDamage).toBeCloseTo(1.18 * 5 * 1.5, 12);
     expect(g.derived.bombRadius).toBe(2.8);
     expect(g.derived.bombCooldown).toBe(20.25);
   });
@@ -104,10 +103,10 @@ describe('bomb launch and states (criteria 24, 25, 28)', () => {
 describe('explosion (criterion 26)', () => {
   it('explodes on first contact: exactly the live cells within the radius lose min(damage, HP) once; coins match', () => {
     const g = blockGame(1000);
-    unlock(g, 2); // damage 15
+    unlock(g, 2); // damage 1.18² × 5 = 6.962
     const dmg = g.derived.bombDamage;
     const R = g.derived.bombRadius;
-    expect(dmg).toBe(15);
+    expect(dmg).toBeCloseTo(6.962, 9);
     const before = Float64Array.from(g.board.hp);
     g.bomb.launch(5.5, 10.5, dir(1, -1, 20));
     g.bomb.launched--; // launched outside launchBomb
@@ -143,7 +142,7 @@ describe('explosion (criterion 26)', () => {
     expect(g.pixelsLeft).toBe(0);
     expect(g.bannerVisible).toBe(true);
     expect(g.stats.picturesCleared).toBe(1);
-    const bonus = 0.5 * g.board.totalMaxHp;
+    const bonus = TUTORIAL_CLEAR_BONUS_FRACTION * g.board.totalMaxHp; // single-picture test game = tier 0
     expect(g.coins).toBeCloseTo(2 * (1 * COINS_PER_DAMAGE + 1 * BREAK_BONUS_MULT) + bonus, 9);
     expect(g.bombState).toBe('cooling');
   });
@@ -205,13 +204,16 @@ describe('explosion (criterion 26)', () => {
     expect(g.bomb.cooldown).toBeGreaterThan(24.9);
   });
 
-  it('a bomb in flight when the picture is rebuilt is removed and the cooldown starts', () => {
+  it('a bomb in flight when a new run starts is removed; the Bomb is ready at every run start', () => {
     const g = blockGame(1000);
     unlock(g);
     g.bomb.launch(5.5, 10.5, dir(-1, 1, 33));
-    g.startNextPicture();
+    g.startRun();
     expect(g.bomb.active).toBe(false);
-    expect(g.bombState).toBe('cooling');
+    expect(g.bombState).toBe('ready');
+    g.bomb.startCooldown(20);
+    g.startRun();
+    expect(g.bombState).toBe('ready');
   });
 
   it('bomb and collapse on the same step both apply and never pay more than the HP removed', () => {
@@ -221,11 +223,11 @@ describe('explosion (criterion 26)', () => {
     g.bomb.launch(4.5, 4.5, dir(1, 1, 10));
     flyOut(g);
     expect(g.pixelsLeft).toBe(0);
-    expect(g.coins).toBeCloseTo(1 + 1 + 0.5 * 1, 9); // HP 1 + break bonus 1 + clear bonus 0.5
+    expect(g.coins).toBeCloseTo(1 + 1 + TUTORIAL_CLEAR_BONUS_FRACTION * 1, 9); // HP 1 + break bonus 1 + tier-0 clear bonus
   });
 
   it('many balls plus a bomb: no rescues, stays allocation-light and finite', () => {
-    const g = blockGame(5);
+    const g = blockGame(2000);
     unlock(g);
     g.setBallCounts(MAX_BALLS, 0);
     let launched = 0;

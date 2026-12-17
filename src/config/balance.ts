@@ -1,6 +1,7 @@
 /**
  * Every tunable number of the game, in one place. Source:
- * docs/specs/phase2-core.md, docs/specs/phase2b-camera-summon-levels-sound.md "Exact numbers" and the skill tree table.
+ * docs/specs/phase2-core.md, docs/specs/phase2b-camera-summon-levels-sound.md,
+ * docs/specs/phase2c-runs-economy.md "Exact numbers" and the skill tree table.
  * Game logic (src/game/) and the simulator (scripts/sim.ts) read these;
  * nothing else hard-codes them. The game designer tunes this file.
  */
@@ -54,14 +55,25 @@ export const HOLD_REPEAT_INTERVAL_S = 0.15;
 
 /** All classes together. */
 export const MAX_BALLS = 300;
-/** Number of free basic balls at the start (they cost 0 and do not raise the price). */
+/** Free basic balls per run before Extra Ball (they cost 0 and do not raise the price). */
 export const BASIC_FREE_BALLS = 1;
-/** Basic price = round(BASE × GROWTH^(basicOwned − BASIC_FREE_BALLS) × discount) once basicOwned ≥ BASIC_FREE_BALLS. */
-export const BASIC_BALL_BASE = 50;
-export const BASIC_BALL_GROWTH = 1.24;
-/** Heavy price = round(BASE × GROWTH^heavyOwned × discount). */
-export const HEAVY_BALL_BASE = 1050;
+/** Free balls per Extra Ball level. */
+export const EXTRA_BALL_PER_LEVEL = 1;
+/** k-th paid basic ball of a run costs max(1, round(BASE × GROWTH^(k−1) × discount)). */
+export const BASIC_BALL_BASE = 3;
+export const BASIC_BALL_GROWTH = 1.28;
+/** Heavy price per run = max(1, round(BASE × GROWTH^(heavy bought this run) × discount)). */
+export const HEAVY_BALL_BASE = 30;
 export const HEAVY_BALL_GROWTH = 1.35;
+
+// ---------------------------------------------------------------- ball wear (phase 2c)
+
+/** Bounces a ball survives at Toughness 0 (ball HP). */
+export const BALL_HP = 60;
+/** Ball HP factor per Toughness level (additive). */
+export const TOUGHNESS_PER_LEVEL = 0.1;
+/** Balls wear on tier 0 (the tutorial). */
+export const TUTORIAL_WEAR = false;
 
 // ---------------------------------------------------------------- economy
 
@@ -69,38 +81,56 @@ export const HEAVY_BALL_GROWTH = 1.35;
 export const COINS_PER_DAMAGE = 1;
 /** Break bonus = max HP × this (before the coin multiplier). */
 export const BREAK_BONUS_MULT = 1;
-/** Default clear bonus = this × total max HP of the picture at that tier (before the coin multiplier). */
+/** Win bonus = this × total max HP at that tier (before the coin multiplier). */
 export const CLEAR_BONUS_FRACTION = 0.5;
+/** Tier 0 (tutorial) win bonus fraction. */
+export const TUTORIAL_CLEAR_BONUS_FRACTION = 3.0;
 
-/** One level: picture id (src/levels/) and its clear bonus fraction. */
-export interface LevelDef {
-  id: string;
-  /** Clear bonus = this × total max HP at that tier (before the coin multiplier). */
-  clearBonusFraction: number;
-}
+// ---------------------------------------------------------------- tiers and maps (phase 2c)
 
-/** Level order (index = level number). The last one repeats at tier + 1. */
-export const LEVELS: readonly LevelDef[] = [
-  { id: 'p0', clearBonusFraction: 0.5 },
-  { id: 'p1', clearBonusFraction: 0.5 },
-  { id: 'flower', clearBonusFraction: 0.5 },
-  { id: 'panda', clearBonusFraction: 0.5 },
-  { id: 'car', clearBonusFraction: 0.5 },
-  { id: 'picture', clearBonusFraction: 0.5 },
-  { id: 'snowglobe', clearBonusFraction: 0.5 },
-  { id: 'monitor', clearBonusFraction: 0.5 },
-  { id: 'strawberry', clearBonusFraction: 0.5 },
-  { id: 'duck', clearBonusFraction: 0.5 },
-  { id: 'dinosaur', clearBonusFraction: 0.5 },
-  { id: 'sunflower', clearBonusFraction: 0.5 },
-  { id: 'burger', clearBonusFraction: 0.5 },
-  { id: 'mouth', clearBonusFraction: 0.5 },
-  { id: 'skull', clearBonusFraction: 0.5 },
-  { id: 'penguin', clearBonusFraction: 0.5 },
-  { id: 'guitar', clearBonusFraction: 0.5 },
+/** Picture of tier 0 (the heart tutorial). */
+export const TUTORIAL_MAP = 'p0';
+/** Map order (picture ids from src/levels/); map m (1-based) has tiers 2m − 1 and 2m, then they loop. */
+export const MAPS: readonly string[] = [
+  'p1',
+  'flower',
+  'panda',
+  'car',
+  'picture',
+  'snowglobe',
+  'monitor',
+  'strawberry',
+  'duck',
+  'dinosaur',
+  'sunflower',
+  'burger',
+  'mouth',
+  'skull',
+  'penguin',
+  'guitar',
 ];
-/** Pixel max HP = base HP × tier^this. */
-export const TIER_HP_EXPONENT = 2.75;
+/** Tiers per map. */
+export const TIERS_PER_MAP = 2;
+/** Total HP of tier 1. */
+export const TIER_HP_BASE = 900;
+/** HP growth per tier up to TIER_HP_LATE_FROM. */
+export const TIER_HP_GROWTH = 1.38;
+/** Tier after which the late growth applies. */
+export const TIER_HP_LATE_FROM = 30;
+/** HP growth per tier after TIER_HP_LATE_FROM. */
+export const TIER_HP_LATE_GROWTH = 1.4;
+/** Extra HP on each map's second (even) tier. */
+export const MAP_FINAL_TIER_HP_MULT = 1.5;
+
+// ---------------------------------------------------------------- runs (phase 2c)
+
+/** Game seconds of the "Out of balls!" banner. */
+export const OUT_OF_BALLS_BANNER_S = 1.5;
+/** Game seconds to launch a ready Bomb when out of balls. */
+export const LAST_BOMB_GRACE_S = 5;
+/** Sim only: seconds added per run for summary and tree. */
+export const SIM_RUN_OVERHEAD_S = 4;
+
 /** Collapse starts when pixels left ≤ ceil(this × total pixels). */
 export const COLLAPSE_THRESHOLD = 0.1;
 /** Fraction of max HP a collapsing pixel loses per game second. */
@@ -181,15 +211,15 @@ export const SUMMON_STREAK_MAX = 12;
 // ---------------------------------------------------------------- skill tree
 
 /** Speed bonus per Speed level (additive: 1 + this × level). */
-export const SPEED_PER_LEVEL = 0.06;
-/** Power gained per Power level (Power = 1 + this × level). */
-export const POWER_PER_LEVEL = 1;
+export const SPEED_PER_LEVEL = 0.1;
+/** Damage = this^Power level (a float, never floored). */
+export const POWER_MULT_PER_LEVEL = 1.18;
 /** Heavy damage factor gained per Heavy Impact level (additive). */
 export const HEAVY_IMPACT_PER_LEVEL = 0.1;
-/** Coin multiplier gained per Coin Value level (additive: 1 + this × level). */
-export const COIN_VALUE_PER_LEVEL = 0.1;
-/** Ball price factor per Bulk Discount level (multiplicative: this^level). */
-export const BULK_DISCOUNT_PER_LEVEL = 0.95;
+/** Coin multiplier = this^Coin Value level. */
+export const COIN_VALUE_MULT_PER_LEVEL = 1.08;
+/** Ball price factor per Cheaper Balls level (multiplicative: this^level). */
+export const BULK_DISCOUNT_PER_LEVEL = 0.9;
 
 export type TreeNodeId =
   | 'root'
@@ -199,6 +229,8 @@ export type TreeNodeId =
   | 'speed'
   | 'coinValue'
   | 'bulk'
+  | 'toughness'
+  | 'extraBall'
   | 'bombUnlock'
   | 'blastPower'
   | 'blastRadius'
@@ -224,14 +256,16 @@ export interface TreeNodeDef {
  */
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
-  { id: 'power', base: 175, growth: 1.75, max: 100, parent: 'root', parentLevel: 1 },
-  { id: 'heavyUnlock', base: 1000, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
-  { id: 'heavyImpact', base: 1600, growth: 1.85, max: 100, parent: 'heavyUnlock', parentLevel: 1 },
-  { id: 'speed', base: 200, growth: 1.8, max: 15, parent: 'root', parentLevel: 1 },
-  { id: 'coinValue', base: 300, growth: 1.7, max: 100, parent: 'root', parentLevel: 1 },
-  { id: 'bulk', base: 1200, growth: 2.5, max: 10, parent: 'coinValue', parentLevel: 1 },
-  { id: 'bombUnlock', base: 400, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
-  { id: 'blastPower', base: 700, growth: 1.8, max: 100, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'power', base: 75, growth: 1.45, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'toughness', base: 100, growth: 1.6, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'speed', base: 125, growth: 1.8, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'coinValue', base: 150, growth: 1.6, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'bulk', base: 200, growth: 1.9, max: 15, parent: 'coinValue', parentLevel: 1 },
+  { id: 'extraBall', base: 750, growth: 4, max: 4, parent: 'bulk', parentLevel: 1 },
+  { id: 'bombUnlock', base: 300, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
+  { id: 'blastPower', base: 400, growth: 1.7, max: 20, parent: 'bombUnlock', parentLevel: 1 },
   { id: 'blastRadius', base: 1500, growth: 2.6, max: 5, parent: 'blastPower', parentLevel: 1 },
-  { id: 'recharge', base: 1000, growth: 2.2, max: 10, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'recharge', base: 1000, growth: 2.2, max: 8, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'heavyUnlock', base: 2500, growth: 1, max: 1, parent: 'power', parentLevel: 5 },
+  { id: 'heavyImpact', base: 3000, growth: 1.6, max: 100, parent: 'heavyUnlock', parentLevel: 1 },
 ];

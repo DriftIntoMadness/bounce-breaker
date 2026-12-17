@@ -1,74 +1,92 @@
-import { MAX_BALLS } from '../config/balance';
-import { ballPrice, CLASS_COUNT, CLASS_NAMES, CLS_HEAVY } from './economy';
 import type { Game } from './game';
 import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
 
-/** What the bot does on one tap. Reuse one object. */
+/** Most summons per run-bot tick. */
+export const BOT_MAX_SUMMONS = 10;
+
+/** What one bot turn did. Reuse one object. */
 export interface BotAction {
-  kind: 'none' | 'ball' | 'node';
-  /** Ball class id when kind = 'ball'. */
-  cls: number;
-  /** Tree node index when kind = 'node'. */
-  node: number;
-  /** Price paid. */
-  cost: number;
-  /** botTurn launched the Bomb this turn. */
+  /** Balls summoned this turn. */
+  summons: number;
+  /** The Bomb was launched this turn. */
   bombLaunched: boolean;
+  /** Tree levels bought (tree bot). */
+  nodesBought: number;
+  /** A new run was started (Next tier / Try again). */
+  startedRun: boolean;
 }
 
 export function makeBotAction(): BotAction {
-  return { kind: 'none', cls: 0, node: 0, cost: 0, bombLaunched: false };
+  return { summons: 0, bombLaunched: false, nodesBought: 0, startedRun: false };
 }
 
 /**
- * The autoplay/sim policy (pure; does not change the game): the single
- * cheapest affordable thing among the next ball of every unlocked class and
- * the next level of every available, non-maxed tree node. Ties go to balls
- * (basic first), then nodes in TREE_NODES order. Nothing affordable → 'none'.
+ * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run, spec
+ * phase 2c section 8): launch the Bomb if ready and pixels are left; then
+ * summon while affordable (free balls first), at most BOT_MAX_SUMMONS,
+ * choosing the class with the cheaper next price (Basic on ties).
  */
-export function chooseBotAction(game: Game, out: BotAction): BotAction {
-  out.kind = 'none';
-  out.cost = Infinity;
-  const coins = game.coins;
-  if (game.balls.count < MAX_BALLS) {
-    for (let c = 0; c < CLASS_COUNT; c++) {
-      if (c === CLS_HEAVY && !game.derived.heavyUnlocked) continue;
-      const p = ballPrice(c, game.owned[c]!, game.derived.priceMult);
-      if (p <= coins && p < out.cost) {
-        out.kind = 'ball';
-        out.cls = c;
-        out.cost = p;
-      }
-    }
+export function runBotTurn(game: Game, out: BotAction): BotAction {
+  out.summons = 0;
+  out.nodesBought = 0;
+  out.startedRun = false;
+  out.bombLaunched = game.bombState === 'ready' && game.pixelsLeft > 0 && game.launchBomb() === 'launched';
+  for (let k = 0; k < BOT_MAX_SUMMONS; k++) {
+    const pb = game.nextPrice('basic');
+    const ph = game.nextPrice('heavy');
+    if (pb === null || pb < 0) break;
+    let cls: 'basic' | 'heavy' = 'basic';
+    if (ph !== null && ph >= 0 && ph < pb) cls = 'heavy';
+    const price = cls === 'basic' ? pb : ph!;
+    if (game.wallet < price) break;
+    game.select(cls);
+    if (game.summon() !== 'bought') break;
+    out.summons++;
   }
+  return out;
+}
+
+/**
+ * Tree bot policy (pure): index of the cheapest available, non-maxed node
+ * affordable from the bank (ties: TREE_NODES order), or −1.
+ */
+export function cheapestNode(game: Game): number {
+  let best = -1;
+  let cost = Infinity;
   for (let i = 0; i < NODE_COUNT; i++) {
     if (i === NODE_ROOT || !isNodeUnlocked(game.tree, i) || isNodeMaxed(game.tree, i)) continue;
-    const p = nextNodeCost(game.tree, i);
-    if (p <= coins && p < out.cost) {
-      out.kind = 'node';
-      out.node = i;
-      out.cost = p;
+    const c = nextNodeCost(game.tree, i);
+    if (c <= game.bank && c < cost) {
+      best = i;
+      cost = c;
     }
   }
-  if (out.kind === 'none') out.cost = 0;
-  return out;
+  return best;
+}
+
+/** Tree bot (on every summary): buy the cheapest affordable node until nothing is affordable. Returns levels bought. */
+export function treeBot(game: Game): number {
+  let n = 0;
+  for (;;) {
+    const i = cheapestNode(game);
+    if (i < 0 || !game.buyNode(nodeDef(i).id)) break;
+    n++;
+  }
+  return n;
 }
 
 /**
- * One bot turn (every AUTOPLAY_TAP_INTERVAL_S game seconds, spec "Bot and
- * simulator"): first launches the Bomb if it is ready (pixels left), then
- * does the chosen action; for a ball it selects that class and calls
- * `summon()` (which counts a tap). Returns `out` describing the purchase
- * (`bombLaunched` says whether the Bomb went too).
+ * One autoplay turn for the whole loop: on the summary the tree bot buys,
+ * then the next run starts (Next tier / Try again); during a run the run bot plays.
  */
 export function botTurn(game: Game, out: BotAction): BotAction {
-  out.bombLaunched = game.bombState === 'ready' && game.launchBomb() === 'launched';
-  chooseBotAction(game, out);
-  if (out.kind === 'ball') {
-    game.select(CLASS_NAMES[out.cls]!);
-    if (game.summon() !== 'bought') out.kind = 'none';
-  } else if (out.kind === 'node') {
-    if (game.buyNode(nodeDef(out.node).id) !== 'bought') out.kind = 'none';
+  if (game.runPhase === 'summary') {
+    out.summons = 0;
+    out.bombLaunched = false;
+    out.nodesBought = treeBot(game);
+    game.startRun();
+    out.startedRun = true;
+    return out;
   }
-  return out;
+  return runBotTurn(game, out);
 }

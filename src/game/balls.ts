@@ -30,6 +30,12 @@ export class BallPool {
   readonly stall: Int32Array;
   /** Stall nudges this ball has had (for tests). */
   readonly nudges: Int32Array;
+  /** Ball HP left (bounces); the ball breaks at 0 (phase 2c wear). */
+  readonly hp: Float32Array;
+  /** 1 = broken this step, removed by removeBroken(). */
+  readonly broken: Uint8Array;
+  /** How many balls are marked broken. */
+  brokenCount = 0;
 
   constructor(capacity = MAX_BALLS) {
     this.capacity = capacity;
@@ -45,20 +51,63 @@ export class BallPool {
     this.sin = new Float64Array(capacity);
     this.stall = new Int32Array(capacity);
     this.nudges = new Int32Array(capacity);
+    this.hp = new Float32Array(capacity);
+    this.broken = new Uint8Array(capacity);
   }
 
   clear(): void {
     this.count = 0;
+    this.brokenCount = 0;
   }
 
-  /** Adds a ball at (x, y) moving in direction d; returns its index, or −1 if full. */
-  add(cls: number, x: number, y: number, d: Direction): number {
+  /** Adds a ball at (x, y) moving in direction d with `hp` ball HP; returns its index, or −1 if full. */
+  add(cls: number, x: number, y: number, d: Direction, hp = 1): number {
     if (this.count >= this.capacity) return -1;
     const i = this.count++;
     this.cls[i] = cls;
     this.place(i, x, y, d);
     this.nudges[i] = 0;
+    this.hp[i] = hp;
+    this.broken[i] = 0;
     return i;
+  }
+
+  /** Marks ball i as broken (removed by the next removeBroken()). */
+  markBroken(i: number): void {
+    if (this.broken[i] === 0) {
+      this.broken[i] = 1;
+      this.brokenCount++;
+    }
+  }
+
+  /** Removes every ball marked broken, keeping the others in order. Allocation-free. */
+  removeBroken(): void {
+    if (this.brokenCount === 0) return;
+    let w = 0;
+    for (let r = 0; r < this.count; r++) {
+      if (this.broken[r] === 1) {
+        this.broken[r] = 0;
+        continue;
+      }
+      if (w !== r) {
+        this.cls[w] = this.cls[r]!;
+        this.x[w] = this.x[r]!;
+        this.y[w] = this.y[r]!;
+        this.prevX[w] = this.prevX[r]!;
+        this.prevY[w] = this.prevY[r]!;
+        this.sx[w] = this.sx[r]!;
+        this.sy[w] = this.sy[r]!;
+        this.angle[w] = this.angle[r]!;
+        this.cos[w] = this.cos[r]!;
+        this.sin[w] = this.sin[r]!;
+        this.stall[w] = this.stall[r]!;
+        this.nudges[w] = this.nudges[r]!;
+        this.hp[w] = this.hp[r]!;
+      }
+      w++;
+    }
+    this.count = w;
+    this.brokenCount = 0;
   }
 
   /** Moves ball i to (x, y) with direction d, resetting its stall counter and interpolation. */

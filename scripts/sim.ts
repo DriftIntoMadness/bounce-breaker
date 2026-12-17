@@ -1,315 +1,246 @@
 /**
- * npm run sim – balance simulator (docs/specs/phase2b-camera-summon-levels-sound.md
- * "npm run sim"). Plays the real game logic (src/game/, src/config/balance.ts,
- * every level from level 0) headless with the summon bot (which also uses the
- * Bomb) for seeds 1–5, 60 game-minutes each, plus the lazy scenario (one
- * summon, then nothing until level 0 is cleared). Checks the pacing targets
- * P1–P7 from GAME_DESIGN.md. Exit code 1 if any target fails.
+ * npm run sim – balance simulator (docs/specs/phase2c-runs-economy.md section 8,
+ * pacing targets P1–P8 in GAME_DESIGN.md). Plays the real game logic headless
+ * (src/game/, src/config/balance.ts, all maps) from a fresh save with the run
+ * bot (every AUTOPLAY_TAP_INTERVAL_S) and the tree bot (after every run), for
+ * seeds 1–5, until 150 game minutes or the first run of tier 41. Game time =
+ * fixed steps / 120 + SIM_RUN_OVERHEAD_S per run. Plus the lazy scenario
+ * (tutorial, one free summon, nothing else). Exit code 1 if any target fails.
  *
- * The bot itself is deterministic (no randomness in its policy); the seed is
- * kept so runs line up with ?seed=N in the browser.
+ * The game has no randomness: the seed only shifts the run bot's first tick by
+ * (seed − 1) × 0.1 s, so the five seeds play slightly different games.
  */
-import { AUTOPLAY_TAP_INTERVAL_S, LEVELS, MAX_BALLS, STEP_HZ } from '../src/config/balance';
-import { botTurn, makeBotAction } from '../src/game/bot';
+import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, SIM_RUN_OVERHEAD_S, STEP_HZ, TREE_NODES } from '../src/config/balance';
+import { makeBotAction, runBotTurn, treeBot } from '../src/game/bot';
 import { Game } from '../src/game/game';
 import { loadLevelPictures } from '../src/game/levels';
-import { NODE_SPEED, nodeDef } from '../src/game/tree';
 
 const SEEDS = [1, 2, 3, 4, 5];
-const GAME_SECONDS = 60 * 60;
-const TIERS_CHECKED = 8;
-const LAST_FRACTION = 0.05;
+const LIMIT_S = 150 * 60;
+const LAST_TIER = 40;
 const LAZY_LIMIT_S = 15 * 60;
-/** The gift picture's level, and the last level (the one that repeats at higher tiers). */
-const GIFT = Math.max(0, LEVELS.findIndex((l) => l.id === 'p1'));
-const LAST = LEVELS.length - 1;
+const TICK_STEPS = Math.round(AUTOPLAY_TAP_INTERVAL_S * STEP_HZ);
 
-/** One cleared picture: level, tier, start and clear time, time of the last 5 %. */
-interface Segment {
-  level: number;
+interface RunRecord {
   tier: number;
+  won: boolean;
+  /** Seconds of play (incl. banner), without the overhead. */
+  duration: number;
+  /** Sim time (incl. overhead) when the run started. */
   start: number;
-  end: number;
-  last: number;
+  /** Tree levels bought right after this run. */
+  bought: number;
 }
 
 interface SeedResult {
   seed: number;
-  secondBall: number | null;
-  level0Clear: number | null;
-  lazyLevel0: number | null;
-  bombUnlock: number | null;
-  level1Time: number | null;
-  ballsAt3: number;
-  heavyUnlock: number | null;
-  giftT1: number | null;
-  firstGiftClear: number | null;
-  /** Index t−1: seconds tier t of the last level took. */
-  giftTiers: number[];
-  segments: Segment[];
-  waitL0: number;
-  wait0to10: number;
-  wait10to30: number;
-  bombs: number;
-  finalLevel: number;
+  tutorial: number | null;
+  runs: RunRecord[];
+  end: number;
   finalTier: number;
-  finalBalls: number;
-  pass: boolean[];
+  tree: Int32Array;
+  secs: number;
 }
 
+const pictures = loadLevelPictures();
+
 function fmt(s: number | null | undefined): string {
-  if (s === null || s === undefined) return '-';
+  if (s === null || s === undefined || !Number.isFinite(s)) return '-';
   const m = Math.floor(s / 60);
   const sec = s - m * 60;
   return `${m}:${sec.toFixed(1).padStart(4, '0')}`;
 }
 
-/** Lazy scenario: the free ball at t = 0, then nothing. Seconds until level 0 is cleared (null if not by the limit). */
+function median(xs: number[]): number {
+  if (xs.length === 0) return NaN;
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m]! : (a[m - 1]! + a[m]!) / 2;
+}
+
+/** Lazy scenario: one free summon at t = 0 on the tutorial, then nothing. Seconds until it is cleared. */
 function runLazy(): number | null {
-  const game = new Game(loadLevelPictures());
-  game.summon();
+  const g = new Game(pictures);
+  g.summon();
   for (let step = 0; step < LAZY_LIMIT_S * STEP_HZ; step++) {
-    game.step();
-    if (game.events.clears > 0) return game.gameTime;
+    g.step();
+    if (g.events.clears > 0) return g.gameTime;
   }
   return null;
 }
 
-function runSeed(seed: number, lazy: number | null): SeedResult {
-  const game = new Game(loadLevelPictures());
+function runSeed(seed: number): SeedResult {
+  const t0 = performance.now();
+  const g = new Game(pictures);
   const action = makeBotAction();
-  const totalSteps = GAME_SECONDS * STEP_HZ;
-  const tapEvery = Math.round(AUTOPLAY_TAP_INTERVAL_S * STEP_HZ);
-
-  let firstBall: number | null = null;
-  let secondBall: number | null = null;
-  let ballsAt3 = 0;
-  let heavyUnlock: number | null = null;
-  let bombUnlock: number | null = null;
-  const segments: Segment[] = [];
-  let segStart = 0;
-  let lastStart: number | null = null;
-  let lastCount = Math.ceil(LAST_FRACTION * game.pixelsTotal);
+  const runs: RunRecord[] = [];
+  let overhead = 0;
+  let tutorial: number | null = null;
+  let runStartStep = 0;
+  let runStartTime = 0;
+  let nextTick = (seed - 1) * Math.round(0.1 * STEP_HZ);
   let clears = 0;
-  let rebuilds = 0;
-  let waitStart = -1;
-  let waitLevel = 0;
-  let waitL0 = 0;
-  let wait0to10 = 0;
-  let wait10to30 = 0;
-
-  const noteWait = (start: number, end: number, level: number): void => {
-    const w = end - start;
-    if (level === 0) waitL0 = Math.max(waitL0, w);
-    if (start < 600) wait0to10 = Math.max(wait0to10, w);
-    else if (start < 1800) wait10to30 = Math.max(wait10to30, w);
-  };
-
-  for (let step = 0; step < totalSteps; step++) {
-    const t = step / STEP_HZ;
-    if (step % tapEvery === 0) {
-      botTurn(game, action);
-      if (action.kind === 'none') {
-        if (waitStart < 0) {
-          waitStart = t;
-          waitLevel = game.level;
-        }
-      } else if (waitStart >= 0) {
-        noteWait(waitStart, t, waitLevel);
-        waitStart = -1;
-      }
-      if (firstBall === null && game.balls.count >= 1) firstBall = t;
-      if (secondBall === null && game.balls.count >= 2) secondBall = t;
-      if (heavyUnlock === null && game.derived.heavyUnlocked) heavyUnlock = t;
-      if (bombUnlock === null && game.derived.bombUnlocked) bombUnlock = t;
+  const now = (): number => g.steps / STEP_HZ + overhead;
+  while (now() < LIMIT_S) {
+    if (g.runPhase === 'summary') {
+      const tierPlayed = g.bannerTier;
+      const bought = treeBot(g);
+      runs.push({
+        tier: tierPlayed,
+        won: g.run.won,
+        duration: (g.steps - runStartStep) / STEP_HZ,
+        start: runStartTime,
+        bought,
+      });
+      overhead += SIM_RUN_OVERHEAD_S;
+      if (g.tier > LAST_TIER) break;
+      g.startRun();
+      runStartStep = g.steps;
+      runStartTime = now();
+      nextTick = g.steps;
+      continue;
     }
-    if (step === 180 * STEP_HZ) ballsAt3 = game.balls.count;
-    const level = game.level;
-    const tier = game.tier;
-    game.step();
-    const now = game.gameTime;
-    if (lastStart === null && game.pixelsLeft <= lastCount && game.pixelsLeft > 0) lastStart = now;
-    if (game.events.clears !== clears) {
-      clears = game.events.clears;
-      segments.push({ level, tier, start: segStart, end: now, last: now - (lastStart ?? now) });
+    if (g.steps >= nextTick) {
+      runBotTurn(g, action);
+      nextTick += TICK_STEPS;
     }
-    if (game.events.rebuilds !== rebuilds) {
-      rebuilds = game.events.rebuilds;
-      segStart = now;
-      lastStart = null;
-      lastCount = Math.ceil(LAST_FRACTION * game.pixelsTotal);
-    }
+    g.step();
+    if (tutorial === null && g.events.clears > clears && g.tier === 0) tutorial = now();
+    clears = g.events.clears;
   }
-  if (waitStart >= 0) noteWait(waitStart, GAME_SECONDS, waitLevel);
-
-  const seg = (level: number, tier: number): Segment | undefined => segments.find((s) => s.level === level && s.tier === tier);
-  const dur = (s: Segment | undefined): number | null => (s ? s.end - s.start : null);
-  const l0 = seg(0, 1);
-  const l1 = seg(1, 1);
-  const g1 = seg(GIFT, 1);
-  const giftTiers: number[] = [];
-  for (let t = 1; t <= TIERS_CHECKED; t++) {
-    const d = dur(seg(LAST, t));
-    if (d === null) break;
-    giftTiers.push(d);
-  }
-  const in_ = (x: number | null, lo: number, hi: number): boolean => x !== null && x >= lo && x <= hi;
-
-  const pass: boolean[] = [];
-  // P1: second ball by 0:15; level 0 cleared 0:25–0:55; lazy clears level 0 by 1:30.
-  pass.push(secondBall !== null && secondBall <= 15 && in_(l0?.end ?? null, 25, 55) && lazy !== null && lazy <= 90);
-  // P2: level 1 takes 1:30–3:00; ≥ 10 balls at 3:00.
-  pass.push(in_(dur(l1), 90, 180) && ballsAt3 >= 10);
-  // P3: Bomb unlocked 1:00–3:00; Heavy 2:30–5:30.
-  pass.push(in_(bombUnlock, 60, 180) && in_(heavyUnlock, 150, 330));
-  // P4: gift tier 1 takes 2:00–4:00; first gift clear 4:00–7:00.
-  pass.push(in_(dur(g1), 120, 240) && in_(g1?.end ?? null, 240, 420));
-  // P5: longest wait ≤ 20 s in level 0, ≤ 45 s in minutes 0–10, ≤ 120 s in 10–30.
-  pass.push(waitL0 <= 20 && wait0to10 <= 45 && wait10to30 <= 120);
-  // P6: last 5% ≤ 15% of the time (levels 0 and 1, gift tiers 1–5).
-  const p6segs = [l0, l1, ...[1, 2, 3, 4, 5].map((t) => seg(LAST, t))];
-  pass.push(p6segs.every((s) => s !== undefined && s.last <= 0.15 * (s.end - s.start)));
-  // P7: gift tier 2 ≥ 90 s; tiers 3–8 each 0.7×–1.6× the previous; none up to 8 over 10 minutes.
-  let p7 = giftTiers.length >= TIERS_CHECKED && giftTiers[1]! >= 90;
-  for (let i = 0; i < TIERS_CHECKED && p7; i++) {
-    if (giftTiers[i]! > 600) p7 = false;
-    if (i >= 2) {
-      const r = giftTiers[i]! / giftTiers[i - 1]!;
-      if (r < 0.7 || r > 1.6) p7 = false;
-    }
-  }
-  pass.push(p7);
-
   return {
     seed,
-    secondBall,
-    level0Clear: l0?.end ?? null,
-    lazyLevel0: lazy,
-    bombUnlock,
-    level1Time: dur(l1),
-    ballsAt3,
-    heavyUnlock,
-    giftT1: dur(g1),
-    firstGiftClear: g1?.end ?? null,
-    giftTiers,
-    segments,
-    waitL0,
-    wait0to10,
-    wait10to30,
-    bombs: game.bomb.launched,
-    finalLevel: game.level,
-    finalTier: game.tier,
-    finalBalls: game.balls.count,
-    pass,
+    tutorial,
+    runs,
+    end: now(),
+    finalTier: g.tier,
+    tree: Int32Array.from(g.tree),
+    secs: (performance.now() - t0) / 1000,
   };
 }
 
-/** Microseconds per fixed step with 300 balls (all basic) at Speed level 15 on the last level. */
-function benchmark(): number {
-  const game = new Game(loadLevelPictures());
-  game.setLevel(LAST);
-  game.tree[NODE_SPEED] = nodeDef(NODE_SPEED).max;
-  game.refreshDerived();
-  game.setBallCounts(MAX_BALLS, 0);
-  for (let i = 0; i < 1200; i++) game.step(); // warm-up
-  const steps = 12000;
-  const t0 = performance.now();
-  for (let i = 0; i < steps; i++) game.step();
-  return ((performance.now() - t0) * 1000) / steps;
+/** Average runs per tier over tiers lo..hi that had at least one run (the unfinished last tier counts too). */
+function runsPerTier(runs: RunRecord[], lo: number, hi: number): number {
+  const counts = new Map<number, number>();
+  for (const r of runs) if (r.tier >= lo && r.tier <= hi) counts.set(r.tier, (counts.get(r.tier) ?? 0) + 1);
+  if (counts.size === 0) return NaN;
+  let sum = 0;
+  for (const c of counts.values()) sum += c;
+  return sum / counts.size;
 }
 
-function pad(s: string, n: number): string {
-  return s.padEnd(n);
+function firstStart(runs: RunRecord[], tier: number): number | null {
+  const r = runs.find((x) => x.tier === tier);
+  return r ? r.start : null;
+}
+
+function failStats(runs: RunRecord[]): { fails: number; followed: number; streak: number } {
+  let fails = 0;
+  let followed = 0;
+  let streak = 0;
+  let cur = 0;
+  for (const r of runs) {
+    if (r.won) {
+      cur = 0;
+      continue;
+    }
+    fails++;
+    if (r.bought > 0) {
+      followed++;
+      cur = 0;
+    } else {
+      cur++;
+      streak = Math.max(streak, cur);
+    }
+  }
+  return { fails, followed, streak };
 }
 
 function main(): void {
   const t0 = performance.now();
   const lazy = runLazy();
-  const results = SEEDS.map((s) => runSeed(s, lazy));
-  const PF = (b: boolean): string => (b ? 'PASS' : 'FAIL');
+  const results = SEEDS.map((s) => runSeed(s));
 
-  console.log(
-    `Bounce Breaker sim – levels ${LEVELS.map((l) => l.id).join(' → ')}, ${GAME_SECONDS / 60} game-minutes per seed, bot every ${AUTOPLAY_TAP_INTERVAL_S} s (summon + Bomb)\n`,
-  );
-  const cols: Array<[string, number]> = [
-    ['seed', 5],
-    ['2nd ball', 9],
-    ['L0 clear', 9],
-    ['lazy L0', 9],
-    ['bomb', 8],
-    ['L1 time', 9],
-    ['balls@3', 8],
-    ['heavy', 8],
-    ['gift T1', 9],
-    ['1st gift', 9],
-    ['bombs', 6],
-    ['end', 10],
-  ];
-  console.log(cols.map(([n, w]) => pad(n, w)).join(''));
   for (const r of results) {
-    const vals = [
-      String(r.seed),
-      fmt(r.secondBall),
-      fmt(r.level0Clear),
-      fmt(r.lazyLevel0),
-      fmt(r.bombUnlock),
-      fmt(r.level1Time),
-      String(r.ballsAt3),
-      fmt(r.heavyUnlock),
-      fmt(r.giftT1),
-      fmt(r.firstGiftClear),
-      String(r.bombs),
-      `L${r.finalLevel} T${r.finalTier} ${r.finalBalls}b`,
-    ];
-    console.log(vals.map((v, i) => pad(v, cols[i]![1])).join(''));
-  }
-
-  console.log('\nLongest wait with nothing affordable');
-  console.log(pad('seed', 5) + pad('level 0', 10) + pad('0-10 min', 10) + '10-30 min');
-  for (const r of results) {
-    console.log(pad(String(r.seed), 5) + pad(`${r.waitL0.toFixed(1)} s`, 10) + pad(`${r.wait0to10.toFixed(1)} s`, 10) + `${r.wait10to30.toFixed(1)} s`);
-  }
-
-  console.log('\nTime per level / gift tier (last 5% of pixels as % of that time)');
-  const heads = ['L0', 'L1', ...Array.from({ length: TIERS_CHECKED }, (_, i) => `L${LAST} T${i + 1}`)];
-  console.log(pad('seed', 5) + heads.map((h) => pad(h, 14)).join(''));
-  for (const r of results) {
-    let line = pad(String(r.seed), 5);
-    const segs = [
-      r.segments.find((s) => s.level === 0),
-      r.segments.find((s) => s.level === 1),
-      ...Array.from({ length: TIERS_CHECKED }, (_, i) => r.segments.find((s) => s.level === LAST && s.tier === i + 1)),
-    ];
-    for (const s of segs) {
-      const d = s ? s.end - s.start : undefined;
-      line += pad(s === undefined || d === undefined ? '-' : `${fmt(d)} (${Math.round((100 * s.last) / d)}%)`, 14);
+    console.log(`\n=== seed ${r.seed}  (sim ${fmt(r.end)}, final tier ${r.finalTier}, ${r.secs.toFixed(1)} s real) ===`);
+    console.log(`tutorial ${fmt(r.tutorial)}   lazy tutorial ${fmt(lazy)}`);
+    const byTier = new Map<number, RunRecord[]>();
+    for (const run of r.runs) {
+      if (!byTier.has(run.tier)) byTier.set(run.tier, []);
+      byTier.get(run.tier)!.push(run);
     }
-    console.log(line);
+    const lines: string[] = [];
+    for (const [tier, list] of [...byTier.entries()].sort((a, b) => a[0] - b[0])) {
+      const durs = list.map((x) => `${x.won ? 'W' : 'F'}${Math.round(x.duration)}${x.bought ? '' : '*'}`).join(' ');
+      lines.push(`T${String(tier).padStart(2)} start ${fmt(list[0]!.start).padStart(7)}  runs ${list.length}  ${durs}`);
+    }
+    console.log(lines.join('\n'));
+    const firstFail = r.runs.find((x) => !x.won && x.tier > 0);
+    const out = r.runs.filter((x) => x.tier > 0);
+    const d30 = out.filter((x) => x.tier <= 30).map((x) => x.duration);
+    const dAll = out.map((x) => x.duration);
+    const f = failStats(r.runs);
+    console.log(
+      `first failed tier ${firstFail ? firstFail.tier : '-'} | runs/tier 1–10 ${runsPerTier(r.runs, 1, 10).toFixed(2)}, 11–20 ${runsPerTier(r.runs, 11, 20).toFixed(2)}, 21–30 ${runsPerTier(r.runs, 21, 30).toFixed(2)}, 31–40 ${runsPerTier(r.runs, 31, 40).toFixed(2)}`,
+    );
+    console.log(
+      `run s (tiers 1–30) min ${Math.min(...d30).toFixed(0)} med ${median(d30).toFixed(0)} max ${Math.max(...d30).toFixed(0)} | (all) min ${Math.min(...dAll).toFixed(0)} med ${median(dAll).toFixed(0)} max ${Math.max(...dAll).toFixed(0)}`,
+    );
+    console.log(`failed runs ${f.fails}, followed by a purchase ${f.followed}, longest no-purchase fail streak ${f.streak}`);
+    console.log(
+      'tree: ' +
+        TREE_NODES.map((n, i) => (i === 0 ? '' : `${n.id} ${r.tree[i]}`))
+          .filter(Boolean)
+          .join(', '),
+    );
   }
 
-  const targets = [
-    'P1 2nd ball <= 0:15, L0 clear 0:25-0:55, lazy L0 <= 1:30',
-    'P2 L1 takes 1:30-3:00, >= 10 balls at 3:00',
-    'P3 Bomb 1:00-3:00, Heavy 2:30-5:30',
-    'P4 gift T1 takes 2:00-4:00, 1st gift clear 4:00-7:00',
-    'P5 wait <= 20 s (L0), <= 45 s (0-10), <= 120 s (10-30)',
-    'P6 last 5% <= 15% (L0, L1, gift T1-T5)',
-    'P7 gift T2 >= 90 s, T3-T8 0.7x-1.6x, all <= 10 min',
-  ];
-  console.log('\n' + pad('target', 60) + SEEDS.map((s) => pad(`s${s}`, 6)).join('') + 'overall');
-  let allPass = true;
-  targets.forEach((name, k) => {
-    const row = results.map((r) => r.pass[k]!);
-    const ok = row.every(Boolean);
-    if (!ok) allPass = false;
-    console.log(pad(name, 60) + row.map((b) => pad(PF(b), 6)).join('') + PF(ok));
+  // ------------------------------------------------------------ targets
+  const checks: Array<[string, boolean, string]> = [];
+  const all = (fn: (r: SeedResult) => boolean): boolean => results.every(fn);
+  const tut = results.map((r) => r.tutorial ?? Infinity);
+  checks.push(['P1', all((r) => (r.tutorial ?? Infinity) <= 45) && lazy !== null && lazy <= 120, `bot ${tut.map(fmt).join(' ')}; lazy ${fmt(lazy)}`]);
+  const t1 = results.map((r) => r.runs.find((x) => x.tier === 1));
+  checks.push([
+    'P2',
+    t1.every((x) => x !== undefined && x.won && x.duration >= 60 && x.duration <= 180),
+    t1.map((x) => (x ? `${x.won ? 'W' : 'F'} ${x.duration.toFixed(0)}s` : '-')).join(', '),
+  ]);
+  const p3 = results.map((r) => {
+    const rs = r.runs.filter((x) => x.tier >= 1 && x.tier <= 20);
+    return { avg: runsPerTier(r.runs, 1, 20), ok: rs.every((x) => x.duration >= 20 && x.duration <= 240), min: Math.min(...rs.map((x) => x.duration)), max: Math.max(...rs.map((x) => x.duration)) };
   });
+  checks.push(['P3', p3.every((x) => x.avg <= 1.2 && x.ok), p3.map((x) => `${x.avg.toFixed(2)} (${x.min.toFixed(0)}–${x.max.toFixed(0)} s)`).join(', ')]);
+  const ff = results.map((r) => r.runs.find((x) => !x.won && x.tier > 0)?.tier ?? null);
+  checks.push(['P4', ff.every((t) => t !== null && t >= 18 && t <= 30), ff.map((t) => t ?? '-').join(', ')]);
+  const p5 = results.map((r) => ({ t30: firstStart(r.runs, 30), avg: runsPerTier(r.runs, 21, 30) }));
+  checks.push([
+    'P5',
+    p5.every((x) => x.t30 !== null && x.t30 >= 45 * 60 && x.t30 <= 90 * 60 && x.avg >= 1.1 && x.avg <= 2.0),
+    p5.map((x) => `T30 ${fmt(x.t30)} / ${x.avg.toFixed(2)}`).join(', '),
+  ]);
+  const p6 = results.map((r) => ({ avg: runsPerTier(r.runs, 31, 40), t33: firstStart(r.runs, 33) }));
+  checks.push(['P6', p6.every((x) => x.avg >= 2.5 && x.t33 !== null), p6.map((x) => `${x.avg.toFixed(2)} / T33 ${fmt(x.t33)}`).join(', ')]);
+  const p7 = results.map((r) => {
+    const rs = r.runs.filter((x) => x.tier > 0);
+    const short = rs.filter((x) => x.duration < 20).length;
+    const le300 = rs.length ? rs.filter((x) => x.duration <= 300).length / rs.length : 0;
+    return { short, le300 };
+  });
+  checks.push(['P7', p7.every((x) => x.short === 0 && x.le300 >= 0.9), p7.map((x) => `<20s ${x.short}, ≤300s ${(x.le300 * 100).toFixed(0)}%`).join(', ')]);
+  const p8 = results.map((r) => failStats(r.runs));
+  checks.push([
+    'P8',
+    p8.every((x) => (x.fails === 0 || x.followed / x.fails >= 0.75) && x.streak < 4),
+    p8.map((x) => `${x.followed}/${x.fails}, streak ${x.streak}`).join('; '),
+  ]);
 
-  const us = benchmark();
+  console.log('\n=== pacing targets ===');
+  for (const [id, ok, detail] of checks) console.log(`${id} ${ok ? 'PASS' : 'FAIL'}  ${detail}`);
   const secs = (performance.now() - t0) / 1000;
-  console.log(`\nStep cost with ${MAX_BALLS} balls (Speed max): ${us.toFixed(1)} µs per fixed step`);
-  console.log(`Sim finished in ${secs.toFixed(1)} s. Overall: ${allPass ? 'PASS' : 'FAIL'}`);
-  if (!allPass) process.exitCode = 1;
+  console.log(`\nTotal ${secs.toFixed(1)} s real (limit 180 s). Ball cap ${MAX_BALLS}.`);
+  const failed = checks.some((c) => !c[1]) || secs > 180;
+  process.exit(failed ? 1 : 0);
 }
 
 main();

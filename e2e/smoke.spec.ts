@@ -1,4 +1,4 @@
-import { expect, frames, game, measure, mid, open, playPoint, SHOTS, snapshot, summon, syncSummon, tap, test, until, type GameApi } from './helpers';
+import { expect, frames, game, measure, mid, open, playPoint, SHOTS, summon, syncSummon, tap, test, until } from './helpers';
 
 test('loads full-screen on a phone in the fresh first-launch state (criteria 1, 11, 17)', async ({ page }) => {
   await open(page, '?seed=42&nosave=1');
@@ -189,43 +189,33 @@ test('taps on the play area, bars and buttons never buy (criterion 9)', async ({
   expect((await game(page)).balls).toBe(1);
 });
 
-test('@smoke autoplay at speed 16 clears level 0 and reaches level 2 within 60 s, saving after each rebuild (criteria 18, 19, 29)', async ({ page }) => {
+test('@smoke autoplay x16 plays the run loop: tutorial, summary, tier 1, reaching tier 2 within 60 s', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, '?autoplay=1&speed=16&seed=1&nosave=1');
+  type Snap = { tier: number; runState: string; bank: number; rescues: number; fps: number; balls: number };
+  const read = (): Promise<Snap> =>
+    page.evaluate(() => {
+      const g = (window as unknown as { __game: Snap }).__game;
+      return { tier: g.tier, runState: g.runState, bank: g.bank, rescues: g.rescues, fps: g.fps, balls: g.balls };
+    });
   const t0 = Date.now();
+  const states = new Set<string>();
   let shot = false;
-  let lastLevel = 0;
-  let saves = 0;
-  for (;;) {
-    const g: GameApi = await game(page);
-    // Camera: whole numbers, never below fit (criterion 4, sampled).
-    expect(Number.isInteger(g.camera.cellPx) && Number.isInteger(g.camera.originX) && Number.isInteger(g.camera.originY)).toBe(true);
-    expect(g.camera.cellPx).toBeGreaterThanOrEqual(g.camera.fitCellPx);
-    if (g.level !== lastLevel) {
-      expect(g.level).toBe(lastLevel + 1);
-      expect(g.camera.mode === 'intro' || g.camera.mode === 'auto').toBe(true);
-      // The game saves right after the rebuild (at most one write per second).
-      await page.waitForFunction((s) => (window as unknown as { __game: { saves: number } }).__game.saves > s, saves, { timeout: 2000 });
-      lastLevel = g.level;
-    }
-    saves = (await game(page)).saves;
-    if (!shot && g.level === 1 && g.progress > 20) {
-      await page.screenshot({ path: `${SHOTS}/game-autoplay-level1.png` });
+  let g = await read();
+  while (g.tier < 2) {
+    states.add(g.runState);
+    if (!shot && g.tier === 1 && g.runState === 'playing' && g.balls >= 5) {
+      await page.screenshot({ path: `${SHOTS}/run-tier1.png` });
       shot = true;
     }
-    if (g.level >= 2) break;
-    expect(Date.now() - t0, 'level 2 within 60 s of real time').toBeLessThan(60_000);
-    await page.waitForTimeout(250);
+    expect(Date.now() - t0, 'tier 2 within 60 s of real time').toBeLessThan(60_000);
+    expect(g.rescues).toBe(0);
+    await page.waitForTimeout(200);
+    g = await read();
   }
-  const g = await game(page);
-  console.log(
-    `Autoplay x16: level 2 after ${((Date.now() - t0) / 1000).toFixed(1)} s real, ${g.gameTime.toFixed(0)} s game time, ${g.balls} balls, bombs ${g.bomb.launched}, FPS ${g.fps}`,
-  );
-  expect(g.levelId).toBe('flower');
-  expect(g.tier).toBe(1);
-  expect(g.picturesCleared).toBe(2);
-  expect(g.rescues).toBe(0);
-  await frames(page, 30);
-  await page.screenshot({ path: `${SHOTS}/game-level2.png` });
-  expect((await snapshot(page)).length).toBeGreaterThanOrEqual(g.balls);
+  console.log(`Autoplay x16: tier ${g.tier} after ${((Date.now() - t0) / 1000).toFixed(1)} s real, bank ${g.bank}, FPS ${g.fps}`);
+  expect(states.has('playing')).toBe(true);
+  expect(g.bank).toBeGreaterThan(0);
+  await frames(page, 10);
+  await page.screenshot({ path: `${SHOTS}/run-tier2.png` });
 });

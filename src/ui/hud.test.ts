@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priceLabel, priceState } from './hud';
+import { COLLAPSE_MARK_PCT, priceLabel, priceState } from './hud';
 
 describe('chip price', () => {
   it('state: FREE and affordable prices are bright, unaffordable and MAX dimmed', () => {
@@ -15,5 +15,11 @@ describe('chip price', () => {
     expect(priceLabel(-1)).toBe('MAX');
     expect(priceLabel(1418)).toBe('1418');
     expect(priceLabel(null)).toBe('');
+  });
+});
+
+describe('progress bar marker', () => {
+  it('sits at the collapse point (90%)', () => {
+    expect(COLLAPSE_MARK_PCT).toBe(90);
   });
 });

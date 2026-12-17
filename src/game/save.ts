@@ -1,12 +1,12 @@
-import { HP_EPSILON, LEVELS, TREE_NODES } from '../config/balance';
-import { CLS_BASIC, CLS_HEAVY, type BallClass } from './economy';
-import { clampLevel, type Game, type GameStats } from './game';
+import { HP_EPSILON, MAX_BALLS, TREE_NODES } from '../config/balance';
+import type { BallClass } from './economy';
+import type { Game, GameStats } from './game';
 import { freshTreeLevels, NODE_ROOT, nodeIndex } from './tree';
 
 /** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 /** Highest tier accepted from a save (keeps tier^TIER_HP_EXPONENT HP finite). */
 const MAX_SAVED_TIER = 1e6;
 
@@ -74,42 +74,98 @@ export class MemorySaveStore implements SaveStore {
   }
 }
 
-/** Save format version 2 (docs/specs/phase2b-camera-summon-levels-sound.md "Save v2"). */
-export interface SaveDataV2 {
-  v: 2;
+/** The run in progress (save v3), or null between runs. */
+export interface SavedRun {
+  mapId: string;
+  tier: number;
+  hp: number[];
+  wallet: number;
+  earned: number;
+  freeLeft: number;
+  boughtBasic: number;
+  boughtHeavy: number;
+  /** [class id, ball HP left] per living ball. */
+  balls: Array<[number, number]>;
+  bombCooldown: number;
+}
+
+/** Save format version 3 (docs/specs/phase2c-runs-economy.md "Save v3"). */
+export interface SaveDataV3 {
+  v: 3;
   savedAt: number;
-  coins: number;
-  /** Index into LEVELS. */
-  level: number;
-  picture: { id: string; tier: number; hp: number[] };
-  balls: { basic: number; heavy: number };
+  bank: number;
+  /** Highest unlocked tier = the tier of the next run. */
+  tier: number;
+  /** Best progress % on that tier. */
+  best: number;
+  tree: Record<string, number>;
+  run: SavedRun | null;
   selected: BallClass;
   seenHeavy: boolean;
   hintDone: boolean;
-  tree: Record<string, number>;
-  /** Game seconds until the Bomb is ready (a bomb in flight is not saved). */
-  bomb: { cooldown: number };
+  hintWearDone: boolean;
+  hint90Done: boolean;
   stats: GameStats;
   settings: { sound: boolean };
 }
 
-/** Snapshot of the game as save data. `now` = ms timestamp (Date.now()). */
-export function serializeSave(game: Game, now: number): SaveDataV2 {
+/**
+ * Snapshot of the game as save data. `now` = ms timestamp (Date.now()).
+ * A run in its win / fail banner is saved as finished (bank, tier and best
+ * already applied, run null), so loading it shows the summary.
+ */
+export function serializeSave(game: Game, now: number): SaveDataV3 {
   const tree: Record<string, number> = {};
   for (let i = 0; i < TREE_NODES.length; i++) if (i !== NODE_ROOT) tree[TREE_NODES[i]!.id] = game.tree[i]!;
+  let bank = game.bank;
+  let tier = game.tier;
+  let best = game.bestProgress;
+  let run: SavedRun | null = null;
+  const phase = game.runPhase;
+  if (phase === 'won-banner') {
+    bank += game.run.earned;
+    tier += 1;
+    best = 0;
+  } else if (phase === 'fail-banner') {
+    bank += game.run.earned;
+    best = Math.max(best, game.run.endProgress);
+  } else if (phase === 'playing') {
+    const b = game.balls;
+    const balls: Array<[number, number]> = [];
+    for (let i = 0; i < b.count; i++) balls.push([b.cls[i]!, b.hp[i]!]);
+    const r = game.run;
+    run = {
+      mapId: game.mapId,
+      tier: game.tier,
+      hp: Array.from(game.board.hp),
+      wallet: game.wallet,
+      earned: r.earned,
+      freeLeft: r.freeLeft,
+      boughtBasic: r.boughtBasic,
+      boughtHeavy: r.boughtHeavy,
+      balls,
+      bombCooldown: game.bomb.active ? 0 : game.bomb.cooldown,
+    };
+  }
+  const stats = { ...game.stats };
+  if (phase === 'won-banner' || phase === 'fail-banner') {
+    stats.runs++;
+    if (phase === 'fail-banner') stats.runsFailed++;
+  }
   return {
-    v: 2,
+    v: 3,
     savedAt: now,
-    coins: game.coins,
-    level: game.level,
-    picture: { id: game.picture.id, tier: game.board.tier, hp: Array.from(game.board.hp) },
-    balls: { basic: game.owned[CLS_BASIC]!, heavy: game.owned[CLS_HEAVY]! },
+    bank,
+    tier,
+    best,
+    tree,
+    run,
     selected: game.selected,
     seenHeavy: game.seenHeavy,
     hintDone: game.hintDone,
-    tree,
-    bomb: { cooldown: game.bomb.active ? 0 : game.bomb.cooldown },
-    stats: { ...game.stats },
+    hintWearDone: game.hintWearDone,
+    hint90Done: game.hint90Done,
+    stats,
     settings: { sound: game.settings.sound },
   };
 }
@@ -130,8 +186,25 @@ export type Migrations = Readonly<Record<number, (o: Obj) => Obj>>;
  * pattern.
  */
 const MIGRATIONS: Migrations = {
-  // v1 was always on the gift (p1): land on its level; levels before it count as done.
-  1: (o) => ({ ...o, v: 2, level: Math.max(0, LEVELS.findIndex((l) => l.id === 'p1')) }),
+  // v1 → v2 (phase 2b) added the level; v3 drops it anyway.
+  1: (o) => ({ ...o, v: 2 }),
+  // v2 → v3 (phase 2c runs): tree, stats, settings and hint flags kept; bank 0, tier 0, no run; coins and balls dropped.
+  2: (o) => ({
+    v: 3,
+    savedAt: o.savedAt,
+    bank: 0,
+    tier: 0,
+    best: 0,
+    tree: o.tree,
+    run: null,
+    selected: o.selected,
+    seenHeavy: o.seenHeavy,
+    hintDone: o.hintDone,
+    hintWearDone: false,
+    hint90Done: false,
+    stats: o.stats,
+    settings: o.settings,
+  }),
 };
 
 export type ParseStatus = 'missing' | 'ok' | 'corrupt' | 'too-new';
@@ -195,18 +268,16 @@ function bool(x: unknown): boolean {
 }
 
 /**
- * Second half of the loading rules: puts a parsed (current-version) save
- * into `game`, field by field. Missing or bad fields take fresh defaults;
- * unknown tree ids are ignored; levels clamped to 0..max; ball counts
- * clamped to a 300 total; bad coins → 0; level clamped; picture id not the
- * level's, or wrong hp length → picture rebuilt at the saved tier (tier 1
- * except on the last level). Balls regroup. A save with 0
- * pixels left is rebuilt one tier higher immediately. Never throws.
+ * Second half of the loading rules (save v3): puts a parsed save into
+ * `game`, field by field. Missing or bad fields take fresh defaults; unknown
+ * tree ids are ignored; levels clamped to 0..max; a run whose tier, map or
+ * hp length does not match is dropped (bank kept). Run null: tier 0 starts
+ * the tutorial run; otherwise the game waits on the summary/tree. Never throws.
  */
 export function applySave(game: Game, data: Obj): void {
   game.reset();
 
-  // Tree first: the selected class and prices depend on it.
+  // Tree first: derived values (ball HP, free balls, prices) depend on it.
   const levels = freshTreeLevels();
   const tree = isObj(data.tree) ? data.tree : {};
   for (const id of Object.keys(tree)) {
@@ -218,42 +289,16 @@ export function applySave(game: Game, data: Obj): void {
   game.tree.set(levels);
   game.refreshDerived();
 
-  game.coins = nonNeg(data.coins);
-
-  // Level and picture. Only the last level is played above tier 1.
-  game.selectLevelForLoad(clampLevel(data.level, game.levelCount));
-  const board = game.board;
-  const pic = isObj(data.picture) ? data.picture : {};
-  const tierRaw = Math.floor(num(pic.tier, 1));
-  const tier = !game.onLastLevel ? 1 : tierRaw >= 1 ? Math.min(tierRaw, MAX_SAVED_TIER) : 1;
-  const hp = pic.hp;
-  const n = board.width * board.height;
-  if (
-    pic.id === game.picture.id &&
-    Array.isArray(hp) &&
-    hp.length === n &&
-    hp.every((v) => typeof v === 'number' && Number.isFinite(v))
-  ) {
-    board.setTier(tier);
-    const vals = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const max = board.maxHp[i]!;
-      const v = hp[i] as number;
-      vals[i] = max === 0 || v <= HP_EPSILON ? 0 : Math.min(v, max);
-    }
-    board.loadHp(vals);
-  } else {
-    board.rebuild(tier);
-  }
-
-  // Balls (counts only; they regroup).
-  const balls = isObj(data.balls) ? data.balls : {};
-  game.setBallCounts(nonNeg(balls.basic), nonNeg(balls.heavy));
+  game.bank = nonNeg(data.bank);
+  const tierRaw = data.tier;
+  game.tier = typeof tierRaw === 'number' && Number.isInteger(tierRaw) && tierRaw >= 0 ? Math.min(tierRaw, MAX_SAVED_TIER) : 0;
+  game.bestProgress = Math.min(100, nonNeg(data.best));
 
   game.selected = 'basic';
   if (data.selected === 'heavy') game.select('heavy');
   game.seenHeavy = bool(data.seenHeavy);
-  game.hintDone = bool(data.hintDone) || game.balls.count > 0;
+  game.hintWearDone = bool(data.hintWearDone);
+  game.hint90Done = bool(data.hint90Done);
 
   const st = isObj(data.stats) ? data.stats : {};
   const s = game.stats;
@@ -261,22 +306,79 @@ export function applySave(game: Game, data: Obj): void {
   s.coinsEarned = nonNeg(st.coinsEarned);
   s.picturesCleared = nonNeg(st.picturesCleared);
   s.ballsBought = nonNeg(st.ballsBought);
+  s.ballsBroken = nonNeg(st.ballsBroken);
   s.bombsLaunched = nonNeg(st.bombsLaunched);
+  s.runs = nonNeg(st.runs);
+  s.runsFailed = nonNeg(st.runsFailed);
   s.taps = nonNeg(st.taps);
   s.playSeconds = nonNeg(st.playSeconds);
 
   const settings = isObj(data.settings) ? data.settings : {};
   game.settings = { sound: settings.sound !== false };
 
-  // Bomb: a bomb in flight is not saved, so it is ready or recharging.
-  const bomb = isObj(data.bomb) ? data.bomb : {};
+  // The run in progress.
+  const run = isObj(data.run) ? data.run : null;
+  const mapId = run && typeof run.mapId === 'string' ? run.mapId : '';
+  const pic = game.pictures.get(mapId);
+  const hp = run ? run.hp : null;
+  const valid =
+    run !== null &&
+    run.tier === game.tier &&
+    pic !== undefined &&
+    mapId === game.mapIdFor(game.tier) &&
+    Array.isArray(hp) &&
+    hp.length === pic.width * pic.height &&
+    hp.every((v) => typeof v === 'number' && Number.isFinite(v)) &&
+    hp.some((v) => (v as number) > HP_EPSILON);
+  if (!valid) {
+    if (game.tier === 0) {
+      game.startRun(); // fresh tutorial run
+    } else {
+      game.startRun();
+      game.runPhase = 'summary'; // the tree with Play / summary is shown; Play starts a fresh run
+      game.balls.clear();
+    }
+    game.hintDone = bool(data.hintDone);
+    return;
+  }
+
+  game.startRun();
+  const board = game.board;
+  const n = board.width * board.height;
+  // Max HP for this tier on this map, to clamp the saved values.
+  game.restoreRun(mapId, new Float64Array(n));
+  const vals = new Float64Array(n);
+  const arr = hp as number[];
+  for (let i = 0; i < n; i++) {
+    const max = game.board.maxHp[i]!;
+    const v = arr[i]!;
+    vals[i] = max === 0 || v <= HP_EPSILON ? 0 : Math.min(v, max);
+  }
+  game.board.loadHp(vals);
+  game.wallet = nonNeg(run.wallet);
+  const r = game.run;
+  r.earned = Math.max(nonNeg(run.earned), 0);
+  r.freeLeft = Math.min(game.derived.freeBalls, Math.floor(nonNeg(run.freeLeft)));
+  r.boughtBasic = Math.floor(nonNeg(run.boughtBasic));
+  r.boughtHeavy = Math.floor(nonNeg(run.boughtHeavy));
+  const balls = Array.isArray(run.balls) ? run.balls : [];
+  const maxHp = game.derived.ballHp;
+  let added = 0;
+  for (const b of balls) {
+    if (added >= MAX_BALLS) break;
+    if (!Array.isArray(b)) continue;
+    const cls = b[0] === 1 && game.derived.heavyUnlocked ? 1 : 0;
+    const left = Math.max(1, Math.min(maxHp, Math.round(num(b[1], maxHp))));
+    game.addLoadedBall(cls, left);
+    added++;
+  }
+  game.regroup();
   if (game.derived.bombUnlocked) {
-    const cd = Math.min(nonNeg(bomb.cooldown), game.derived.bombCooldown);
+    const cd = Math.min(nonNeg(run.bombCooldown), game.derived.bombCooldown);
     game.bomb.startCooldown(cd);
     if (cd > 0) game.bomb.cooldownTotal = game.derived.bombCooldown;
   }
-
-  if (board.pixelsLeft === 0) game.startNextPicture();
+  game.hintDone = bool(data.hintDone) || added > 0;
 }
 
 export type LoadOutcome = ParseStatus;

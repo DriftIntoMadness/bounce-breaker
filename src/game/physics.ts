@@ -16,6 +16,8 @@ export interface HitSink {
   hitCell(i: number, damage: number, cls: number): number;
   /** A ball was found overlapping a solid cell at the start of a step and moved to the start cell. */
   onRescue(): void;
+  /** Ball i lost its last ball HP at (x, y) this sub-step; it is removed after the step. */
+  onBallBroken(i: number, x: number, y: number, cls: number): void;
 }
 
 /** Per-class stats the physics needs, indexed by class id. Owned and updated by the Game. */
@@ -25,6 +27,8 @@ export interface ClassStats {
   half: Float64Array;
   /** 1 = plows through pixels it breaks (Heavy). */
   plows: Uint8Array;
+  /** Ball HP lost per blocked sub-step (1, or 0 when balls do not wear: tutorial, ?wear=0). */
+  wear: number;
 }
 
 // Scratch state for one sub-step (module-level so nothing allocates).
@@ -105,6 +109,9 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
         continue;
       }
       damaged = false;
+      // Wear: every blocked sub-step (bounce on any axis, corner, or a heavy plow) costs exactly 1.
+      const hpLeft = pool.hp[b]! - stats.wear;
+      pool.hp[b] = hpLeft;
       const bx = board.overlapsSolid(nx, y, h);
       const by = board.overlapsSolid(x, ny, h);
       let flipX = false;
@@ -142,6 +149,13 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
       y = ty;
       if (flipX) sx = -sx;
       if (flipY) sy = -sy;
+      if (hpLeft <= 0) {
+        // Broken at the end of this sub-step (the hit that took the last point still dealt its damage).
+        pool.hp[b] = 0;
+        pool.markBroken(b);
+        sink.onBallBroken(b, x, y, cls);
+        break;
+      }
       if (damaged) {
         pool.stall[b] = 0;
       } else if (flipX || flipY) {
@@ -160,6 +174,7 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
     pool.sx[b] = sx;
     pool.sy[b] = sy;
   }
+  pool.removeBroken();
 }
 
 /** True if `removed` HP counts as damage for the stall counter. */

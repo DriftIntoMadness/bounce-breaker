@@ -5,6 +5,10 @@ import { CLS_HEAVY } from '../game/economy';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
 import type { GameLayout } from './layout';
+import { BALL_BREAK_FX_CAPACITY, type RunView } from './runView';
+
+/** What the renderer reads: the Game plus the phase 2c ball HP and break effects. */
+export type RenderGame = Game & Pick<RunView, 'ballBreakFx'> & { readonly balls: { readonly hp: Float32Array }; readonly derived: { readonly ballHp: number } };
 
 export const BG = '#14101f';
 export const FRAME = '#3b3156';
@@ -21,6 +25,28 @@ const RING_COLOR = '#ffd07a';
 const BASIC_DIAMETER = 0.5;
 const HEAVY_DIAMETER = 0.7;
 const BOMB_DIAMETER = 0.6;
+/** Wear stages (spec phase 2c "Readout"): brightness per stage; the last stage also gets a red rim. */
+const WEAR_BRIGHTNESS = [1, 0.85, 0.7, 0.55] as const;
+const WEAR_STAGES = WEAR_BRIGHTNESS.length;
+const WEAR_RIM = '#ff3b30';
+const WEAR_SHADE = ['', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.45)'] as const;
+/** Sprite index of the bomb (after 2 classes × 4 wear stages). */
+const BOMB_SPRITE = 2 * WEAR_STAGES;
+/** Game seconds the break ring takes to shrink to 0. */
+export const BALL_BREAK_RING_S = 0.25;
+
+/**
+ * Wear stage of a ball by HP left / max: 0 above 0.75, 1 from 0.5 to 0.75,
+ * 2 above 0.25 to 0.5, 3 at 0.25 and below.
+ */
+export function wearStage(hpLeft: number, maxHp: number): number {
+  if (!(maxHp > 0)) return 0;
+  const f = hpLeft / maxHp;
+  if (f > 0.75) return 0;
+  if (f >= 0.5) return 1;
+  if (f > 0.25) return 2;
+  return 3;
+}
 
 /**
  * Canvas 2D renderer. The picture lives in a 1-pixel-per-cell offscreen
@@ -56,20 +82,20 @@ export class Renderer {
   private py0 = 0;
   private px1 = 0;
   private py1 = 0;
-  /** Sprites: 0 basic, 1 heavy, 2 bomb. */
+  /** Sprites: class × 4 + wear stage (0–3 basic, 4–7 heavy), then 8 = bomb. */
   private readonly sprites: HTMLCanvasElement[] = [];
-  private readonly spriteHalf = new Float64Array(3);
+  private readonly spriteHalf = new Float64Array(BOMB_SPRITE + 1);
   private spriteCell = -1;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly game: Game,
+    private readonly game: RenderGame,
     private readonly camera: Camera,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.boardCanvas = document.createElement('canvas');
     this.boardCtx = this.boardCanvas.getContext('2d')!;
-    this.sprites.push(document.createElement('canvas'), document.createElement('canvas'), document.createElement('canvas'));
+    for (let k = 0; k <= BOMB_SPRITE; k++) this.sprites.push(document.createElement('canvas'));
     this.useBoard(game.board);
   }
 
@@ -110,12 +136,14 @@ export class Renderer {
 
   private makeSprites(cell: number): void {
     this.spriteCell = cell;
-    this.drawSprite(0, Math.max(2, BASIC_DIAMETER * cell), BASIC_COLOR, null);
-    this.drawSprite(1, Math.max(3, HEAVY_DIAMETER * cell), HEAVY_COLOR, HEAVY_RIM);
-    this.drawSprite(2, Math.max(3, BOMB_DIAMETER * cell), BOMB_COLOR, BOMB_RIM);
+    for (let s = 0; s < WEAR_STAGES; s++) {
+      this.drawSprite(s, Math.max(2, BASIC_DIAMETER * cell), BASIC_COLOR, null, s);
+      this.drawSprite(WEAR_STAGES + s, Math.max(3, HEAVY_DIAMETER * cell), HEAVY_COLOR, HEAVY_RIM, s);
+    }
+    this.drawSprite(BOMB_SPRITE, Math.max(3, BOMB_DIAMETER * cell), BOMB_COLOR, BOMB_RIM, 0);
   }
 
-  private drawSprite(k: number, diameter: number, fill: string, rim: string | null): void {
+  private drawSprite(k: number, diameter: number, fill: string, rim: string | null, stage: number): void {
     const c = this.sprites[k]!;
     const size = Math.ceil(diameter) + 2;
     c.width = size;
@@ -132,6 +160,21 @@ export class Renderer {
       g.arc(size / 2, size / 2, Math.max(0.5, r - 1), 0, Math.PI * 2);
       g.fillStyle = fill;
       g.fill();
+    }
+    if (stage > 0) {
+      // Darken the drawn ball only (85% / 70% / 55% brightness).
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = WEAR_SHADE[stage]!;
+      g.fillRect(0, 0, size, size);
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (stage === WEAR_STAGES - 1) {
+      // 1-device-pixel red rim on the last stage.
+      g.beginPath();
+      g.arc(size / 2, size / 2, Math.max(0.5, r - 0.5), 0, Math.PI * 2);
+      g.lineWidth = 1;
+      g.strokeStyle = WEAR_RIM;
+      g.stroke();
     }
     this.spriteHalf[k] = size / 2;
   }
@@ -255,8 +298,10 @@ export class Renderer {
     const y0 = this.py0;
     const x1 = this.px1;
     const y1 = this.py1;
+    const hpLeft = balls.hp;
+    const maxHp = this.game.derived.ballHp;
     for (let i = 0; i < balls.count; i++) {
-      const c = balls.cls[i] === CLS_HEAVY ? 1 : 0;
+      const c = (balls.cls[i] === CLS_HEAVY ? WEAR_STAGES : 0) + wearStage(hpLeft[i]!, maxHp);
       const hs = half[c]!;
       const x = gx + (px[i]! + (bx[i]! - px[i]!) * alpha) * cell;
       const y = gy + (py[i]! + (by[i]! - py[i]!) * alpha) * cell;
@@ -267,11 +312,12 @@ export class Renderer {
     // Bomb and the explosion ring.
     const bomb = this.game.bomb;
     if (bomb.active) {
-      const hs = half[2]!;
+      const hs = half[BOMB_SPRITE]!;
       const x = gx + (bomb.prevX + (bomb.x - bomb.prevX) * alpha) * cell;
       const y = gy + (bomb.prevY + (bomb.y - bomb.prevY) * alpha) * cell;
-      ctx.drawImage(sprites[2]!, Math.round(x - hs), Math.round(y - hs));
+      ctx.drawImage(sprites[BOMB_SPRITE]!, Math.round(x - hs), Math.round(y - hs));
     }
+    this.drawBreakRings(gx, gy, cell);
     const age = this.game.gameTime - bomb.ringTime;
     if (age >= 0 && age < BOMB_RING_S) {
       const k = age / BOMB_RING_S;
@@ -282,6 +328,34 @@ export class Renderer {
       ctx.arc(gx + bomb.ringX * cell, gy + bomb.ringY * cell, Math.max(0.5, bomb.ringRadius * k * cell), 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Ball breaks: a ring in the ball's colour shrinking from its radius to 0 over BALL_BREAK_RING_S. */
+  private drawBreakRings(gx: number, gy: number, cell: number): void {
+    const fx = this.game.ballBreakFx;
+    const t = this.game.gameTime;
+    const n = Math.min(fx.head, BALL_BREAK_FX_CAPACITY);
+    const ctx = this.ctx;
+    let first = true;
+    for (let j = 0; j < n; j++) {
+      const k = (fx.head - 1 - j) % BALL_BREAK_FX_CAPACITY;
+      // Float32 times can read a hair after gameTime; anything clearly in the future is stale (after a reset).
+      const raw = t - fx.time[k]!;
+      if (raw < -0.01) continue;
+      const age = raw < 0 ? 0 : raw;
+      // Newest first: once one is too old, all earlier ones are too.
+      if (age >= BALL_BREAK_RING_S) break;
+      const heavy = fx.cls[k] === CLS_HEAVY;
+      const r = ((heavy ? HEAVY_DIAMETER : BASIC_DIAMETER) / 2) * (1 - age / BALL_BREAK_RING_S) * cell;
+      if (first) {
+        first = false;
+        ctx.lineWidth = Math.max(1, Math.round(cell / 10));
+      }
+      ctx.strokeStyle = heavy ? HEAVY_RIM : BASIC_COLOR;
+      ctx.beginPath();
+      ctx.arc(gx + fx.x[k]! * cell, gy + fx.y[k]! * cell, Math.max(0.5, r), 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 }

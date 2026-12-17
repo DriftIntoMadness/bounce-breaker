@@ -1,92 +1,90 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BALL_HP,
   BULK_DISCOUNT_PER_LEVEL,
-  COIN_VALUE_PER_LEVEL,
+  COIN_VALUE_MULT_PER_LEVEL,
   HEAVY_DAMAGE_MULT,
   HEAVY_IMPACT_PER_LEVEL,
-  POWER_PER_LEVEL,
+  POWER_MULT_PER_LEVEL,
   SPEED_PER_LEVEL,
+  TOUGHNESS_PER_LEVEL,
   TREE_NODES,
   type TreeNodeId,
 } from '../config/balance';
-import { Game } from '../game/game';
-import { loadPicture } from '../game/picture';
-import { heavyDamage, nodeIndex } from '../game/tree';
-import { picture1 } from '../levels/picture1';
-import { formatMult, nodeEffect } from './treeText';
+import { formatDamage, formatMult, nodeEffect, type TreeTextView } from './treeText';
 
-function gameWith(levels: Partial<Record<TreeNodeId, number>>): Game {
-  const g = new Game(loadPicture(picture1));
-  for (const [id, lv] of Object.entries(levels)) g.tree[nodeIndex(id)] = lv;
-  g.refreshDerived();
-  return g;
+function view(levels: Partial<Record<TreeNodeId, number>>): TreeTextView {
+  return {
+    nodeLevel: (id: string) => levels[id as TreeNodeId] ?? 0,
+    heavyUnlocked: (levels.heavyUnlock ?? 0) > 0,
+  };
 }
 
 const maxOf = (id: TreeNodeId): number => TREE_NODES.find((n) => n.id === id)!.max;
 
-describe('formatMult', () => {
-  it('keeps one or two decimals', () => {
+describe('formatMult / formatDamage', () => {
+  it('formatMult keeps one or two decimals', () => {
     expect(formatMult(1.3)).toBe('1.3');
     expect(formatMult(1)).toBe('1.0');
     expect(formatMult(1.15)).toBe('1.15');
-    expect(formatMult(1.4000000000000001)).toBe('1.4');
+  });
+  it('formatDamage: 2 decimals below 10, then formatNumber', () => {
+    expect(formatDamage(1)).toBe('1.00');
+    expect(formatDamage(1.3924)).toBe('1.39');
+    expect(formatDamage(9.994)).toBe('9.99');
+    expect(formatDamage(12.7)).toBe('12');
+    expect(formatDamage(12345)).toBe('12.3K');
   });
 });
 
-describe('nodeEffect (spec effect lines)', () => {
-  it('Power: "Damage 3 → 4", plus heavy damage once Heavy is unlocked', () => {
-    const p = 1 + 2 * POWER_PER_LEVEL;
-    const n = p + POWER_PER_LEVEL;
-    expect(nodeEffect(gameWith({ power: 2 }), 'power')).toBe(`Damage ${p} → ${n}`);
-    expect(nodeEffect(gameWith({ power: 2, heavyUnlock: 1, heavyImpact: 2 }), 'power')).toBe(
-      `Damage ${p} → ${n} · Heavy ${heavyDamage(p, 2)} → ${heavyDamage(n, 2)}`,
-    );
-  });
-
-  // Golden: the literal examples in docs/specs/phase2-core.md (they also guard the rounding/formatting).
-  // Skipped (visibly) if balance.ts no longer matches the numbers the spec examples were written for.
+describe('nodeEffect (spec phase 2c panel lines)', () => {
+  // Golden: the literal examples in docs/specs/phase2c-runs-economy.md, valid with the spec numbers.
   const specNumbers =
-    POWER_PER_LEVEL === 1 &&
+    POWER_MULT_PER_LEVEL === 1.18 &&
+    COIN_VALUE_MULT_PER_LEVEL === 1.08 &&
+    BALL_HP === 60 &&
+    TOUGHNESS_PER_LEVEL === 0.1 &&
     HEAVY_DAMAGE_MULT === 3 &&
-    HEAVY_IMPACT_PER_LEVEL === 0.1 &&
-    SPEED_PER_LEVEL === 0.06 &&
-    COIN_VALUE_PER_LEVEL === 0.1 &&
-    BULK_DISCOUNT_PER_LEVEL === 0.95;
-  it.skipIf(!specNumbers)('golden: matches the spec examples with the spec numbers', () => {
-    expect(nodeEffect(gameWith({ power: 2 }), 'power')).toBe('Damage 3 → 4');
-    expect(nodeEffect(gameWith({ power: 2, heavyUnlock: 1, heavyImpact: 2 }), 'power')).toBe('Damage 3 → 4 · Heavy 10 → 14');
-    expect(nodeEffect(gameWith({ speed: 2 }), 'speed')).toBe('Speed +12% → +18%');
-    expect(nodeEffect(gameWith({ coinValue: 3 }), 'coinValue')).toBe('Coins ×1.3 → ×1.4');
-    expect(nodeEffect(gameWith({ coinValue: 1, bulk: 2 }), 'bulk')).toBe('Ball prices ×0.90 → ×0.86');
-    expect(nodeEffect(gameWith({ power: 1 }), 'heavyUnlock')).toBe('Unlocks Heavy balls: 3× damage, plows through');
-    expect(nodeEffect(gameWith({ power: 2, heavyUnlock: 1, heavyImpact: 2 }), 'heavyImpact')).toBe('Heavy damage 10 → 11');
+    HEAVY_IMPACT_PER_LEVEL === 0.1;
+  it.skipIf(!specNumbers)('golden: matches the spec examples', () => {
+    expect(nodeEffect(view({ power: 1 }), 'power')).toBe('Damage 1.18 → 1.39');
+    expect(nodeEffect(view({ coinValue: 1 }), 'coinValue')).toBe('Coins ×1.08 → ×1.17');
+    expect(nodeEffect(view({}), 'toughness')).toBe('Ball HP 60 → 66');
+    expect(nodeEffect(view({ toughness: 3 }), 'toughness')).toBe('Ball HP 78 → 84');
+    expect(nodeEffect(view({}), 'extraBall')).toBe('Free balls 1 → 2');
+    // Heavy damage = damage × 3 × (1 + 0.1 × impact): Power 1, Impact 2 → 1.18 × 3 × 1.2 = 4.248.
+    expect(nodeEffect(view({ power: 1, heavyUnlock: 1, heavyImpact: 2 }), 'heavyImpact')).toBe('Heavy damage 4.25 → 4.60');
+    expect(nodeEffect(view({ power: 1, heavyUnlock: 1, heavyImpact: 2 }), 'power')).toBe(
+      'Damage 1.18 → 1.39 · Heavy 4.25 → 5.01',
+    );
+    // Bomb damage = damage × 5 × (1 + 0.25 × Blast Power): Power 0, Blast 2 → 7.5.
+    expect(nodeEffect(view({ bombUnlock: 1, blastPower: 2 }), 'blastPower')).toBe('Bomb damage 7.50 → 8.75');
   });
 
-  it('Speed, Coin Value, Bulk Discount', () => {
+  it('Speed and Cheaper Balls', () => {
     const pct = (l: number): number => Math.round(SPEED_PER_LEVEL * l * 100);
-    expect(nodeEffect(gameWith({ speed: 2 }), 'speed')).toBe(`Speed +${pct(2)}% → +${pct(3)}%`);
-    expect(nodeEffect(gameWith({ coinValue: 3, bulk: 2 }), 'coinValue')).toBe(
-      `Coins ×${formatMult(1 + 3 * COIN_VALUE_PER_LEVEL)} → ×${formatMult(1 + 4 * COIN_VALUE_PER_LEVEL)}`,
-    );
-    expect(nodeEffect(gameWith({ coinValue: 1, bulk: 2 }), 'bulk')).toBe(
+    expect(nodeEffect(view({ speed: 2 }), 'speed')).toBe(`Speed +${pct(2)}% → +${pct(3)}%`);
+    expect(nodeEffect(view({ coinValue: 1, bulk: 2 }), 'bulk')).toBe(
       `Ball prices ×${(BULK_DISCOUNT_PER_LEVEL ** 2).toFixed(2)} → ×${(BULK_DISCOUNT_PER_LEVEL ** 3).toFixed(2)}`,
     );
   });
 
-  it('Heavy Balls and Heavy Impact', () => {
-    expect(nodeEffect(gameWith({ power: 1 }), 'heavyUnlock')).toBe(
-      `Unlocks Heavy balls: ${HEAVY_DAMAGE_MULT}× damage, plows through`,
-    );
-    const p = 1 + 2 * POWER_PER_LEVEL;
-    expect(nodeEffect(gameWith({ power: 2, heavyUnlock: 1, heavyImpact: 2 }), 'heavyImpact')).toBe(
-      `Heavy damage ${heavyDamage(p, 2)} → ${heavyDamage(p, 3)}`,
-    );
+  it('no value is floored (damage grows from Power 1)', () => {
+    const line = nodeEffect(view({ power: 2 }), 'power');
+    expect(line).not.toBe('Damage 1.00 → 1.00');
+    expect(line).toBe(`Damage ${formatDamage(POWER_MULT_PER_LEVEL ** 2)} → ${formatDamage(POWER_MULT_PER_LEVEL ** 3)}`);
   });
 
   it('maxed nodes show only the current value', () => {
     const lv = maxOf('speed');
-    expect(nodeEffect(gameWith({ speed: lv }), 'speed')).toBe(`Speed +${Math.round(SPEED_PER_LEVEL * lv * 100)}%`);
-    expect(nodeEffect(gameWith({ power: 1, heavyUnlock: 1 }), 'heavyUnlock')).toBe('Heavy balls unlocked');
-    expect(nodeEffect(gameWith({}), 'root').length).toBeGreaterThan(0);
+    expect(nodeEffect(view({ speed: lv }), 'speed')).toBe(`Speed +${Math.round(SPEED_PER_LEVEL * lv * 100)}%`);
+    expect(nodeEffect(view({ extraBall: maxOf('extraBall') }), 'extraBall')).toMatch(/^Free balls \d+$/);
+    expect(nodeEffect(view({ toughness: maxOf('toughness') }), 'toughness')).toMatch(/^Ball HP \d+$/);
+    expect(nodeEffect(view({ power: 5, heavyUnlock: 1 }), 'heavyUnlock')).toBe('Heavy balls unlocked');
+    expect(nodeEffect(view({}), 'root').length).toBeGreaterThan(0);
+  });
+
+  it('every node has a line', () => {
+    for (const n of TREE_NODES) expect(nodeEffect(view({}), n.id).length).toBeGreaterThan(0);
   });
 });

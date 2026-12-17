@@ -5,9 +5,20 @@ import type { Camera, CameraMode } from './camera';
 import type { FrameStats } from './frameStats';
 import type { GameLayout, Rect } from './layout';
 import type { Screen } from './overlays';
+import type { RunPhase, RunView } from './runView';
 import type { AudioState, SoundEngine, SoundName } from './sound';
 
 export type LastSummonResult = 'bought' | 'too-poor' | 'max' | null;
+
+/** Run state as reported to tests: the game's run phase, or 'tree' while the tree screen is open. */
+export type RunState = RunPhase | 'tree';
+
+/** What the debug API reads: the Game plus the phase 2c run API and saved run stats. */
+export type DebugGame = Game &
+  RunView & {
+    readonly balls: { readonly hp: Float32Array };
+    readonly stats: { readonly runs: number; readonly runsFailed: number; readonly ballsBroken: number };
+  };
 
 export interface DebugLayout {
   cssWidth: number;
@@ -18,12 +29,20 @@ export interface DebugLayout {
   bottomBar: Rect;
   buttons: {
     pause: Rect;
-    tree: Rect;
+    /** No tree button during runs since phase 2c (the tree opens from the summary). */
+    tree: Rect | null;
     chipBasic: Rect;
     chipHeavy: Rect | null;
     summon: Rect;
     bomb: Rect | null;
     zoom: Rect | null;
+    /** Summary Upgrade / Next tier (Try again); null while the summary is not shown. */
+    summaryUpgrade: Rect | null;
+    summaryNext: Rect | null;
+    /** Tree screen "Play Tier T"; null while the tree is not shown. */
+    treePlay: Rect | null;
+    /** Pause menu "End run"; null while the pause menu is not shown and on tier 0. */
+    endRun: Rect | null;
   };
   messageRect: Rect;
   bombMessageRect: Rect | null;
@@ -55,13 +74,36 @@ export interface DebugApi {
   steps: number;
   paused: boolean;
   screen: Screen;
+  runState: RunState;
+  /** Alias of `wallet`. */
   coins: number;
+  wallet: number;
+  bank: number;
+  /** Best progress % on the current tier. */
+  best: number;
   balls: number;
+  /** Living balls per class (same as ballsAlive). */
   ballsByClass: { basic: number; heavy: number };
+  ballsAlive: { basic: number; heavy: number };
+  /** Max HP of new balls this run. */
+  ballHp: number;
+  /** Total HP of the current tier's picture. */
+  budget: number;
+  run: {
+    earned: number;
+    freeLeft: number;
+    boughtBasic: number;
+    boughtHeavy: number;
+    alive: number;
+    lastBombGrace: number | null;
+  };
+  events: { ballsBroken: number; runEnds: number };
+  stats: { runs: number; runsFailed: number; ballsBroken: number };
   selected: BallClass;
   nextPrice: { basic: number | null; heavy: number | null };
-  level: number;
-  levelCount: number;
+  mapId: string;
+  mapIndex: number;
+  /** Alias of mapId (phase 2b name). */
   levelId: string;
   tier: number;
   picturesCleared: number;
@@ -72,6 +114,9 @@ export interface DebugApi {
   bannerVisible: boolean;
   tree: Record<Exclude<TreeNodeId, 'root'>, number>;
   derived: {
+    damage: number;
+    ballHp: number;
+    freeBalls: number;
     damageBasic: number;
     damageHeavy: number;
     speedBasic: number;
@@ -107,11 +152,13 @@ export interface DebugApi {
   audio: { state: AudioState; voices: number; dropped: number; played: Record<SoundName, number> };
   layout: DebugLayout | null;
   ballsSnapshot(): BallSnapshot[];
+  /** HP left of every living ball (allocates; tests only). */
+  ballHpLeft(): number[];
   pixelHp(col: number, row: number): number;
   debugPinch(factor: number): void;
 }
 
-export function createDebugApi(game: Game, seed: number, sound: SoundEngine, pinch: (f: number) => void): DebugApi {
+export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine, pinch: (f: number) => void): DebugApi {
   const tree = {} as DebugApi['tree'];
   for (const n of TREE_NODES) if (n.id !== 'root') tree[n.id] = 0;
   return {
@@ -123,15 +170,25 @@ export function createDebugApi(game: Game, seed: number, sound: SoundEngine, pin
     steps: 0,
     paused: false,
     screen: 'game',
+    runState: 'playing',
     coins: 0,
+    wallet: 0,
+    bank: 0,
+    best: 0,
     balls: 0,
     ballsByClass: { basic: 0, heavy: 0 },
+    ballsAlive: { basic: 0, heavy: 0 },
+    ballHp: 0,
+    budget: 0,
+    run: { earned: 0, freeLeft: 0, boughtBasic: 0, boughtHeavy: 0, alive: 0, lastBombGrace: null },
+    events: { ballsBroken: 0, runEnds: 0 },
+    stats: { runs: 0, runsFailed: 0, ballsBroken: 0 },
     selected: 'basic',
     nextPrice: { basic: 0, heavy: null },
-    level: 0,
-    levelCount: game.levelCount,
+    mapId: '',
+    mapIndex: -1,
     levelId: '',
-    tier: 1,
+    tier: 0,
     picturesCleared: 0,
     pixelsTotal: 0,
     pixelsLeft: 0,
@@ -140,6 +197,9 @@ export function createDebugApi(game: Game, seed: number, sound: SoundEngine, pin
     bannerVisible: false,
     tree,
     derived: {
+      damage: 0,
+      ballHp: 0,
+      freeBalls: 0,
       damageBasic: 0,
       damageHeavy: 0,
       speedBasic: 0,
@@ -189,40 +249,67 @@ export function createDebugApi(game: Game, seed: number, sound: SoundEngine, pin
     audio: { state: sound.state, voices: 0, dropped: 0, played: sound.played },
     layout: null,
     ballsSnapshot: () => game.ballsSnapshot(),
+    ballHpLeft: () => Array.from(game.balls.hp.subarray(0, game.balls.count)),
     pixelHp: (col, row) => game.pixelHp(col, row),
     debugPinch: pinch,
   };
 }
 
 /** Copies the game, camera and audio state into the API object (no allocations). */
-export function syncDebugApi(api: DebugApi, game: Game, stats: FrameStats, camera: Camera, sound: SoundEngine): void {
+export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, camera: Camera, sound: SoundEngine): void {
   api.fps = stats.fps;
   api.frames = stats.frames;
   api.frameMs = stats.frameMs;
   api.gameTime = game.gameTime;
   api.steps = game.steps;
-  api.coins = game.coins;
+  api.runState = api.screen === 'tree' ? 'tree' : game.runPhase;
+  api.wallet = game.wallet;
+  api.coins = game.wallet;
+  api.bank = game.bank;
+  api.best = game.bestProgress;
   api.balls = game.balls.count;
-  api.ballsByClass.basic = game.owned[0]!;
-  api.ballsByClass.heavy = game.owned[1]!;
+  const alive = game.ballsAlive;
+  api.ballsByClass.basic = alive.basic;
+  api.ballsByClass.heavy = alive.heavy;
+  api.ballsAlive.basic = alive.basic;
+  api.ballsAlive.heavy = alive.heavy;
+  api.ballHp = game.derived.ballHp;
+  api.budget = game.board.totalMaxHp;
+  const run = game.run;
+  const ar = api.run;
+  ar.earned = run.earned;
+  ar.freeLeft = run.freeLeft;
+  ar.boughtBasic = run.boughtBasic;
+  ar.boughtHeavy = run.boughtHeavy;
+  ar.alive = game.totalBalls;
+  ar.lastBombGrace = run.lastBombGrace;
+  api.events.ballsBroken = game.events.ballsBroken;
+  api.events.runEnds = game.events.runEnds;
+  api.stats.runs = game.stats.runs;
+  api.stats.runsFailed = game.stats.runsFailed;
+  api.stats.ballsBroken = game.stats.ballsBroken;
   api.selected = game.selected;
   api.nextPrice.basic = game.nextPrice('basic');
   api.nextPrice.heavy = game.nextPrice('heavy');
-  api.level = game.level;
-  api.levelId = game.levelId;
+  api.mapId = game.mapId;
+  api.mapIndex = game.mapIndex;
+  api.levelId = game.mapId;
   api.tier = game.tier;
   api.picturesCleared = game.stats.picturesCleared;
   api.pixelsTotal = game.pixelsTotal;
   api.pixelsLeft = game.pixelsLeft;
   api.progress = game.progress;
   api.collapsing = game.collapsing;
-  api.bannerVisible = game.bannerVisible;
+  api.bannerVisible = game.runPhase === 'won-banner' || game.runPhase === 'fail-banner';
   for (let i = 0; i < TREE_NODES.length; i++) {
     const id = TREE_NODES[i]!.id;
     if (id !== 'root') api.tree[id] = game.tree[i]!;
   }
   const d = game.derived;
   const ad = api.derived;
+  ad.damage = d.damage;
+  ad.ballHp = d.ballHp;
+  ad.freeBalls = d.freeBalls;
   ad.damageBasic = d.damageBasic;
   ad.damageHeavy = d.damageHeavy;
   ad.speedBasic = d.speedBasic;
@@ -281,7 +368,7 @@ export function syncDebugApi(api: DebugApi, game: Game, stats: FrameStats, camer
 /** The zoom button rect of the current layout (shown or not). */
 let zoomRect: Rect | null = null;
 
-/** Layout as reported to tests (made on resize only). */
+/** Layout as reported to tests (made on resize only; the screen buttons are filled by setScreenRects). */
 export function debugLayout(l: GameLayout): DebugLayout {
   zoomRect = l.buttons.zoom;
   return {
@@ -291,8 +378,34 @@ export function debugLayout(l: GameLayout): DebugLayout {
     playArea: l.playArea,
     topBar: l.topBar,
     bottomBar: l.bottomBar,
-    buttons: { ...l.buttons },
+    buttons: { ...l.buttons, tree: null, summaryUpgrade: null, summaryNext: null, treePlay: null, endRun: null },
     messageRect: l.messageRect,
     bombMessageRect: l.bombMessageRect,
   };
+}
+
+/** CSS-px rect of a shown element, or null when it (or a parent) is hidden. Allocates: screen changes and resizes only. */
+export function measure(e: HTMLElement): Rect | null {
+  if (e.hidden || e.getClientRects().length === 0) return null;
+  const r = e.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  return { x: r.x, y: r.y, w: r.width, h: r.height };
+}
+
+/** Elements behind the screen buttons in `layout.buttons`. */
+export interface ScreenButtons {
+  summaryUpgrade: HTMLElement;
+  summaryNext: HTMLElement;
+  treePlay: HTMLElement;
+  endRun: HTMLElement;
+}
+
+/** Re-measures the summary / tree / pause buttons (call after a screen change or resize). */
+export function setScreenRects(api: DebugApi, els: ScreenButtons): void {
+  const b = api.layout?.buttons;
+  if (!b) return;
+  b.summaryUpgrade = measure(els.summaryUpgrade);
+  b.summaryNext = measure(els.summaryNext);
+  b.treePlay = measure(els.treePlay);
+  b.endRun = measure(els.endRun);
 }

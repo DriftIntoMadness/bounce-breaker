@@ -1,19 +1,22 @@
 /**
- * Phase 2 debug URL parameters (on top of seed / autoplay / speed from
- * src/core/debug.ts). Spec: docs/specs/phase2-core.md "Debug URL parameters".
- *   coins=N  – start with N coins (applied after loading the save)
- *   balls=N  – set the basic ball count to N (capped by the game), then regroup
- *   tier=N   – start the picture at tier N with full HP
+ * Debug URL parameters (on top of seed / autoplay / speed from
+ * src/core/debug.ts). Spec: docs/specs/phase2c-runs-economy.md section 6.
+ *   tier=N   – start a fresh run on tier N (sets the highest tier to N; 0 = tutorial)
+ *   bank=N   – set the bank
+ *   coins=N  – set the wallet of the current run
+ *   balls=N  – summon N basic balls at the run start (free, full HP)
+ *   wear=0   – balls never wear (screenshots, FPS tests)
  *   nosave=1 – do not load or write any save
- *   level=N  – start at level N (clamped) with full HP at tier 1 (phase 2b)
- *   bomb=1   – unlock the Bomb (phase 2b)
- * A missing or unusable value is null (= not set).
+ *   bomb=1   – unlock the Bomb
+ * A missing or unusable value is null (= not set). `level=N` is gone (phase 2c).
  */
 export interface GameParams {
   coins: number | null;
+  bank: number | null;
   balls: number | null;
   tier: number | null;
-  level: number | null;
+  /** false when `wear=0`. */
+  wear: boolean;
   nosave: boolean;
   bomb: boolean;
 }
@@ -30,13 +33,13 @@ function readNumber(p: URLSearchParams, key: string, min: number): number | null
 export function parseGameParams(search: string): GameParams {
   const p = new URLSearchParams(search);
   const balls = readNumber(p, 'balls', 0);
-  const tier = readNumber(p, 'tier', 1);
-  const level = readNumber(p, 'level', -Infinity);
+  const tier = readNumber(p, 'tier', 0);
   return {
     coins: readNumber(p, 'coins', 0),
+    bank: readNumber(p, 'bank', 0),
     balls: balls === null ? null : Math.floor(balls),
     tier: tier === null ? null : Math.floor(tier),
-    level: level === null ? null : Math.floor(level),
+    wear: p.get('wear') !== '0',
     nosave: p.get('nosave') === '1',
     bomb: p.get('bomb') === '1',
   };

@@ -90,4 +90,24 @@ describe('SoundEngine (criteria 30–33)', () => {
     expect(e.state).toBe('running');
     expect(e.play('summon', 100)).toBe(true);
   });
+
+  it('ballBreak: 60 ms min gap, not limited by the hit/break voice cap', () => {
+    const e = engine();
+    e.unlock();
+    expect(e.play('ballBreak', 0)).toBe(true);
+    expect(e.play('ballBreak', 59)).toBe(false);
+    expect(e.play('ballBreak', 60)).toBe(true);
+    expect(e.played.ballBreak).toBe(2);
+    expect(e.voices).toBe(0);
+  });
+
+  it('ballBreak recipe: about 0.11 s long, peak near 0.10', () => {
+    const rate = 22050;
+    const data = renderRecipe(RECIPES.ballBreak, rate);
+    expect(data.length).toBeLessThan(rate * 0.13);
+    let peak = 0;
+    for (const v of data) peak = Math.max(peak, Math.abs(v));
+    expect(peak).toBeGreaterThan(0.08);
+    expect(peak).toBeLessThanOrEqual(0.1);
+  });
 });

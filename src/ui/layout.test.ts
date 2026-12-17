@@ -26,7 +26,7 @@ describe('computeLayout', () => {
     it(`fits ${w}x${h}@${dpr}: buttons ≥ 44 px inside their bars, no overlaps`, () => {
       const l = make(w, h, dpr, NO_INSETS, true, true);
       const b = l.buttons;
-      const all = [b.pause, b.tree, b.chipBasic, b.chipHeavy!, b.summon, b.bomb!, b.zoom];
+      const all = [b.pause, b.chipBasic, b.chipHeavy!, b.summon, b.bomb!, b.zoom];
       for (const r of all) {
         expect(r.w).toBeGreaterThanOrEqual(44);
         expect(r.h).toBeGreaterThanOrEqual(44);
@@ -34,9 +34,8 @@ describe('computeLayout', () => {
       expect(b.chipBasic.w).toBeGreaterThanOrEqual(120);
       expect(b.chipBasic.h).toBeGreaterThanOrEqual(56);
       expect(inside(b.pause, l.topBar)).toBe(true);
-      for (const r of [b.tree, b.chipBasic, b.chipHeavy!, b.summon, b.bomb!]) expect(inside(r, l.bottomBar)).toBe(true);
+      for (const r of [b.chipBasic, b.chipHeavy!, b.summon, b.bomb!]) expect(inside(r, l.bottomBar)).toBe(true);
       expect(inside(b.zoom, l.playArea)).toBe(true);
-      expect(overlaps(b.chipHeavy!, b.tree)).toBe(false);
       expect(overlaps(b.chipBasic, b.chipHeavy!)).toBe(false);
       expect(overlaps(b.summon, b.bomb!)).toBe(false);
       expect(overlaps(l.coins, l.progress)).toBe(false);

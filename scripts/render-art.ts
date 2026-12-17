@@ -1,36 +1,72 @@
 // Renders every picture in src/levels to PNG previews in qa/art/ and checks
-// the art requirements from docs/specs/phase2-core.md ("Requirements for picture 1").
+// the art requirements per picture (RULES below; p1 from docs/specs/phase2-core.md
+// "Requirements for picture 1", p0/p2 from the level 0-2 brief).
 // No image libraries: PNGs are written directly with Node's zlib (same approach as make-icons.mjs).
 // Run with: npm run render-art
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { PictureDef } from '../src/levels/types';
-import { picture1 } from '../src/levels/picture1';
+import { LEVELS } from '../src/levels';
 
 type Rgb = [number, number, number];
 
 /** Every picture to preview, in level order. */
-const PICTURES: PictureDef[] = [picture1];
+const PICTURES: PictureDef[] = LEVELS;
 
-/** Extra hard requirements per picture id (the economy depends on them). */
+/** Extra hard requirements per picture id (the economy depends on them). Ranges are inclusive. */
 interface PictureRules {
-  width: number;
-  height: number;
+  width: [number, number];
+  height: [number, number];
   pixels: [number, number];
-  totalHp: [number, number];
+  /** Omit when the total is free (reported only). */
+  totalHp?: [number, number];
   allowedHp: number[];
-  outlineHp: number;
-  softCount: [number, number];
+  /** HP every silhouette pixel must have (any of these), or null when no outline is required. */
+  outlineHp: number[] | null;
+  /** Number of HP-1 pixels, or omit for no limit. */
+  softCount?: [number, number];
+  /** HP-1 pixels must lie within this Chebyshev distance of S, or null for anywhere. */
+  softRadius: number | null;
+  /** S within this many cells of the grid centre. */
+  startMaxOffset: number;
+  paletteSize: [number, number];
 }
 const RULES: Record<string, PictureRules> = {
+  // Level 0, tutorial: tiny, HP 1 and 2 only.
+  p0: {
+    width: [8, 12],
+    height: [10, 14],
+    pixels: [50, 70],
+    allowedHp: [1, 2],
+    outlineHp: null,
+    softRadius: null,
+    startMaxOffset: 1,
+    paletteSize: [3, 5],
+  },
+  // Level 1.
+  p2: {
+    width: [18, 22],
+    height: [24, 28],
+    pixels: [300, 420],
+    allowedHp: [1, 2, 3, 6, 9],
+    outlineHp: [6, 9],
+    softCount: [15, 30],
+    softRadius: 3,
+    startMaxOffset: 2,
+    paletteSize: [4, 7],
+  },
+  // Level 2, the gift box.
   p1: {
-    width: 28,
-    height: 36,
+    width: [28, 28],
+    height: [36, 36],
     pixels: [750, 850],
     totalHp: [5000, 6000],
     allowedHp: [1, 3, 6, 9, 12],
-    outlineHp: 12,
+    outlineHp: [12],
     softCount: [30, 50],
+    softRadius: 3,
+    startMaxOffset: 2,
+    paletteSize: [4, 8],
   },
 };
 
@@ -38,8 +74,6 @@ const CELL_PX = 16;
 const BG: Rgb = [0x14, 0x10, 0x1f];
 const FRAME: Rgb = [0x3b, 0x31, 0x56];
 const WHITE: Rgb = [0xff, 0xff, 0xff];
-const SOFT_RADIUS = 3; // HP-1 cells must be within this Chebyshev distance of S
-const START_MAX_OFFSET = 2; // S within this many cells of the grid centre
 const DIM_BRIGHTNESS = 0.55; // in-game brightness of a pixel at ~0 HP
 const OUT_DIR = 'qa/art';
 
@@ -154,9 +188,12 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
   let totalHp = 0;
   let softCount = 0;
 
+  const rules: PictureRules | undefined = RULES[pic.id];
+
   // Palette.
   const keys = Object.keys(palette);
-  if (keys.length < 4 || keys.length > 8) errors.push(`palette has ${keys.length} entries, needs 4 to 8`);
+  const [palMin, palMax] = rules?.paletteSize ?? [4, 8];
+  if (keys.length < palMin || keys.length > palMax) errors.push(`palette has ${keys.length} entries, needs ${palMin} to ${palMax}`);
   for (const key of keys) {
     const entry = palette[key];
     if (!/^[A-Za-z0-9]$/.test(key) || key === 'S') errors.push(`palette key '${key}' must be one letter or digit, not 'S' or '.'`);
@@ -200,8 +237,9 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
   const off = Math.hypot(s.x - cx, s.y - cy);
-  if (off > START_MAX_OFFSET) {
-    errors.push(`S at (${s.x}, ${s.y}) is ${off.toFixed(2)} cells from the centre (${cx}, ${cy}), max ${START_MAX_OFFSET}`);
+  const startMax = rules?.startMaxOffset ?? 2;
+  if (off > startMax) {
+    errors.push(`S at (${s.x}, ${s.y}) is ${off.toFixed(2)} cells from the centre (${cx}, ${cy}), max ${startMax}`);
   }
 
   // Soft area: all 8 neighbours of S are HP 1, every HP-1 cell near S.
@@ -212,10 +250,13 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
       }
     }
   }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (hpAt(x, y) === 1 && Math.max(Math.abs(x - s.x), Math.abs(y - s.y)) > SOFT_RADIUS) {
-        errors.push(`HP-1 pixel at (${x}, ${y}) is more than ${SOFT_RADIUS} cells from S`);
+  const softRadius = rules ? rules.softRadius : 3;
+  if (softRadius !== null) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (hpAt(x, y) === 1 && Math.max(Math.abs(x - s.x), Math.abs(y - s.y)) > softRadius) {
+          errors.push(`HP-1 pixel at (${x}, ${y}) is more than ${softRadius} cells from S`);
+        }
       }
     }
   }
@@ -240,30 +281,32 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
   }
 
   // Picture-specific rules.
-  const rules = RULES[pic.id];
+  const inRange = (v: number, [lo, hi]: [number, number]): boolean => v >= lo && v <= hi;
+  const fmt = ([lo, hi]: [number, number]): string => (lo === hi ? `${lo}` : `${lo}-${hi}`);
   if (rules) {
-    if (width !== rules.width || height !== rules.height) {
-      errors.push(`size is ${width} x ${height}, needs ${rules.width} x ${rules.height}`);
+    if (!inRange(width, rules.width) || !inRange(height, rules.height)) {
+      errors.push(`size is ${width} x ${height}, needs ${fmt(rules.width)} x ${fmt(rules.height)}`);
     }
     if (pixels < rules.pixels[0] || pixels > rules.pixels[1]) {
       errors.push(`${pixels} pixels, needs ${rules.pixels[0]}-${rules.pixels[1]}`);
     }
-    if (totalHp < rules.totalHp[0] || totalHp > rules.totalHp[1]) {
-      errors.push(`total base HP ${totalHp}, needs ${rules.totalHp[0]}-${rules.totalHp[1]}`);
+    if (rules.totalHp && !inRange(totalHp, rules.totalHp)) {
+      errors.push(`total base HP ${totalHp}, needs ${fmt(rules.totalHp)}`);
     }
     for (const k of keys) {
       if (!rules.allowedHp.includes(palette[k].hp)) {
         errors.push(`palette '${k}' hp ${palette[k].hp} not allowed (use ${rules.allowedHp.join(', ')})`);
       }
     }
-    if (softCount < rules.softCount[0] || softCount > rules.softCount[1]) {
-      errors.push(`${softCount} HP-1 pixels, needs ${rules.softCount[0]}-${rules.softCount[1]}`);
+    if (rules.softCount && !inRange(softCount, rules.softCount)) {
+      errors.push(`${softCount} HP-1 pixels, needs ${fmt(rules.softCount)}`);
     }
     // Outline: every pixel touching the outside (empty cell other than S, or the grid edge) is outline HP.
+    const outline = rules.outlineHp;
     let bad = 0;
-    for (let y = 0; y < height; y++) {
+    for (let y = 0; y < height && outline; y++) {
       for (let x = 0; x < width; x++) {
-        if (!isPixel(at(x, y)) || hpAt(x, y) === rules.outlineHp) continue;
+        if (!isPixel(at(x, y)) || outline.includes(hpAt(x, y))) continue;
         const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
           const nx = x + dx;
           const ny = y + dy;
@@ -272,7 +315,7 @@ function validate(pic: PictureDef): { errors: string[]; warnings: string[]; stat
         });
         if (edge) {
           bad++;
-          if (bad <= 5) errors.push(`silhouette pixel (${x}, ${y}) has HP ${hpAt(x, y)}, outline needs HP ${rules.outlineHp}`);
+          if (bad <= 5) errors.push(`silhouette pixel (${x}, ${y}) has HP ${hpAt(x, y)}, outline needs HP ${outline.join(' or ')}`);
         }
       }
     }

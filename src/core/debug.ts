@@ -18,6 +18,7 @@ export function parseDebugOptions(search: string, fallbackSeed: number): DebugOp
   return {
     seed: p.has('seed') && Number.isFinite(seedRaw) ? Math.floor(seedRaw) >>> 0 : fallbackSeed >>> 0,
     autoplay: p.get('autoplay') === '1',
-    speed: p.has('speed') && Number.isFinite(speedRaw) ? Math.min(16, Math.max(1, speedRaw)) : 1,
+    // Infinity clamps to 16; NaN (garbage) falls back to 1.
+    speed: p.has('speed') && !Number.isNaN(speedRaw) ? Math.min(16, Math.max(1, speedRaw)) : 1,
   };
 }

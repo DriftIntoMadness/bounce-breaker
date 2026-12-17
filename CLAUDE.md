@@ -37,7 +37,9 @@ Debug URL parameters (for QA): `?seed=42&autoplay=1&speed=4`.
 ## Architecture (current)
 
 - `index.html` – full-screen portrait canvas, no zoom/scroll/selection
-- `src/main.ts` – phase 1 placeholder screen, input, loop, exposes `window.__game` stats for e2e
+- `src/main.ts` – phase 1 placeholder screen: canvas sizing (ResizeObserver, device pixels), single `pointerdown` input, fixed-step loop, exposes `window.__game` stats for e2e
+- `src/placeholder-layout.ts` – placeholder-only layout (replaced in phase 2)
+- `src/core/loop.ts` – `FixedStepClock`: 120 Hz fixed timestep, `speed` = more steps per frame, max 8×speed steps/frame, leftover dropped
 - `src/core/layout.ts` – integer cell-size fitting
 - `src/core/rng.ts` – seeded RNG (mulberry32)
 - `src/core/debug.ts` – parses `seed`, `autoplay`, `speed` URL params
@@ -53,11 +55,18 @@ Debug URL parameters (for QA): `?seed=42&autoplay=1&speed=4`.
 ## Progress
 
 ### Done
-- Phase 1 (in progress): skeleton, PWA manifest + icons, check/lint/unit/e2e scripts, deploy workflow, team files.
+- **Phase 1 (2026-12-17)**: Vite + TS canvas placeholder, PWA manifest + icons, check/lint/unit/e2e scripts, seeded RNG + debug URL params, fixed-step loop, crisp DPR-aware canvas, Pages deploy workflow, team files. QA PASS (2 rounds), review APPROVE. Live: https://driftintomadness.github.io/bounce-breaker/
 
 ### Next
-- Phase 1: push, confirm Pages deploy, user opens the link on his phone.
-- Phase 2: playable core (one level, Damage/Ball HP/Speed upgrades, coins, round end, shop, save).
+- Waiting for the user to open the link on his phone (end of phase 1 checkpoint).
+- Phase 2: playable core (one level, Damage/Ball HP/Speed upgrades, coins, round end, shop, save). Start with game-designer spec in docs/specs/.
 
-### Known issues
-- None yet.
+### Known issues / to handle later (from phase 1 review)
+- Phase 2: keep physics in fixed game units (cells), convert to pixels only when drawing, so a resize or browser zoom never changes physics state (the placeholder rescales the ball position on resize and drifts on desktop zoom).
+- Phase 2: HUD must respect top/left/right safe areas too (`--safe-top` etc., like `--safe-bottom` in `src/style.css`); notches can overlap with `viewport-fit=cover`.
+- Phase 2: namespace localStorage keys (`bounce-breaker:save`); the `driftintomadness.github.io` origin is shared by all of the account's Pages sites.
+- Phase 2/5: web (PWA) and the Capacitor app are different origins, so saves won't carry over between them; decide in the SaveStore spec.
+- Phase 5: set `android.minWebViewVersion` >= 84 in `capacitor.config` (ResizeObserver with device-pixel-content-box) or guard `typeof ResizeObserver`.
+- Phase 5: `env(safe-area-inset-*)` can read 0 in edge-to-edge Android WebViews; verify on a device and use Capacitor's safe-area values if needed.
+- No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.
+- Dev server URL is `http://<ip>:5173/bounce-breaker/` (not `/`).

@@ -1,3 +1,8 @@
+:root {
+  /* Read by main.ts so the footer stays above the gesture bar / home indicator. */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 html,
 body {
   margin: 0;

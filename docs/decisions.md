@@ -2,6 +2,14 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-17 – On very slow phones (below ~15 FPS) the game runs in slow motion instead of skipping ahead.**
+  Why: the fixed 120 Hz clock runs at most 8 × speed steps per frame and drops the rest. Catching up would freeze the phone further ("spiral of death") and let a fast ball skip through pixels. Don't "fix" this.
+  Undo: raise the cap in `src/core/loop.ts`.
+
+- **2026-12-17 – No devicePixelRatio cap.**
+  Why: the canvas always matches the physical screen, so cells stay whole device pixels and crisp; a cap would blur them. Cost is about 18 MB on a 1440x3200 phone.
+  Undo: cap `dpr` in `src/main.ts` sizing.
+
 - **2026-12-17 – `.claude/settings.json` has only the "deny" list from TEAM_SETUP.md, not the "allow" list.**
   Why: Claude won't loosen its own permission settings, even on request. The deny list (no force-push, no repo deletion, no visibility change, no release deletion) only adds safety.
   Undo: the user can add the allow list himself, or pick a more permissive mode in the app's permission picker.

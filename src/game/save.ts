@@ -7,7 +7,7 @@ import { freshTreeLevels, NODE_ROOT, nodeIndex } from './tree';
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
 export const SAVE_VERSION = 1;
-/** Highest tier accepted from a save (keeps tier³ HP finite). */
+/** Highest tier accepted from a save (keeps tier^TIER_HP_EXPONENT HP finite). */
 const MAX_SAVED_TIER = 1e6;
 
 /** Where the save JSON lives. Phase 2: localStorage; phase 5: Capacitor Preferences; phase 6: cloud. */
@@ -114,11 +114,16 @@ export function saveToJson(game: Game, now: number): string {
 
 type Obj = Record<string, unknown>;
 
+/** MIGRATIONS[n] turns a version-n save object into version n+1. */
+export type Migrations = Readonly<Record<number, (o: Obj) => Obj>>;
+
 /**
- * Migrations: MIGRATIONS[n] turns a version-n object into version n+1.
- * Add one per format change; never break old saves.
+ * Migrations: MIGRATIONS[n] turns a version-n object into version n+1
+ * (it must set `v` to n + 1). Add one per format change and bump
+ * SAVE_VERSION; never break old saves. See save.test.ts "migrations" for the
+ * pattern.
  */
-const MIGRATIONS: Record<number, (o: Obj) => Obj> = {};
+const MIGRATIONS: Migrations = {};
 
 export type ParseStatus = 'missing' | 'ok' | 'corrupt' | 'too-new';
 
@@ -134,8 +139,11 @@ function isObj(x: unknown): x is Obj {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
 }
 
-/** First half of the loading rules: JSON, version check, migrations. Never throws. */
-export function parseSave(raw: string | null): ParsedSave {
+/**
+ * First half of the loading rules: JSON, version check, migrations. Never throws.
+ * `migrations` / `version` are injectable for tests only.
+ */
+export function parseSave(raw: string | null, migrations: Migrations = MIGRATIONS, version: number = SAVE_VERSION): ParsedSave {
   if (raw === null) return { status: 'missing', data: null, backupSuffix: null };
   let o: unknown;
   try {
@@ -146,13 +154,19 @@ export function parseSave(raw: string | null): ParsedSave {
   if (!isObj(o) || typeof o.v !== 'number' || !Number.isInteger(o.v) || o.v < 1) {
     return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
   }
-  if (o.v > SAVE_VERSION) return { status: 'too-new', data: null, backupSuffix: `backup-v${o.v}` };
+  if (o.v > version) return { status: 'too-new', data: null, backupSuffix: `backup-v${o.v}` };
   let cur: Obj = o;
   try {
-    while ((cur.v as number) < SAVE_VERSION) {
-      const m = MIGRATIONS[cur.v as number];
+    while ((cur.v as number) < version) {
+      const from = cur.v as number;
+      const m = migrations[from];
       if (!m) return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
-      cur = m(cur);
+      const next: unknown = m(cur);
+      // A migration that does not move the version forward would loop forever: treat as corrupt.
+      if (!isObj(next) || typeof next.v !== 'number' || !Number.isInteger(next.v) || next.v <= from || next.v > version) {
+        return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
+      }
+      cur = next;
     }
   } catch {
     return { status: 'corrupt', data: null, backupSuffix: 'corrupt' };
@@ -270,6 +284,12 @@ export async function loadGame(store: SaveStore, game: Game): Promise<LoadOutcom
     try {
       applySave(game, parsed.data);
     } catch {
+      // Keep the only copy before starting fresh: the next autosave overwrites the main key.
+      try {
+        await store.backup('corrupt', raw!);
+      } catch {
+        // Storage full or unavailable: still start fresh, never crash.
+      }
       game.reset();
       return 'corrupt';
     }

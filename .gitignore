@@ -28,8 +28,6 @@ Thumbs.db
 .claude/settings.local.json
 
 # Test output
-qa/screenshots/
-qa/art/
+qa/
 test-results/
 playwright-report/
-qa/explore*

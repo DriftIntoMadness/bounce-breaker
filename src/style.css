@@ -235,7 +235,9 @@ button {
   color: var(--coin);
   white-space: nowrap;
 }
-.chip-price.maxed {
+/* Bright when FREE or affordable; dimmed when unaffordable or MAX. */
+.chip-price[data-state='unaffordable'],
+.chip-price[data-state='max'] {
   color: var(--muted);
 }
 .chip-new {

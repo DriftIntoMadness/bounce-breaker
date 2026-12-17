@@ -19,6 +19,16 @@ export function priceLabel(price: number | null): string {
   return formatNumber(price);
 }
 
+/** Colour state of a chip price (`data-state` on `.chip-price`): bright when free or affordable, dimmed otherwise. */
+export type PriceState = '' | 'free' | 'affordable' | 'unaffordable' | 'max';
+
+export function priceState(price: number | null, coins: number): PriceState {
+  if (price === null) return '';
+  if (price < 0) return 'max';
+  if (price === 0) return 'free';
+  return coins >= price ? 'affordable' : 'unaffordable';
+}
+
 interface Chip {
   cls: BallClass;
   root: HTMLButtonElement;
@@ -27,6 +37,7 @@ interface Chip {
   badge: HTMLElement;
   lastCount: number;
   lastPrice: number | null | undefined;
+  lastState: PriceState | null;
   lastSelected: boolean | null;
   lastNew: boolean | null;
 }
@@ -102,7 +113,7 @@ export class Hud {
       const badge = el('span', 'chip-new', b, STR.newLabel);
       badge.hidden = true;
       b.hidden = cls === 'heavy';
-      return { cls, root: b, count, price, badge, lastCount: -1, lastPrice: undefined, lastSelected: null, lastNew: null };
+      return { cls, root: b, count, price, badge, lastCount: -1, lastPrice: undefined, lastState: null, lastSelected: null, lastNew: null };
     });
 
     this.hint = el('div', 'hint', parent, STR.hint);
@@ -157,7 +168,11 @@ export class Hud {
       if (price !== chip.lastPrice) {
         chip.lastPrice = price;
         setText(chip.price, priceLabel(price));
-        chip.price.classList.toggle('maxed', price !== null && price < 0);
+      }
+      const state = priceState(price, game.coins);
+      if (state !== chip.lastState) {
+        chip.lastState = state;
+        chip.price.dataset.state = state;
       }
       const selected = game.selected === chip.cls;
       if (selected !== chip.lastSelected) {
@@ -192,6 +207,7 @@ export class Hud {
     for (const c of this.chips) {
       c.lastCount = -1;
       c.lastPrice = undefined;
+      c.lastState = null;
       c.lastSelected = null;
       c.lastNew = null;
     }

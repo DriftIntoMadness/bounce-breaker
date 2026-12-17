@@ -40,7 +40,7 @@ export function ballPrice(cls: number, owned: number, priceMult: number): number
   return Math.max(1, Math.round(HEAVY_BALL_BASE * HEAVY_BALL_GROWTH ** owned * priceMult));
 }
 
-/** Pixel max HP multiplier at a tier: tier^3. */
+/** Pixel max HP multiplier at a tier: tier^TIER_HP_EXPONENT. */
 export function tierHpMult(tier: number): number {
   return tier ** TIER_HP_EXPONENT;
 }

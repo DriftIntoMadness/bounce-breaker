@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { MAX_BALLS } from '../config/balance';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LAUNCH_ANGLE_DEG, MAX_BALLS } from '../config/balance';
 import { picture1 } from '../levels/picture1';
 import type { Direction } from './direction';
 import { CLS_BASIC, CLS_HEAVY, HALF_SIZE } from './economy';
@@ -183,4 +183,195 @@ describe('no tunnelling (criterion 12)', () => {
     expect(g.events.rescues).toBe(0);
     expect(g.stats.picturesCleared).toBeGreaterThan(0);
   }, 60000);
+});
+
+describe('rescue of non-finite balls', () => {
+  it('a NaN or infinite position is moved to the start-cell centre, keeping its velocity', () => {
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      const g = makeGame(28, 36, 14, 18);
+      g.balls.add(CLS_BASIC, 10, 10, dir(-1, 1, 30));
+      g.balls.x[0] = bad;
+      g.step();
+      expect(g.events.rescues).toBe(1);
+      expect(g.balls.prevX[0]).toBe(g.board.startX);
+      expect(g.balls.prevY[0]).toBe(g.board.startY);
+      expect(Number.isFinite(g.balls.x[0])).toBe(true);
+      expect(g.balls.sx[0]).toBe(-1);
+      expect(g.balls.sy[0]).toBe(1);
+      expect(g.balls.angle[0]).toBe(30);
+      // Keeps moving normally afterwards.
+      for (let i = 0; i < 200; i++) g.step();
+      expect(g.events.rescues).toBe(1);
+      expect(g.board.overlapsSolid(g.balls.x[0]!, g.balls.y[0]!, HALF_SIZE[CLS_BASIC]!)).toBe(false);
+    }
+  });
+
+  it('a NaN y is rescued too', () => {
+    const g = makeGame(28, 36, 14, 18);
+    g.balls.add(CLS_BASIC, 10, 10, dir(1, 1, 45));
+    g.balls.y[0] = NaN;
+    g.step();
+    expect(g.events.rescues).toBe(1);
+    expect(g.balls.prevY[0]).toBe(g.board.startY);
+  });
+
+  it('a non-finite velocity is rescued with the default launch direction at class speed', () => {
+    for (const breakIt of [
+      (g: Game) => g.balls.setAngle(0, NaN),
+      (g: Game) => {
+        g.balls.sx[0] = Infinity;
+      },
+      (g: Game) => {
+        g.balls.sy[0] = NaN;
+      },
+    ]) {
+      const g = makeGame(28, 36, 14, 18);
+      g.balls.add(CLS_BASIC, 10, 10, dir(-1, 1, 30));
+      breakIt(g);
+      g.step();
+      expect(g.events.rescues).toBe(1);
+      expect(g.balls.prevX[0]).toBe(g.board.startX);
+      expect(g.balls.prevY[0]).toBe(g.board.startY);
+      expect(g.balls.sx[0]).toBe(1);
+      expect(g.balls.sy[0]).toBe(-1);
+      expect(g.balls.angle[0]).toBe(DEFAULT_LAUNCH_ANGLE_DEG);
+      const b = g.ballsSnapshot()[0]!;
+      expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(g.derived.speedBasic, 12);
+      expect(Number.isFinite(g.balls.x[0])).toBe(true);
+      expect(Number.isFinite(g.balls.y[0])).toBe(true);
+    }
+  });
+});
+
+describe('heavy plow diagonal fallback', () => {
+  const H = 0.35;
+  /** Heavy ball just left of column 6 and above row 6, moving down-right at 45°: one sub-step reaches both. */
+  const X0 = 6 - H - 0.01;
+  const Y0 = 6 - H - 0.01;
+
+  /** Game with the given pixels (HP each); records the cells hit during every step. */
+  function setup(pixels: Array<[number, number, number]>): { g: Game; hitsPerStep: number[][] } {
+    const g = makeGame(12, 12, 2, 2, pixels.map(([c, r]) => [c, r]), 1);
+    for (const [c, r, hp] of pixels) g.board.hp[r * 12 + c] = hp;
+    unlockHeavy(g);
+    const hitsPerStep: number[][] = [];
+    const real = g.hitCell.bind(g);
+    vi.spyOn(g, 'hitCell').mockImplementation((i, dmg) => {
+      hitsPerStep[hitsPerStep.length - 1]!.push(i);
+      return real(i, dmg);
+    });
+    g.balls.add(CLS_HEAVY, X0, Y0, dir(1, 1, 45));
+    return { g, hitsPerStep };
+  }
+
+  function step(s: { g: Game; hitsPerStep: number[][] }): void {
+    s.hitsPerStep.push([]);
+    s.g.step();
+  }
+
+  function expectNoDoubleHits(hitsPerStep: number[][]): void {
+    for (const hits of hitsPerStep) expect(new Set(hits).size).toBe(hits.length);
+  }
+
+  it('one step of the heavy ball is a single sub-step (test premise)', () => {
+    const { g } = setup([]);
+    expect(g.derived.speedHeavy / 120).toBeLessThanOrEqual(0.25);
+  });
+
+  it('plows through x while the diagonal pixel survives → flips y only and never overlaps', () => {
+    const s = setup([
+      [6, 5, 1], // x side: breaks
+      [6, 6, 1e9], // diagonal: survives
+    ]);
+    const g = s.g;
+    step(s);
+    expect(g.pixelHp(6, 5)).toBe(0);
+    expect(g.pixelHp(6, 6)).toBe(1e9 - g.derived.damageHeavy);
+    expect(g.balls.sx[0]).toBe(1);
+    expect(g.balls.sy[0]).toBe(-1);
+    expect(g.balls.x[0]).toBeGreaterThan(X0); // kept moving in x
+    expect(g.balls.y[0]).toBe(Y0); // no move along the flipped axis
+    for (let i = 0; i < 2000; i++) {
+      step(s);
+      expect(g.board.overlapsSolid(g.balls.x[0]!, g.balls.y[0]!, H)).toBe(false);
+    }
+    expect(g.events.rescues).toBe(0);
+    expectNoDoubleHits(s.hitsPerStep);
+  });
+
+  it('plows through y while the diagonal pixel survives → flips x only', () => {
+    const s = setup([
+      [5, 6, 1], // y side: breaks
+      [6, 6, 1e9], // diagonal: survives
+    ]);
+    const g = s.g;
+    step(s);
+    expect(g.pixelHp(5, 6)).toBe(0);
+    expect(g.balls.sx[0]).toBe(-1);
+    expect(g.balls.sy[0]).toBe(1);
+    expect(g.balls.x[0]).toBe(X0);
+    expect(g.balls.y[0]).toBeGreaterThan(Y0);
+    expect(g.board.overlapsSolid(g.balls.x[0]!, g.balls.y[0]!, H)).toBe(false);
+    expectNoDoubleHits(s.hitsPerStep);
+  });
+
+  it('plows through both axes with a breaking diagonal → continues straight', () => {
+    const s = setup([
+      [6, 5, 1],
+      [5, 6, 1],
+      [6, 6, 1],
+    ]);
+    const g = s.g;
+    step(s);
+    expect(g.pixelHp(6, 5)).toBe(0);
+    expect(g.pixelHp(5, 6)).toBe(0);
+    expect(g.pixelHp(6, 6)).toBe(0);
+    expect(g.balls.sx[0]).toBe(1);
+    expect(g.balls.sy[0]).toBe(1);
+    expect(g.balls.x[0]).toBeGreaterThan(X0);
+    expect(g.balls.y[0]).toBeGreaterThan(Y0);
+    expect(g.board.overlapsSolid(g.balls.x[0]!, g.balls.y[0]!, H)).toBe(false);
+    expect(s.hitsPerStep[0]!.sort((a, b) => a - b)).toEqual([5 * 12 + 6, 6 * 12 + 5, 6 * 12 + 6]);
+  });
+
+  it('plows through both axes while the diagonal survives → bounces on one axis without overlapping', () => {
+    const s = setup([
+      [6, 5, 1],
+      [5, 6, 1],
+      [6, 6, 1e9],
+    ]);
+    const g = s.g;
+    step(s);
+    expect(g.pixelHp(6, 6)).toBe(1e9 - g.derived.damageHeavy);
+    expect(g.balls.sx[0]! * g.balls.sy[0]!).toBe(-1); // exactly one axis flipped
+    expect(g.board.overlapsSolid(g.balls.x[0]!, g.balls.y[0]!, H)).toBe(false);
+    expectNoDoubleHits(s.hitsPerStep);
+  });
+
+  it('no cell takes damage twice in one sub-step (one heavy ball on picture 1: HP 1–6 break, 9–12 survive)', () => {
+    const g = new Game(loadPicture(picture1));
+    unlockHeavy(g);
+    g.tree[NODE_SPEED] = 15;
+    g.refreshDerived();
+    expect(g.derived.speedHeavy / 120).toBeLessThanOrEqual(0.25); // one sub-step per step
+    g.setBallCounts(0, 1);
+    let stepHits: number[] = [];
+    let doubles = 0;
+    let hits = 0;
+    const real = g.hitCell.bind(g);
+    vi.spyOn(g, 'hitCell').mockImplementation((i, dmg) => {
+      if (stepHits.includes(i)) doubles++;
+      stepHits.push(i);
+      hits++;
+      return real(i, dmg);
+    });
+    for (let s = 0; s < 30000; s++) {
+      stepHits = [];
+      g.step();
+    }
+    expect(hits).toBeGreaterThan(400);
+    expect(g.stats.pixelsBroken).toBeGreaterThan(100);
+    expect(doubles).toBe(0);
+    expect(g.events.rescues).toBe(0);
+  });
 });

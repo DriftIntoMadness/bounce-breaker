@@ -11,6 +11,7 @@ import {
 } from '../config/balance';
 import {
   computeDerived,
+  heavyDamage,
   freshTreeLevels,
   isNodeUnlocked,
   makeDerived,
@@ -124,5 +125,35 @@ describe('skill tree', () => {
     expect(d.coinMult).toBeCloseTo(1 + COIN_VALUE_PER_LEVEL * 3, 12);
     expect(d.priceMult).toBeCloseTo(BULK_DISCOUNT_PER_LEVEL ** 2, 12);
     expect(d.heavyUnlocked).toBe(true);
+  });
+});
+
+/** A short decimal constant as an exact fraction [num, den] (den a power of 10). */
+function toFraction(v: number): [bigint, bigint] {
+  let den = 1;
+  while (Math.abs(v * den - Math.round(v * den)) > 1e-9 * den && den < 1e12) den *= 10;
+  return [BigInt(Math.round(v * den)), BigInt(den)];
+}
+
+/** floor(power × HEAVY_DAMAGE_MULT × (1 + HEAVY_IMPACT_PER_LEVEL × impact)) in exact integer arithmetic. */
+function exactHeavyDamage(power: number, impact: number): number {
+  const [mn, md] = toFraction(HEAVY_DAMAGE_MULT);
+  const [in_, id] = toFraction(HEAVY_IMPACT_PER_LEVEL);
+  const num = BigInt(power) * mn * (id + in_ * BigInt(impact));
+  const den = md * id;
+  return Number(num / den); // all non-negative, so BigInt division = floor
+}
+
+describe('heavyDamage is exact (no float floor error)', () => {
+  it('Power 15, Heavy Impact 4 matches the exact value from the balance constants', () => {
+    expect(heavyDamage(15, 4)).toBe(exactHeavyDamage(15, 4));
+  });
+
+  it('matches exact rational arithmetic for Power 1–101 × Heavy Impact 0–100', () => {
+    let wrong = 0;
+    for (let p = 1; p <= 101; p++) {
+      for (let lv = 0; lv <= 100; lv++) if (heavyDamage(p, lv) !== exactHeavyDamage(p, lv)) wrong++;
+    }
+    expect(wrong).toBe(0);
   });
 });

@@ -19,9 +19,9 @@ Complete beginner: has never coded or used git. He plays builds on his Android p
 - `npm run e2e` – Playwright, Pixel 7 portrait viewport, plays the built game, screenshots to `qa/screenshots/`, logs average FPS
 - `npm test` – unit tests only (Vitest, `src/**/*.test.ts`)
 - `npm run icons` – regenerate PWA icons from the pixel grid in `scripts/make-icons.mjs`
-- Later: `npm run sim` (balance simulator, phase 4), `npm run render-art` (level previews to `qa/art/`)
+- `npm run sim` – balance simulator (bot plays 60 game-min × 5 seeds, checks pacing targets P1–P7)
+- `npm run render-art` – validates pictures and writes PNG previews to `qa/art/`
 
-Debug URL parameters (for QA): `?seed=42&autoplay=1&speed=4`.
 
 ## Tech rules (decided, don't change without asking)
 
@@ -29,23 +29,27 @@ Debug URL parameters (for QA): `?seed=42&autoplay=1&speed=4`.
 - Capacitor for Android (phase 5). GitHub Actions does all building and deploying.
 - Pixel art: whole-number cell sizes, `imageSmoothingEnabled = false`, handle `devicePixelRatio`.
 - No allocations inside the game loop. Cap particles (~600). Target 60 FPS on a mid-range phone.
-- Game logic lives in `src/core/` (and later `src/game/`) as plain functions/classes with unit tests; rendering and input stay separate so logic can run headless (tests, simulator).
+- Game logic lives in `src/game/` (plus `src/core/`) as plain functions/classes with unit tests, no DOM; rendering and input live in `src/ui/`, so logic runs headless (tests, simulator). Never copy numbers out of `src/config/balance.ts`.
 - All randomness goes through `Rng` (`src/core/rng.ts`) seeded from the URL `seed` parameter, so runs are reproducible.
 - Save data only through the `SaveStore` interface (phase 2). Never break old saves: version + migrations.
 - Vite `base` is `/bounce-breaker/` for GitHub Pages; `--mode capacitor` uses `./`.
 
 ## Architecture (current)
 
-- `index.html` – full-screen portrait canvas, no zoom/scroll/selection
-- `src/main.ts` – phase 1 placeholder screen: canvas sizing (ResizeObserver, device pixels), single `pointerdown` input, fixed-step loop, exposes `window.__game` stats for e2e
-- `src/placeholder-layout.ts` – placeholder-only layout (replaced in phase 2)
-- `src/core/loop.ts` – `FixedStepClock`: 120 Hz fixed timestep, `speed` = more steps per frame, max 8×speed steps/frame, leftover dropped
-- `src/core/layout.ts` – integer cell-size fitting
-- `src/core/rng.ts` – seeded RNG (mulberry32)
-- `src/core/debug.ts` – parses `seed`, `autoplay`, `speed` URL params
-- `public/manifest.webmanifest`, `public/icons/` – PWA ("Add to Home screen")
-- `e2e/` – Playwright tests; `playwright.config.ts` builds and serves on port 4173
+Headless logic (no DOM) is separated from the browser layer so tests and the simulator run the real rules.
+
+- `src/config/balance.ts` – every tunable number (owned by the game designer; tune with `npm run sim`)
+- `src/game/` – headless game logic, fully unit-tested. Start with `src/game/README.md` (API). `game.ts` (Game: step, tapBuy, buyNode, select, reset), `physics.ts` (box collision in grid units, mirror bounces, heavy plow, stall nudge), `board.ts`/`balls.ts` (typed arrays), `economy.ts`, `tree.ts`, `picture.ts` (loader/validator), `save.ts` (SaveStore, LocalSaveStore key `bounce-breaker:save`, v1 + migrations), `autosave.ts`, `bot.ts` (autoplay policy shared with sim), `format.ts`, `cellColor.ts`
+- `src/levels/` – pictures as text grids (`types.ts` = PictureDef, `picture1.ts` = gift box). Owned by the pixel artist; preview with `npm run render-art` → `qa/art/`
+- `src/ui/` – browser layer: `app.ts` (frame loop, input, save wiring, debug params, bot), `renderer.ts` (canvas; offscreen 1-px-per-cell board scaled by whole-number cell size; ball sprites), `hud.ts`, `treeScreen.ts`, `overlays.ts` (pause/settings/reset, HTML in `#ui`), `layout.ts`, `canvasSize.ts` (ResizeObserver device pixels), `safeArea.ts`, `debugApi.ts` (`window.__game`)
+- `src/text/strings.ts` – all player-facing text (owned by the writer)
+- `src/core/` – `loop.ts` (FixedStepClock: 120 Hz, speed = more steps, max 8×speed steps/frame, leftover dropped), `rng.ts` (seeded), `debug.ts`, `layout.ts`
+- `src/main.ts` – entry point; `index.html` – canvas `#game` + UI root `#ui`
+- `scripts/sim.ts` (`npm run sim`, pacing targets P1–P7), `scripts/render-art.ts`, `scripts/make-icons.mjs`
+- `e2e/` – Playwright (Pixel 7 portrait); `helpers.ts` fails tests on console errors
 - `.github/workflows/deploy.yml` – on push to `main`: check + e2e, then deploy `dist/` to GitHub Pages
+
+Debug URL params: `seed`, `speed` (1–16), `autoplay=1`, `coins=N`, `balls=N`, `tier=N`, `nosave=1`.
 
 ## GitHub
 
@@ -57,9 +61,11 @@ Debug URL parameters (for QA): `?seed=42&autoplay=1&speed=4`.
 ### Done
 - **Phase 1 (2026-12-17)**: Vite + TS canvas placeholder, PWA manifest + icons, check/lint/unit/e2e scripts, seeded RNG + debug URL params, fixed-step loop, crisp DPR-aware canvas, Pages deploy workflow, team files. QA PASS (2 rounds), review APPROVE. Live: https://driftintomadness.github.io/bounce-breaker/
 
+- **Phase 2 (2026-12-17)**: new core design chosen by the user (tap buys a ball that bounces forever, mirror physics, skill tree, Heavy class), picture 1 (gift box), headless logic + sim (P1–P7 pass), screens/HUD/tree/pause/settings, save v1. QA PASS (3 rounds), review APPROVE (2 rounds).
+
 ### Next
-- Waiting for the user to open the link on his phone (end of phase 1 checkpoint).
-- Phase 2: playable core (one level, Damage/Ball HP/Speed upgrades, coins, round end, shop, save). Start with game-designer spec in docs/specs/.
+- Waiting for the owner's phase 2 playtest. Questions put to him: (1) collapse of the last 10% of pixels OK? (2) picture rebuilds one tier harder OK until more pictures exist? (3) Heavy balls stop drilling from tier 2 on (QA finding) — proposed fix: heavy damage scales with the tier HP multiplier, or heavy always breaks pixels below X% HP; his call. (4) Real-phone FPS and feel.
+- Phase 3: juice (GAME_DESIGN.md "Feel and juice"), hold-to-buy.
 
 ### Known issues / to handle later (from phase 1 review)
 - Phase 2: keep physics in fixed game units (cells), convert to pixels only when drawing, so a resize or browser zoom never changes physics state (the placeholder rescales the ball position on resize and drifts on desktop zoom).
@@ -68,5 +74,7 @@ Debug URL parameters (for QA): `?seed=42&autoplay=1&speed=4`.
 - Phase 2/5: web (PWA) and the Capacitor app are different origins, so saves won't carry over between them; decide in the SaveStore spec.
 - Phase 5: set `android.minWebViewVersion` >= 84 in `capacitor.config` (ResizeObserver with device-pixel-content-box) or guard `typeof ResizeObserver`.
 - Phase 5: `env(safe-area-inset-*)` can read 0 in edge-to-edge Android WebViews; verify on a device and use Capacitor's safe-area values if needed.
+- Local `npm run e2e` fails to start if a stray `vite preview` holds Vite's project lock (seen 2026-12-17, PID not started by us). Stop that process (ask the user) or run Playwright with a config whose preview command adds `--bypass-lock`. CI is unaffected.
+- Heavy balls barely drill from tier 2 on (see Next).
 - No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.
 - Dev server URL is `http://<ip>:5173/bounce-breaker/` (not `/`).

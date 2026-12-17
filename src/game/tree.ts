@@ -108,9 +108,18 @@ export function makeDerived(): DerivedStats {
   };
 }
 
+/**
+ * Relative tolerance before flooring heavy damage. The balance constants are
+ * short decimals (e.g. 0.1), so the exact product is a fraction with a small
+ * denominator; float error is ~1e-15 relative and must not floor it 1 too low
+ * (15 × 3 × 1.4 = 62.99999999999999 in floats).
+ */
+const HEAVY_FLOOR_EPS = 1e-9;
+
 /** Heavy damage with the given Power and Heavy Impact level. */
 export function heavyDamage(power: number, impactLevel: number): number {
-  return Math.floor(power * HEAVY_DAMAGE_MULT * (1 + HEAVY_IMPACT_PER_LEVEL * impactLevel));
+  const x = power * HEAVY_DAMAGE_MULT * (1 + HEAVY_IMPACT_PER_LEVEL * impactLevel);
+  return Math.floor(x + Math.max(1, Math.abs(x)) * HEAVY_FLOOR_EPS);
 }
 
 /** Recomputes derived stats from tree levels into `out`. */

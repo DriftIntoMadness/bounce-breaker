@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection } from './direction';
 import { tierHpMult } from './economy';
@@ -9,6 +9,7 @@ import {
   loadGame,
   LocalSaveStore,
   MemorySaveStore,
+  type Migrations,
   parseSave,
   SAVE_KEY,
   saveToJson,
@@ -246,5 +247,99 @@ describe('loading rules (criterion 29)', () => {
     applySave(h, s as unknown as Record<string, unknown>);
     expect(h.board.hp[startIdx]).toBe(0);
     expect(h.board.hp[pixelIdx]).toBe(pic1.baseHp[pixelIdx]);
+  });
+});
+
+describe('applySave failure keeps the raw save', () => {
+  it('copies the raw string to -corrupt before resetting, so the next autosave cannot destroy the only copy', async () => {
+    const raw = saveToJson(playedGame(), 0);
+    const order: string[] = [];
+    class LoggingStore extends MemorySaveStore {
+      override async backup(suffix: string, r: string): Promise<void> {
+        order.push(`backup-${suffix}`);
+        await super.backup(suffix, r);
+      }
+    }
+    const store = new LoggingStore();
+    await store.save(raw);
+    const h = new Game(pic1);
+    vi.spyOn(h, 'setBallCounts').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const reset = h.reset.bind(h);
+    vi.spyOn(h, 'reset').mockImplementation(() => {
+      order.push('reset');
+      reset();
+    });
+    expect(await loadGame(store, h)).toBe('corrupt');
+    expect(store.items.get('bounce-breaker:save-corrupt')).toBe(raw);
+    expect(store.items.get(SAVE_KEY)).toBe(raw); // main key untouched by loading
+    // applySave's own reset, then the backup, then the fresh-start reset.
+    expect(order).toEqual(['reset', 'backup-corrupt', 'reset']);
+    expect(h.coins).toBe(0);
+    expect(h.totalBalls).toBe(0);
+  });
+
+  it('still starts fresh when the backup itself fails', async () => {
+    const store = new MemorySaveStore();
+    await store.save(saveToJson(playedGame(), 0));
+    store.backup = () => Promise.reject(new Error('quota'));
+    const h = new Game(pic1);
+    vi.spyOn(h, 'setBallCounts').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    expect(await loadGame(store, h)).toBe('corrupt');
+    expect(h.coins).toBe(0);
+  });
+});
+
+describe('migrations', () => {
+  // Pattern for a future format change: bump SAVE_VERSION to 2, add MIGRATIONS[1]
+  // that returns a v2 object (setting v: 2), and keep v1 saves loading.
+  const v2Migrations: Migrations = {
+    1: (o) => ({ ...o, v: 2, renamedCoins: o.coins }),
+  };
+
+  it('a v1 save is migrated to v2 (skeleton for future save changes)', () => {
+    const raw = saveToJson(playedGame(), 0);
+    const p = parseSave(raw, v2Migrations, 2);
+    expect(p.status).toBe('ok');
+    expect(p.backupSuffix).toBeNull();
+    expect(p.data!.v).toBe(2);
+    expect(p.data!.renamedCoins).toBe(JSON.parse(raw).coins);
+    // A v2 save passes through untouched; a v3 save is too new.
+    expect(parseSave('{"v":2,"x":1}', v2Migrations, 2).data).toEqual({ v: 2, x: 1 });
+    expect(parseSave('{"v":3}', v2Migrations, 2).status).toBe('too-new');
+  });
+
+  it('a missing migration is corrupt', () => {
+    expect(parseSave('{"v":1}', {}, 2)).toEqual({ status: 'corrupt', data: null, backupSuffix: 'corrupt' });
+  });
+
+  it('a migration that does not increase v is corrupt instead of looping forever', () => {
+    const bad: Migrations[] = [
+      { 1: (o) => o },
+      { 1: (o) => ({ ...o, v: 0 }) },
+      { 1: (o) => ({ ...o, v: '2' }) },
+      { 1: (o) => ({ ...o, v: 1.5 }) },
+      { 1: (o) => ({ ...o, v: 5 }) }, // past the current version
+      { 1: () => null as unknown as Record<string, unknown> },
+      {
+        1: () => {
+          throw new Error('bad');
+        },
+      },
+    ];
+    for (const m of bad) {
+      expect(parseSave('{"v":1}', m, 2)).toEqual({ status: 'corrupt', data: null, backupSuffix: 'corrupt' });
+    }
+  });
+
+  it('chains several migrations in order', () => {
+    const chain: Migrations = {
+      1: (o) => ({ ...o, v: 2, a: 1 }),
+      2: (o) => ({ ...o, v: 3, b: (o.a as number) + 1 }),
+    };
+    expect(parseSave('{"v":1}', chain, 3).data).toEqual({ v: 3, a: 1, b: 2 });
   });
 });

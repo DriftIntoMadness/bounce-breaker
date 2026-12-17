@@ -101,6 +101,7 @@ test('at 300 balls a tap shows "Max balls" and the chip shows MAX (criterion 8)'
   expect(g.balls).toBe(300);
   expect(g.nextPrice.basic).toBe(-1);
   await expect(page.locator('#chip-basic .chip-price')).toHaveText('MAX');
+  await expect(page.locator('#chip-basic .chip-price')).toHaveAttribute('data-state', 'max'); // dimmed
   const p = await gridPoint(page, 0.5, 0.9);
   await tap(page, p.x, p.y);
   const after = await game(page);

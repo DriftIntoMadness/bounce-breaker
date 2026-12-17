@@ -186,6 +186,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       resync = true;
     }
   });
+  // Restored from the back/forward cache: no visibilitychange may fire, so re-read it and forget the time away.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    hidden = document.visibilityState === 'hidden';
+    if (!hidden) savedWhileHidden = false;
+    resync = true;
+  });
   window.addEventListener('pagehide', () => {
     // The game does not run while hidden, so a save made on hide is still current.
     if (started && !savedWhileHidden) saveNow();
@@ -245,7 +252,22 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   // ------------------------------------------------------------ frame loop
 
   last = performance.now();
+  /** Messages of errors already logged (each distinct one is logged once, not every frame). */
+  const loggedErrors = new Set<string>();
   const frame = (now: number): void => {
+    // Schedule first: an exception below must never stop the loop for good.
+    requestAnimationFrame(frame);
+    try {
+      runFrame(now);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!loggedErrors.has(msg)) {
+        loggedErrors.add(msg);
+        console.error('Frame error:', err);
+      }
+    }
+  };
+  const runFrame = (now: number): void => {
     const t0 = performance.now();
     if (resync) {
       // Back from the background: forget the time away (no catch-up).
@@ -291,7 +313,6 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     api.messageText = messages.latestText;
     syncDebugApi(api, game, stats);
     stats.record(now, performance.now() - t0);
-    requestAnimationFrame(frame);
   };
 
   started = true;

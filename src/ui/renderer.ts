@@ -167,7 +167,7 @@ export class Renderer {
       }
       for (let k = 0; k < b.dirtyCount; k++) this.writeCell(b.dirtyList[k]!, t, collapsing);
       b.clearDirty();
-      // Collapse blink is time-based: redraw every remaining pixel while it runs (≤ 3% of pixels).
+      // Collapse blink is time-based: redraw every remaining pixel while it runs (≤ COLLAPSE_THRESHOLD of the pixels).
       if (collapsing || this.wasCollapsing) {
         const hp = b.hp;
         for (let i = 0; i < n; i++) if (hp[i]! > 0) this.writeCell(i, t, collapsing);

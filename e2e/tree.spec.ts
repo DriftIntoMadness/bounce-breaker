@@ -180,3 +180,41 @@ test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/game-heavy-ball.png` });
 });
+
+test('chip prices are bright when FREE or affordable and dimmed when unaffordable', async ({ page }) => {
+  // 1300 coins: Power (175) + Heavy Balls (1000) leaves 125, so after the free ball
+  // Basic costs 50 (affordable) and Heavy 1050 (unaffordable).
+  await open(page, '?seed=1&nosave=1&coins=1300');
+  const basic = page.locator('#chip-basic .chip-price');
+  const heavy = page.locator('#chip-heavy .chip-price');
+  await expect(basic).toHaveText('FREE');
+  await expect(basic).toHaveAttribute('data-state', 'free');
+  await page.locator('#btn-tree').tap();
+  await buy(page, 'power');
+  await buy(page, 'heavyUnlock');
+  await page.locator('#tree-close').tap();
+  await frames(page, 2);
+
+  const p = await gridPoint(page, 0.8, 0.2);
+  expect((await syncTap(page, p.x, p.y)).result).toBe('bought');
+  await frames(page, 2);
+  const g = await game(page);
+  expect(g.nextPrice.basic).toBe(50);
+  expect(g.coins).toBeGreaterThanOrEqual(50);
+  expect(g.coins).toBeLessThan(g.nextPrice.heavy!);
+  await expect(basic).toHaveText('50');
+  await expect(basic).toHaveAttribute('data-state', 'affordable');
+  await expect(heavy).toHaveText(String(g.nextPrice.heavy));
+  await expect(heavy).toHaveAttribute('data-state', 'unaffordable');
+
+  const color = (sel: string) => page.locator(sel).evaluate((e) => getComputedStyle(e).color);
+  const bright = await color('#chip-basic .chip-price');
+  const dim = await color('#chip-heavy .chip-price');
+  expect(bright).toBe('rgb(247, 187, 53)'); // --coin
+  expect(dim).not.toBe(bright);
+  const l = g.layout;
+  await page.screenshot({
+    path: `${SHOTS}/game-chip-price-states.png`,
+    clip: { x: 0, y: l.bottomBar.y - 20, width: l.cssWidth, height: l.cssHeight - l.bottomBar.y + 20 },
+  });
+});

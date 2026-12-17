@@ -1,4 +1,4 @@
-import { HP_EPSILON, MAX_SUBSTEP_CELLS, STALL_BOUNCES, STEP_HZ } from '../config/balance';
+import { DEFAULT_LAUNCH_ANGLE_DEG, HP_EPSILON, MAX_SUBSTEP_CELLS, STALL_BOUNCES, STEP_HZ } from '../config/balance';
 import type { BallPool } from './balls';
 import type { Board } from './board';
 import { nudgeAngle } from './direction';
@@ -74,9 +74,17 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
     let x = pool.x[b]!;
     let y = pool.y[b]!;
     // Safety net: should never happen (positions only ever change to free spots).
-    if (board.overlapsSolid(x, y, h)) {
+    // NaN/Infinity would slip past overlapsSolid (every comparison is false), so check them too.
+    const badVel = !Number.isFinite(pool.sx[b]! * pool.cos[b]!) || !Number.isFinite(pool.sy[b]! * pool.sin[b]!);
+    if (badVel || !Number.isFinite(x) || !Number.isFinite(y) || board.overlapsSolid(x, y, h)) {
       x = board.startX;
       y = board.startY;
+      if (badVel) {
+        // Default launch direction; the speed always comes from the class stats.
+        pool.sx[b] = 1;
+        pool.sy[b] = -1;
+        pool.setAngle(b, DEFAULT_LAUNCH_ANGLE_DEG);
+      }
       sink.onRescue();
     }
     pool.prevX[b] = x;
@@ -113,7 +121,10 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
       if (!flipX && !flipY && board.overlapsSolid(tx, ty, h)) {
         // Only after a heavy plow: a diagonal cell still blocks the full move.
         if (!(hitBox(board, sink, tx, ty, h, damage) && plows)) {
-          if (!board.overlapsSolid(nx, y, h)) {
+          // Flip an axis the ball did not plow through (a plowed axis is never flipped):
+          // plowed y only → flip x; plowed x only (or both) → flip y.
+          const keepY = by && !bx;
+          if (!keepY && !board.overlapsSolid(nx, y, h)) {
             ty = y;
             flipY = true;
           } else if (!board.overlapsSolid(x, ny, h)) {

@@ -111,7 +111,7 @@ test('Summon without enough coins shows "Need <price>" above the button for 1 s 
   await frames(page, 2);
   const mbox = (await page.locator('#message').boundingBox())!;
   const mr = after.layout.messageRect;
-  expect(Math.abs(mbox.y + mbox.height - (after.layout.buttons.summon.y - 8))).toBeLessThan(1.5);
+  expect(Math.abs(mbox.y + mbox.height - (after.layout.bottomBar.y - 8))).toBeLessThan(1.5);
   expect(Math.abs(mbox.x + mbox.width / 2 - (mr.x + mr.w / 2))).toBeLessThan(1.5);
   await expect(page.locator('#message')).toHaveText(`Need ${price}`);
   await page.screenshot({ path: `${SHOTS}/game-need-price.png` });

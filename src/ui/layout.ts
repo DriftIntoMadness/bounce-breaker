@@ -46,11 +46,14 @@ export interface GameLayout {
   coins: Rect;
   progress: Rect;
   buttons: GameButtons;
-  /** "Need <price>" / "Max balls" text, centred above Summon (bottom edge 8 px above it). */
+  /**
+   * "Need <price>" / "Max balls" text, centred over Summon, bottom edge 8 px
+   * above the bottom bar (directly above Summon would cover the chip row).
+   */
   messageRect: Rect;
   /** "Ready in Ns" text above the Bomb button (null until unlocked). */
   bombMessageRect: Rect | null;
-  /** First-launch hint "Tap Summon!" just above Summon. */
+  /** First-launch hint "Tap Summon!", centred over Summon just above the bottom bar (never over a chip). */
   hint: Rect;
 }
 
@@ -85,9 +88,9 @@ export interface LayoutInput {
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 
-/** Message rect: centred above `b`, bottom edge 8 CSS px above its top. */
-function above(b: Rect, h: number): Rect {
-  return rect(b.x, b.y - BAR_PAD - h, b.w, h);
+/** Rect with the width and x of button `b`, bottom edge 8 CSS px above `topY` (the bottom bar's top). */
+function above(b: Rect, topY: number, h: number): Rect {
+  return rect(b.x, topY - BAR_PAD - h, b.w, h);
 }
 
 export function computeLayout(inp: LayoutInput): GameLayout {
@@ -143,9 +146,9 @@ export function computeLayout(inp: LayoutInput): GameLayout {
     coins,
     progress,
     buttons: { pause, tree, chipBasic, chipHeavy, summon, bomb, zoom },
-    messageRect: above(summon, MESSAGE_H),
-    bombMessageRect: bomb ? above(bomb, MESSAGE_H) : null,
-    hint: above(summon, 40),
+    messageRect: above(summon, bottomBar.y, MESSAGE_H),
+    bombMessageRect: bomb ? above(bomb, bottomBar.y, MESSAGE_H) : null,
+    hint: above(summon, bottomBar.y, 40),
   };
 }
 

@@ -127,7 +127,8 @@ test('reload mid level 1 restores the last save (v2); balls regroup; camera star
 test('save timing: within 1 s of a purchase, at most one write per second, every 10 s, on hide (criterion 28)', async ({ page }) => {
   test.setTimeout(90_000);
   await recordWrites(page);
-  await open(page, '?seed=1&coins=100000');
+  // On the big gift picture, so no level clear (which also saves) happens during the 10 s autosave check.
+  await open(page, '?seed=1&coins=100000&level=2');
   await page.waitForTimeout(1200);
 
   // One purchase → a write within 1 s.

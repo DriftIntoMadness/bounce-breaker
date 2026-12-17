@@ -71,9 +71,14 @@ test('every trigger plays its sound (criterion 31)', async ({ page }) => {
   await until(page, 'g.audio.played.bomb >= 1 && g.audio.played.explosion >= 1', 15_000);
   await until(page, 'g.audio.played.break >= 1', 15_000);
 
-  // Hits and a level clear (more balls via the bot at x16 would be faster; wait instead).
-  await until(page, 'g.audio.played.hit >= 1', 30_000);
+  // Level 0 has only HP 1–2 pixels, which Power 2 breaks in one hit (no "hit" sound there), so:
+  // a level clear on level 0 with more balls, then hits on level 1 (HP up to 9).
+  await summon(page, 8);
   await until(page, 'g.audio.played.clear >= 1', 60_000);
+  await open(page, '?seed=1&nosave=1&level=1&balls=20');
+  await page.locator('#btn-pause').tap(); // a tap unlocks audio
+  await page.locator('#btn-resume').tap();
+  await until(page, 'g.audio.played.hit >= 1', 30_000);
 });
 
 test('300 balls at x4: ≤ 12 voices, hit ≤ 21/s, break ≤ 29/s, some dropped (criterion 32)', async ({ page }) => {
@@ -101,6 +106,7 @@ test('300 balls at x4: ≤ 12 voices, hit ≤ 21/s, break ≤ 29/s, some dropped
 test('Sound Off: no sounds, saved across reload; On resumes; paused/hidden suspend (criterion 33)', async ({ page }) => {
   await open(page, '?seed=1&balls=50');
   await page.locator('#btn-pause').tap();
+  await frames(page, 2); // __game is copied once per frame
   expect((await game(page)).audio.state).toBe('suspended');
   await page.locator('#btn-settings').tap();
   await expect(page.locator('#btn-sound')).toHaveText('Sound: On');
@@ -134,6 +140,7 @@ test('Sound Off: no sounds, saved across reload; On resumes; paused/hidden suspe
 
   // Hidden → suspended; visible → running.
   await setVisibility(page, 'hidden');
+  await frames(page, 2);
   expect((await game(page)).audio.state).toBe('suspended');
   await setVisibility(page, 'visible');
   await frames(page, 2);

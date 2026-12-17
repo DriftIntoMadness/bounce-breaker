@@ -1,4 +1,4 @@
-import { expect, game, open, sampleFrames, SHOTS, test, until, type GameApi } from './helpers';
+import { expect, frames, game, open, sampleFrames, SHOTS, test, until, type GameApi } from './helpers';
 
 type Cam = GameApi['camera'] & { t: number; play: { x: number; y: number; w: number; h: number }; level: number; tier: number; banner: boolean };
 const PICK_CAM =
@@ -102,11 +102,13 @@ test('pinch (debug helper and a real two-finger touch gesture) and the mouse whe
   let g = await game(page);
   const z = g.camera.z;
   await page.evaluate(() => (window as unknown as { __game: { debugPinch(f: number): void } }).__game.debugPinch(0.5));
+  await frames(page, 2); // __game is copied once per frame
   g = await game(page);
   const want = Math.max(g.camera.fitCellPx, Math.min(g.camera.autoCellPx, Math.round(z * 0.5)));
   expect(Math.abs(g.camera.cellPx - want)).toBeLessThanOrEqual(1);
   expect(g.camera.mode).toBe('manual');
   await page.evaluate(() => (window as unknown as { __game: { debugPinch(f: number): void } }).__game.debugPinch(4));
+  await frames(page, 2);
   g = await game(page);
   expect(g.camera.cellPx).toBe(g.camera.autoCellPx);
   expect(g.camera.mode).toBe('auto');
@@ -133,6 +135,7 @@ test('pinch (debug helper and a real two-finger touch gesture) and the mouse whe
     },
     { cx, cy },
   );
+  await frames(page, 2);
   const g2 = await game(page);
   const want2 = Math.max(g2.camera.fitCellPx, Math.min(g2.camera.autoCellPx, Math.round(g.camera.z * 0.5)));
   expect(Math.abs(g2.camera.cellPx - want2)).toBeLessThanOrEqual(1);

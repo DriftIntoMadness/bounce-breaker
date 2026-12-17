@@ -87,7 +87,8 @@ test('?level=2&tier=3 starts on the gift at tier 3 with full HP (criterion 23)',
 });
 
 test('a v1 save from phase 2 lands on the gift (level 2) with the same tier and HP; next write is v2', async ({ page }) => {
-  await page.goto('./');
+  // Write the old save from a non-game page of the same origin: a running game would overwrite it on pagehide.
+  await page.goto('./manifest.webmanifest');
   await page.evaluate(() => {
     const hp: number[] = [];
     // Gift picture: 28 × 36; HP values do not matter for empty cells (they are clamped to 0).

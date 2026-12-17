@@ -53,8 +53,14 @@ describe('computeLayout', () => {
         expect(b.summon.w).toBeGreaterThanOrEqual(96);
         expect(b.bomb!.w).toBeGreaterThanOrEqual(96);
       }
-      // The message sits above Summon, 8 px gap.
-      expect(l.messageRect.y + l.messageRect.h).toBe(b.summon.y - 8);
+      // Message and hint sit centred over Summon, above the bottom bar: never over a chip or button.
+      expect(l.messageRect.y + l.messageRect.h).toBe(l.bottomBar.y - 8);
+      expect(l.hint.y + l.hint.h).toBe(l.bottomBar.y - 8);
+      expect(l.messageRect.x + l.messageRect.w / 2).toBe(b.summon.x + b.summon.w / 2);
+      for (const r of [l.hint, l.messageRect, l.bombMessageRect!]) {
+        for (const btn of all) expect(overlaps(r, btn)).toBe(false);
+        expect(inside(r, l.playArea)).toBe(true);
+      }
     });
   }
 

@@ -118,3 +118,30 @@ test('resizing while paused changes no ball state; cells stay whole device pixel
   }
   expect(cells[0]).not.toBe(cells[1]); // the camera really re-fitted
 });
+
+for (const [w, h] of [
+  [360, 640],
+  [412, 915],
+  [915, 412],
+] as const) {
+  test(`${w}x${h}: the "Tap Summon!" hint and the message never cover a chip or button`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await open(page, '?seed=1&nosave=1&coins=1300&bomb=1');
+    await page.locator('#btn-tree').tap();
+    for (const id of ['power', 'heavyUnlock']) {
+      await page.locator(`button.node[data-node="${id}"]`).tap();
+      await page.locator('#tree-buy').tap();
+    }
+    await page.locator('#tree-close').tap();
+    await frames(page, 2);
+    const hint = (await page.locator('#hint').boundingBox())!;
+    expect(hint).not.toBeNull();
+    const ids = ['#btn-summon', '#btn-bomb', '#chip-basic', '#chip-heavy', '#btn-tree', '#btn-pause'];
+    for (const id of ids) {
+      const b = (await page.locator(id).boundingBox())!;
+      const hit = hint.x < b.x + b.width && b.x < hint.x + hint.width && hint.y < b.y + b.height && b.y < hint.y + hint.height;
+      expect(hit, `hint over ${id}`).toBe(false);
+    }
+    await page.screenshot({ path: `${SHOTS}/hint-${w}x${h}.png` });
+  });
+}

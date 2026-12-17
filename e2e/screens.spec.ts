@@ -11,7 +11,8 @@ test('pause stops game time, overlay taps never buy, resume continues (criterion
   await page.screenshot({ path: `${SHOTS}/pause.png` });
 
   // Taps on the overlay (over the play area) never buy.
-  const p = await playPoint(page, 0.5, 0.5);
+  // An empty part of the overlay (the card with Resume sits in the middle).
+  const p = await playPoint(page, 0.15, 0.92); // below the card, away from the +test button
   await tap(page, p.x, p.y);
   await page.waitForTimeout(2000);
   const b = await game(page);

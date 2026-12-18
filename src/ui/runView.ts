@@ -10,12 +10,10 @@ import { BREAK_FX_CAPACITY, type BallBreakFx } from '../game/game';
 export type RunPhase = 'playing' | 'won-banner' | 'fail-banner' | 'summary';
 
 export interface RunInfo {
-  /** Coins earned this run (incl. clear bonus). */
+  /** Coins earned this run. */
   earned: number;
   /** Skill points this run paid (0 until the run ends; phase 3b). */
   pointsEarned: number;
-  /** @deprecated Always 0 since phase 3b (no coin clear bonus; a clear pays skill points). */
-  clearBonus: number;
   /** Free basic balls left this run. */
   freeLeft: number;
   boughtBasic: number;

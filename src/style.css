@@ -325,11 +325,6 @@ button {
   font-size: 30px;
   font-weight: 900;
 }
-.banner-bonus {
-  font-size: 24px;
-  font-weight: 800;
-  color: var(--coin);
-}
 
 /* ------------------------------------------------------------ Summon, Bomb, zoom, messages */
 

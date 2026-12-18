@@ -48,7 +48,6 @@ describe('coins per run (phase 3b overrides section 1)', () => {
     const before = g.coins;
     g.hitCell(last, 1e12);
     expect(g.runPhase).toBe('won-banner');
-    expect(g.run.clearBonus).toBe(0);
     const pixel = pixelCoins(g.board.maxHp[last]!, g.derived.coinMult);
     expect(g.coins).toBeCloseTo(before + pixel, 6);
   });
@@ -209,7 +208,7 @@ describe('auto speed-up (section 4)', () => {
     expect(g.run.realSince).toBe(t);
   });
 
-  it('out of balls at the top auto speed with a ready bomb: it auto-fires at once (no grace), the run fails only after it is gone', () => {
+  it('out of balls at the top auto speed with a ready bomb: no ball in play → the bomb does not fire, the run fails at once (phase 4)', () => {
     const g = blockGame(1, 1e9);
     g.tree[NODE_POWER] = 1;
     g.tree[NODE_BOMB_UNLOCK] = 1;
@@ -222,18 +221,8 @@ describe('auto speed-up (section 4)', () => {
     g.coins = 0;
     g.run.realSince = s2.at + 1;
     expect(g.autoSpeed).toBe(s2.speed);
-    // The summon already launched the run, so the ready bomb flew on the first step after it.
     g.step();
-    expect(g.runPhase).toBe('playing');
-    expect(g.bomb.active || g.bombState === 'cooling').toBe(true);
-    let n = 0;
-    while (g.bomb.active && n < 100000) {
-      expect(g.runPhase).toBe('playing');
-      g.step();
-      n++;
-    }
-    g.coins = 0;
-    g.step();
+    expect(g.stats.bombsLaunched).toBe(0);
     expect(g.runPhase).toBe('fail-banner');
   });
 

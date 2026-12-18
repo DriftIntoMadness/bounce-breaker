@@ -13,6 +13,8 @@ export interface LastRunLike {
   bestProgress: number;
   earned: number;
   pointsEarned: number;
+  /** Ended with End run (phase 4; missing in older saves = false). */
+  endedByPlayer?: boolean;
 }
 
 /** A summary source made from the saved last run (after a reload between runs); skill points and dot stay live. */
@@ -20,7 +22,6 @@ export function summaryFromLastRun(last: LastRunLike, points: () => number, anyA
   const run = {
     earned: last.earned,
     pointsEarned: last.pointsEarned,
-    clearBonus: 0,
     freeLeft: 0,
     boughtBasic: 0,
     boughtHeavy: 0,
@@ -80,7 +81,7 @@ export class SummaryScreen {
   private countFrom = 0;
   private lastShownEarned = NaN;
   private lastShownBalance = NaN;
-  private played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0 };
+  private played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0, endedByPlayer: false };
 
   constructor(parent: HTMLElement, handlers: { onUpgrade(): void; onNext(): void }) {
     this.root = el('div', 'screen overlay summary-screen', parent);

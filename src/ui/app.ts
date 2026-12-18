@@ -71,7 +71,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   let botCounter = 0;
   let lastSummonResult: LastSummonResult = null;
   /** The run on screen (recorded every frame until it ends; a win moves `tier` on before the summary). */
-  const played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0 };
+  const played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0, endedByPlayer: false };
   /** A run ended in this session, so the summary has real content (after a reload only the tree is shown). */
   let summaryValid = false;
   /** What the summary shows: the live game, or after a reload the saved last-run result. */
@@ -134,6 +134,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (s === 'pause') overlays.setEndRunVisible(g.tier > 0 && g.runPhase === 'playing');
     overlays.show(s);
     if (s !== 'game') hud.clearCombo();
+    // Phase 4: the speed-up countdown never shows between runs (the HUD does not update there).
+    if (s === 'summary' || s === 'tree') hud.hideSpeedUp();
+    // Phase 4: remember which between-runs screen is open, so a reload reopens it (saved).
+    if ((s === 'summary' || s === 'tree') && g.runPhase === 'summary' && game.screen !== s) {
+      game.screen = s;
+      if (started) saveNow();
+    }
     if (s === 'tree') treeScreen.open();
     else treeScreen.close();
     if (s === 'summary') {
@@ -200,10 +207,12 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       played.mapId = g.mapId;
       played.pixelsTotal = game.pixelsTotal;
       played.pixelsLeft = game.pixelsLeft;
+      played.endedByPlayer = false;
     }
     if (phase === lastPhase) return;
     lastPhase = phase;
     if (phase === 'summary') {
+      played.endedByPlayer = game.lastRun?.endedByPlayer === true;
       summaryValid = true;
       summarySrc = g;
       summaryFresh = true;
@@ -594,6 +603,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     played.mapId = lastRun.mapId;
     played.pixelsTotal = total;
     played.pixelsLeft = total - Math.round((Math.min(100, Math.max(0, lastRun.endProgress)) / 100) * total);
+    played.endedByPlayer = lastRun.endedByPlayer === true;
     summarySrc = summaryFromLastRun(lastRun, () => g.skillPoints, () => game.anyNodeAffordable());
     summaryValid = true;
   } else if (g.runPhase === 'summary') {
@@ -603,7 +613,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     played.pixelsLeft = game.pixelsLeft;
   }
   lastPhase = g.runPhase;
-  setScreen(g.runPhase === 'summary' ? (lastRun ? 'summary' : 'tree') : 'game');
+  // Phase 4: a reload on the tree reopens the tree (saved screen hint).
+  setScreen(g.runPhase === 'summary' ? (lastRun && game.screen !== 'tree' ? 'summary' : 'tree') : 'game');
   relayout();
   if (intro) camera.startIntro();
   else camera.snap();

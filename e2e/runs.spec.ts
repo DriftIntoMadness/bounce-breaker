@@ -267,7 +267,7 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, skill 
   expect(g.stats.runsFailed).toBe(before.stats.runsFailed + 1);
   expect(g.stats.runs).toBe(before.stats.runs + 1);
   expect(g.best).toBeCloseTo(before.progress, 6);
-  await expect(page.locator('#summary-title')).toHaveText('Out of balls');
+  await expect(page.locator('#summary-title')).toHaveText('Run ended'); // phase 4: End run, not "Out of balls"
   await expect(page.locator('#summary-map')).toHaveText('Level 1 - Gift - Tier 1');
   await expect(page.locator('#summary-broken')).toHaveText(/^Broken \d+ \/ \d+ \(\d+%\)$/);
   await expect(page.locator('#summary-best')).toHaveText(/^Best: \d+%$/);

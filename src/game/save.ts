@@ -1,7 +1,7 @@
 import { HP_EPSILON, MAX_BALLS, MAX_TIER, TIERS_PER_MAP, TREE_NODES, V4_COINS_PER_CLEAR_BUDGETS } from '../config/balance';
 import { runPoints } from './economy';
 import type { BallClass } from './economy';
-import type { Game, GameStats, LastRunResult } from './game';
+import type { BetweenRunsScreen, Game, GameStats, LastRunResult } from './game';
 import { budget } from './tiers';
 import { freshTreeLevels, isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeIndex } from './tree';
 
@@ -116,6 +116,8 @@ export interface SaveDataV5 {
   hint90Done: boolean;
   /** Result shown on the summary (null while playing or before the first run end). */
   lastRun?: LastRunResult | null;
+  /** [LOGIC B] Between-runs screen hint; missing = 'summary'. */
+  screen?: BetweenRunsScreen;
   stats: GameStats;
   /** shake/haptics added in phase 3; missing in older saves = on. */
   settings: { sound: boolean; shake?: boolean; haptics?: boolean };
@@ -140,6 +142,7 @@ function parseLastRun(o: unknown): LastRunResult | null {
     earned: nonNeg(o.earned),
     pointsEarned: nonNeg(o.pointsEarned),
     pointsAfter: nonNeg(o.pointsAfter),
+    endedByPlayer: o.endedByPlayer === true, // [LOGIC B] missing = false
   };
 }
 
@@ -179,6 +182,7 @@ export function serializeSave(game: Game, now: number): SaveDataV5 {
       earned: r.earned,
       pointsEarned,
       pointsAfter: skillPoints,
+      endedByPlayer: false, // [LOGIC B] a banner is never a player's End run
     };
   } else if (phase === 'playing') {
     const b = game.balls;
@@ -219,6 +223,7 @@ export function serializeSave(game: Game, now: number): SaveDataV5 {
     hintWearDone: game.hintWearDone,
     hint90Done: game.hint90Done,
     lastRun: phase === 'playing' ? null : lastRun,
+    screen: phase === 'summary' ? game.screen : 'summary', // [LOGIC B]
     stats,
     settings: { sound: game.settings.sound, shake: game.settings.shake, haptics: game.settings.haptics },
   };
@@ -470,6 +475,7 @@ export function applySave(game: Game, data: Obj): void {
       game.runPhase = 'summary'; // the summary (lastRun) or the tree is shown; Play starts a fresh run
       game.balls.clear();
       game.lastRun = parseLastRun(data.lastRun);
+      game.screen = data.screen === 'tree' ? 'tree' : 'summary'; // [LOGIC B] missing / unknown = summary
     }
     game.hintDone = bool(data.hintDone);
     return;

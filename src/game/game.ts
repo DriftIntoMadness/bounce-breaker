@@ -75,12 +75,6 @@ export interface RunState {
   earned: number;
   /** Skill points this run paid (0 until the run ends; set with lastRun, already in `skillPoints`). */
   pointsEarned: number;
-  /**
-   * @deprecated Always 0 since phase 3b: coins reset at every run start, so a
-   * coin clear bonus could never be spent; a clear pays skill points instead
-   * (POINTS_CLEAR_MULT). Kept until the UI stops reading it.
-   */
-  clearBonus: number;
   /** Free basic balls left this run. */
   freeLeft: number;
   /** Paid basic / heavy balls bought this run (prices depend on these). */
@@ -114,7 +108,12 @@ export interface LastRunResult {
   pointsEarned: number;
   /** `skillPoints` after the run (incl. pointsEarned). */
   pointsAfter: number;
+  /** [LOGIC B] True when the player ended the run (pause menu "End run"): summary says "Run ended". Saved; missing = false. */
+  endedByPlayer: boolean;
 }
+
+/** [LOGIC B] Between-runs screen hint (UI sets it; saved, missing = 'summary') so a reload reopens the tree. */
+export type BetweenRunsScreen = 'tree' | 'summary';
 
 /** Lifetime stats (saved). */
 export interface GameStats {
@@ -246,7 +245,6 @@ export class Game implements HitSink {
   readonly run: RunState = {
     earned: 0,
     pointsEarned: 0,
-    clearBonus: 0,
     freeLeft: 0,
     boughtBasic: 0,
     boughtHeavy: 0,
@@ -291,6 +289,12 @@ export class Game implements HitSink {
   lastSummonAngleDeg = 0;
   /** Debug (?wear=0): balls never wear. */
   wearEnabled = true;
+  /**
+   * [LOGIC B] Between-runs screen hint ('tree' | 'summary'): the UI sets it when it
+   * opens/closes the tree between runs; finishRun() sets 'summary'. Saved so a
+   * reload reopens the same screen; ignored while playing.
+   */
+  screen: BetweenRunsScreen = 'summary';
 
   private readonly boards = new Map<string, Board>();
   private readonly dir = makeDirection();
@@ -354,6 +358,7 @@ export class Game implements HitSink {
    * (steps, events, bomb counters) keep counting.
    */
   reset(): void {
+    this.screen = 'summary'; // [LOGIC B]
     this.selected = 'basic';
     this.seenHeavy = false;
     this.hintWearDone = false;
@@ -427,7 +432,6 @@ export class Game implements HitSink {
     this.coins = RUN_START_COINS;
     r.earned = 0;
     r.pointsEarned = 0;
-    r.clearBonus = 0;
     r.freeLeft = this.derived.freeBalls;
     r.boughtBasic = 0;
     r.boughtHeavy = 0;
@@ -450,7 +454,7 @@ export class Game implements HitSink {
     if (this.tier === 0 || this.runPhase !== 'playing') return;
     this.run.won = false;
     this.run.endProgress = this.progress;
-    this.finishRun();
+    this.finishRun(true);
   }
 
   /** Debug (?tier=N): sets the highest tier to N and starts a fresh run there. */
@@ -498,7 +502,7 @@ export class Game implements HitSink {
    * End of a run (win or fail): skill points credited once (runPoints), tier /
    * best updated, → 'summary'. Coins were credited as earned.
    */
-  private finishRun(): void {
+  private finishRun(endedByPlayer = false): void {
     const r = this.run;
     this.stats.runs++;
     r.pointsEarned = runPoints(this.tier, r.endProgress, r.won);
@@ -526,7 +530,9 @@ export class Game implements HitSink {
       earned: r.earned,
       pointsEarned: r.pointsEarned,
       pointsAfter: this.skillPoints,
+      endedByPlayer,
     };
+    this.screen = 'summary';
     this.runPhase = 'summary';
     this.events.runEnds++;
   }
@@ -577,16 +583,9 @@ export class Game implements HitSink {
     if (this.board.collapsing || this.board.pixelsLeft === 0) {
       return;
     }
-    const out = noBalls && !affordable && !this.bomb.active;
-    if (!out) {
-      return;
-    }
-    if (this.bombState === 'ready') {
-      // Auto-fire (phase 3): a ready bomb always flies before the run can fail.
-      this.launchBomb();
-      return;
-    }
-    this.startFail();
+    // [LOGIC B: fail check] Phase 4: no living balls, no free balls, coins < cheapest, no bomb flying → fail.
+    // A ready bomb no longer matters (it never fires with no ball in play).
+    if (noBalls && !affordable && !this.bomb.active) this.startFail();
   }
 
   // ------------------------------------------------------------ read-only views
@@ -696,8 +695,9 @@ export class Game implements HitSink {
       bomb.cooldown -= STEP_S;
       if (bomb.cooldown < 1e-9) bomb.cooldown = 0;
     }
-    // Auto-fire (phase 3, owner): the bomb launches by itself as soon as it is ready, once the run's first ball is out.
-    if (this.runPhase === 'playing' && this.run.launched && this.bombState === 'ready') this.launchBomb();
+    // [LOGIC B: bomb rule] Auto-fire (phase 3/4, owner): the bomb launches by itself as soon as it is ready,
+    // only while playing, after the run's first ball, and with at least one living ball (phase 4: never with no ball in play).
+    if (this.runPhase === 'playing' && this.run.launched && this.balls.count > 0 && this.bombState === 'ready') this.launchBomb();
     if (this.board.collapsing) this.collapseStep();
     // The clear (set inside the hits above) wins over the out-of-balls check.
     if (this.runPhase === 'playing') {

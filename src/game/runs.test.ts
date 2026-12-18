@@ -210,24 +210,28 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(g.runPhase).toBe('fail-banner');
   });
 
-  it('Bomb ready (phase 3 auto-fire): it launches in that same step, no grace, no fail while it flies; if its coins afford a ball, no fail at all', () => {
+  it('Bomb ready (phase 4): a ready bomb no longer saves the run: no ball in play → no launch, immediate fail', () => {
     const g = outOfBalls('ready');
+    g.run.launched = true;
+    g.step();
+    expect(g.runPhase).toBe('fail-banner');
+    expect(g.bomb.active).toBe(false);
+    expect(g.stats.bombsLaunched).toBe(0);
+  });
+
+  it('a bomb already flying when the last ball breaks: no fail until it is gone', () => {
+    const g = outOfBalls('ready');
+    g.run.launched = true;
+    expect(g.launchBomb()).toBe('launched');
     g.step();
     expect(g.runPhase).toBe('playing');
-    expect(g.bomb.active).toBe(true);
-    expect(g.stats.bombsLaunched).toBe(1);
     while (g.bomb.active) {
+      expect(g.runPhase).toBe('playing');
       g.step();
-      expect(g.runPhase).toBe('playing');
     }
-    // The blast on HP-1000 pixels paid coins (10 cells × ~1.18 damage... ≥ 3): a ball is affordable now.
+    g.coins = 0;
     g.step();
-    if (g.coins >= g.nextPrice('basic')!) {
-      expect(g.runPhase).toBe('playing');
-      expect(g.run.summonPulse).toBe(true);
-    } else {
-      expect(g.runPhase).toBe('fail-banner');
-    }
+    expect(g.runPhase).toBe('fail-banner');
   });
 
   it('wallet ≥ next price with no living balls: no fail for 60 s; Summon pulses; a summon continues', () => {

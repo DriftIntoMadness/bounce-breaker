@@ -273,6 +273,40 @@ describe('Bomb object', () => {
   });
 });
 
+describe('bomb auto-fire needs a ball in play (phase 4, LOGIC B)', () => {
+  it('ready but no living ball: waits; fires the step a ball is out again', () => {
+    const g = blockGame(1000);
+    unlock(g);
+    g.setWear(false);
+    g.run.launched = true; // the run's first ball already came and went
+    g.coins = 1e9; // a ball is affordable: no fail
+    for (let k = 0; k < 120; k++) g.step();
+    expect(g.runPhase).toBe('playing');
+    expect(g.bombState).toBe('ready');
+    expect(g.stats.bombsLaunched).toBe(0);
+    expect(g.summon()).toBe('bought');
+    g.step();
+    expect(g.stats.bombsLaunched).toBe(1);
+  });
+
+  it('does not fire again after the last ball broke, even when ready', () => {
+    const g = blockGame(1000);
+    unlock(g);
+    g.setWear(false);
+    g.coins = 1e9;
+    expect(g.summon()).toBe('bought');
+    g.step();
+    expect(g.stats.bombsLaunched).toBe(1);
+    flyOut(g);
+    g.balls.clear();
+    g.owned.fill(0);
+    g.bomb.cooldown = 0;
+    for (let k = 0; k < 600; k++) g.step();
+    expect(g.stats.bombsLaunched).toBe(1);
+    expect(g.bombState).toBe('ready');
+  });
+});
+
 describe('bomb auto-fire (phase 3)', () => {
   it('fires by itself when ready once the first ball is out; the cooldown restarts after each blast', () => {
     const g = blockGame(1000);

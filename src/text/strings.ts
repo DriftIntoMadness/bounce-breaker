@@ -77,13 +77,13 @@ export const STR = {
   tierCleared: (levelShort: string): string => `${levelShort} cleared!`,
   outOfBallsBanner: 'Out of balls!',
   outOfBallsTitle: 'Out of balls',
-  clearBonus: (bonus: string): string => `+${bonus}`,
+  /** Summary title after the player chose End run (phase 4). */
+  runEndedTitle: 'Run ended',
   /** Summary line under the title: the full level name ("Level 1 - Gift - Tier 1"); tutorial: "Heart · Tutorial". */
   summaryMap: (levelName: string, mapName: string, tutorial: boolean): string => (tutorial ? `${mapName} · Tutorial` : levelName),
   summaryBroken: (broken: string, total: string, percent: number): string => `Broken ${broken} / ${total} (${percent}%)`,
   summaryBest: (percent: number): string => `Best: ${percent}%`,
   summaryEarned: (coins: string): string => `Coins earned +${coins}`,
-  summaryBonus: (coins: string): string => `incl. clear bonus +${coins}`,
   /** Skill points the run paid (phase 3b; big line on the summary): "Skill points +12". */
   summaryPoints: (points: string): string => `Skill points +${points}`,
   /** Coin line (HUD-style counters). */

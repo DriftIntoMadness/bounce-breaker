@@ -111,7 +111,6 @@ export class Hud {
   private readonly hint: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly bannerTitle: HTMLElement;
-  private readonly bannerBonus: HTMLElement;
   /** Summon and Bomb buttons (the app attaches pointer handlers). */
   readonly summon: HTMLButtonElement;
   private readonly summonDot: HTMLElement;
@@ -141,7 +140,6 @@ export class Hud {
   private progressTwoLine = false;
   private lastProgress = '';
   private lastPct = -1;
-  private lastBonus = -1;
   private lastSummonPrice: number | null | undefined = undefined;
   private lastSummonCls = '';
   private lastPoor: boolean | null = null;
@@ -252,7 +250,6 @@ export class Hud {
     this.banner.id = 'banner';
     this.bannerTitle = el('div', 'banner-title', this.banner);
     this.bannerTitle.id = 'banner-title';
-    this.bannerBonus = el('div', 'banner-bonus', this.banner);
     this.banner.hidden = true;
   }
 
@@ -421,7 +418,7 @@ export class Hud {
       if (hint !== '' && this.hint.firstChild) this.hint.firstChild.nodeValue = hint;
     }
 
-    // Win / fail banner: "Tier T cleared!" + clear bonus, or "Out of balls!".
+    // Win / fail banner: "Level 1 - Tier 2 cleared!" or "Out of balls!".
     const phase = game.runPhase;
     const banner = phase === 'won-banner' || phase === 'fail-banner';
     show(this.banner, banner);
@@ -429,11 +426,6 @@ export class Hud {
       if (phase !== this.lastBannerPhase) {
         this.lastBannerPhase = phase;
         setText(this.bannerTitle, bannerTitle(phase, game.tier));
-      }
-      const bonus = phase === 'won-banner' ? game.run.clearBonus : 0;
-      if (bonus !== this.lastBonus) {
-        this.lastBonus = bonus;
-        setText(this.bannerBonus, bonus > 0 ? STR.clearBonus(formatNumber(bonus)) : '');
       }
     } else {
       this.lastBannerPhase = '';
@@ -521,6 +513,15 @@ export class Hud {
     }
   }
 
+  /**
+   * Hides the speed-up countdown (phase 4: never shown when not playing, e.g. under the summary or
+   * the tree, where `update` does not run); the next `update` re-evaluates it.
+   */
+  hideSpeedUp(): void {
+    this.speedUp.hidden = true;
+    this.lastSpeedUpKey = -1;
+  }
+
   /** Forget cached values so the next update rewrites everything (after reset or load). */
   invalidate(): void {
     this.lastCoins = -1;
@@ -530,7 +531,6 @@ export class Hud {
     this.lastPct = -1;
     this.lastTier = -1;
     this.lastMapId = '';
-    this.lastBonus = -1;
     this.lastBannerPhase = '';
     this.lastHint = '\u0000';
     this.lastSummonPulse = null;

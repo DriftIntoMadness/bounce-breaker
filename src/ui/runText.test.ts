@@ -7,7 +7,6 @@ function run(over: Partial<RunInfo> = {}): RunInfo {
   return {
     earned: 0,
     pointsEarned: 0,
-    clearBonus: 0,
     freeLeft: 0,
     boughtBasic: 0,
     boughtHeavy: 0,
@@ -18,7 +17,7 @@ function run(over: Partial<RunInfo> = {}): RunInfo {
   };
 }
 
-const played = (over: Partial<PlayedRun> = {}): PlayedRun => ({ tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, ...over });
+const played = (over: Partial<PlayedRun> = {}): PlayedRun => ({ tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, endedByPlayer: false, ...over });
 
 const N = TIERS_PER_MAP;
 
@@ -76,9 +75,14 @@ describe('summaryModel', () => {
     expect(m.fill).toBeCloseTo(0.9);
     expect(m.best).toBe('Best: 90%');
     expect(m.earned).toBe('Coins earned +12.3K');
-    expect(m.bonus).toBeNull();
     expect(m.points).toBe('Skill points +7');
     expect(m.pointsTotal).toBe('Points 45.6K');
+    expect(m.next).toBe('Try again');
+  });
+
+  it('End run (phase 4): "Run ended" instead of "Out of balls"', () => {
+    const m = summaryModel({ run: run({ endProgress: 40 }), skillPoints: 0, bestProgress: 0 }, played({ endedByPlayer: true }));
+    expect(m.title).toBe('Run ended');
     expect(m.next).toBe('Try again');
   });
 
@@ -95,7 +99,6 @@ describe('summaryModel', () => {
     expect(m.title).toBe(`${levelShort(4)} cleared!`);
     expect(m.broken).toBe('Broken 812 / 812 (100%)');
     expect(m.best).toBeNull();
-    expect(m.bonus).toBeNull();
     expect(m.next).toBe('Next tier');
   });
 

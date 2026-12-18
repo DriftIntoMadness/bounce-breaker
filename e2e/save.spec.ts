@@ -134,7 +134,7 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   expect(errors).toEqual([]);
 });
 
-test('reload on the summary reopens it from the saved last run; reload on the tree too; no run in progress (2c criterion 27)', async ({ page }) => {
+test('reload on the summary reopens it from the saved last run; reload on the tree reopens the tree (phase 4); no run in progress (2c criterion 27)', async ({ page }) => {
   await open(page, '?seed=1&tier=1&bank=12345');
   await summon(page, 1);
   await page.waitForTimeout(1000);
@@ -169,9 +169,18 @@ test('reload on the summary reopens it from the saved last run; reload on the tr
   expect(saved.run).toBeNull();
   expect(saved.lastRun).not.toBeNull();
 
-  // Upgrade → tree; reload there → the summary again (Upgrade leads back to the tree); Play starts the run.
+  // Upgrade → tree; reload there → the tree again (phase 4 screen hint), whose close button leads to the summary; Play starts the run.
   await page.locator('#btn-summary-upgrade').tap();
   await until(page, 'g.runState === "tree"', 5000);
+  await page.waitForTimeout(300);
+  await open(page, '?seed=1');
+  await until(page, 'g.runState === "tree"', 5000);
+  await expect(page.locator('#tree-screen')).toBeVisible();
+  await page.locator('#tree-close').tap();
+  await until(page, 'g.runState === "summary"', 5000);
+  await expect(page.locator('#summary-title')).toHaveText(title!);
+  // Closing the tree saved 'summary' again: a reload now reopens the summary.
+  await page.waitForTimeout(300);
   await open(page, '?seed=1');
   await until(page, 'g.runState === "summary"', 5000);
   await page.locator('#btn-summary-upgrade').tap();

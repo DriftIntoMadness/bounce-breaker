@@ -12,7 +12,6 @@ class FakeRun implements HintView {
   run: RunInfo = {
     earned: 0,
     pointsEarned: 0,
-    clearBonus: 0,
     freeLeft: 1,
     boughtBasic: 0,
     boughtHeavy: 0,

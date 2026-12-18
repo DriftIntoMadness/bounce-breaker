@@ -278,7 +278,6 @@ describe('progress, collapse, win (criterion 15)', () => {
     const flags = g.hitCell(last!, 1);
     expect(flags & 2).toBe(2);
     const hitCoins = (0.5 * COINS_PER_DAMAGE + g.board.maxHp[last!]! * BREAK_BONUS_MULT) * g.derived.coinMult;
-    expect(g.run.clearBonus).toBe(0); // phase 3b: a clear pays skill points, not coins
     expect(g.run.earned).toBeCloseTo(hitCoins, 6);
     expect(g.runPhase).toBe('won-banner');
     expect(g.bannerVisible).toBe(true);
@@ -314,7 +313,6 @@ describe('progress, collapse, win (criterion 15)', () => {
     const max = g.board.maxHp[i!]!;
     g.hitCell(i!, 1e9);
     expect(g.runPhase).toBe('won-banner');
-    expect(g.run.clearBonus).toBe(0);
     expect(g.run.earned - before).toBeCloseTo((left * COINS_PER_DAMAGE + max * BREAK_BONUS_MULT) * g.derived.coinMult, 6);
   });
 

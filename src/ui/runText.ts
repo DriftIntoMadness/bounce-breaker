@@ -46,8 +46,6 @@ export interface SummaryModel {
   /** "Best: 88%" on a fail, null on a win. */
   best: string | null;
   earned: string;
-  /** "incl. clear bonus +3.1K" on a win with a bonus, else null. */
-  bonus: string | null;
   /** "Skill points +12": what this run paid (phase 3b). */
   points: string;
   /** "Points 340": the skill point total after the run. */
@@ -61,6 +59,8 @@ export interface PlayedRun {
   mapId: string;
   pixelsTotal: number;
   pixelsLeft: number;
+  /** The player ended it with End run (phase 4: title "Run ended" instead of "Out of balls"). */
+  endedByPlayer: boolean;
 }
 
 /**
@@ -74,13 +74,12 @@ export function summaryModel(v: Pick<RunView, 'run' | 'skillPoints' | 'bestProgr
   const brokenCount = Math.max(0, Math.min(total, total - played.pixelsLeft));
   return {
     won,
-    title: won ? STR.tierCleared(levelShort(played.tier)) : STR.outOfBallsTitle,
+    title: won ? STR.tierCleared(levelShort(played.tier)) : played.endedByPlayer ? STR.runEndedTitle : STR.outOfBallsTitle,
     mapLine: STR.summaryMap(levelName(played.tier, played.mapId), STR.mapName(played.mapId), played.tier === 0),
     broken: STR.summaryBroken(formatNumber(brokenCount), formatNumber(total), pct),
     fill: pct / 100,
     best: won ? null : STR.summaryBest(Math.floor(Math.max(v.bestProgress, v.run.endProgress))),
     earned: STR.summaryEarned(formatNumber(v.run.earned)),
-    bonus: won && v.run.clearBonus > 0 ? STR.summaryBonus(formatNumber(v.run.clearBonus)) : null,
     points: STR.summaryPoints(formatNumber(v.run.pointsEarned)),
     pointsTotal: STR.pointsLine(formatNumber(v.skillPoints)),
     next: won ? STR.nextTier : STR.tryAgain,

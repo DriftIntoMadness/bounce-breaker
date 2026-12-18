@@ -10,7 +10,7 @@ describe('summaryFromLastRun (reload on the summary)', () => {
       () => coins,
       () => true,
     );
-    const m = summaryModel(v, { tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78 });
+    const m = summaryModel(v, { tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, endedByPlayer: false });
     expect(m.title).toBe('Out of balls');
     expect(m.mapLine).toBe(levelName(4, 'flower'));
     expect(m.best).toBe('Best: 92%');
@@ -18,15 +18,14 @@ describe('summaryFromLastRun (reload on the summary)', () => {
     expect(m.points).toBe('Skill points +9');
     expect(m.pointsTotal).toBe('Points 45.6K');
     coins = 1e14;
-    expect(summaryModel(v, { tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78 }).pointsTotal).toBe('Points 100T');
+    expect(summaryModel(v, { tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, endedByPlayer: false }).pointsTotal).toBe('Points 100T');
     expect(v.anyNodeAffordable()).toBe(true);
   });
 
   it('a won last run: cleared title, no coin clear bonus (phase 3b: a clear pays skill points)', () => {
     const v = summaryFromLastRun({ won: true, endProgress: 100, bestProgress: 0, earned: 900, pointsEarned: 30 }, () => 900, () => false);
-    const m = summaryModel(v, { tier: 1, mapId: 'p1', pixelsTotal: 811, pixelsLeft: 0 });
+    const m = summaryModel(v, { tier: 1, mapId: 'p1', pixelsTotal: 811, pixelsLeft: 0, endedByPlayer: false });
     expect(m.title).toBe(`${levelShort(1)} cleared!`);
-    expect(m.bonus).toBeNull();
     expect(m.points).toBe('Skill points +30');
     expect(m.next).toBe('Next tier');
   });

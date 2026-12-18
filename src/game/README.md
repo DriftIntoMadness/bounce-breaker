@@ -19,6 +19,16 @@ const game = new Game(loadLevelPictures());      // fresh first-launch state: ti
 //   }
 ```
 
+## Skins, boxes, achievements (`docs/specs/skins.md`, account-wide)
+
+Account-wide (shared by every save slot; the per-slot save has no skin fields). Numbers: `src/config/skins.ts`.
+- `skinCounters.ts`: `game.skinCounters` (one preallocated `Float64Array` of deltas per Game): pixels broken (+ by class: ball kind, mini → splitter, burn → burning, splash → explosive; Bomb skill / bomb pixels / collapse → no class), summons by class (paid, free, ball pixel; never minis), crits, minis, Bombs fired, failed runs, bosses (won Tier 3 of Level ≥ `BOSS_FROM_LEVEL`), and box events: tutorial wins, Tier 3 wins, shards (non-tutorial run won or ended at ≥ `SHARD_MIN_PROGRESS`). `drainInto(sink)` adds them to the account and zeroes the block. Helpers `runGivesTierBox`, `runBeatsBoss`, `runGivesShard` (for "Box earned!" / "+1 shard" on the summary: read them with `lastRun` before draining).
+- `skinState.ts`: `SkinState`, `freshSkinState(boxSeed)`, `grantTutorialBox`, `grantTierBox(s, tier)`, `addShards` (`SHARDS_PER_BOX` → 1 box, rest kept), `openBox(s, {catalog, isUnlocked, tier, rules?})` → `BoxResult {skinId, rarity, cls, points, wasTutorial, boxIndex}` or null (D1 per-box `Rng`, 3 draws; pity 4/8/12; tutorial box = Basic uncommon, no pity; fallback R−1…, R+1…; fresh-class rule; weighted by skins left; everything owned → `points` skill points for the current slot, pity unchanged), `equip(s, catalog, cls, id)`. The catalogue is injected: `SkinCatalog {boxSkins(cls, rarity), skinClass(id)}`, `makeSkinCatalog(entries)`.
+- `achievements.ts`: `AchievementTracker` (19 achievements; `counters` Float64Array, `unlocked` Uint8Array, `ring` (8) + `events` for toasts; `check()` walks fixed arrays; `progress(k)`).
+- `skinAccount.ts`: `SkinAccount(catalog, isUnlocked, boxSeed)` = skins + achievements. App: `account.update(game.skinCounters)` every 0.5 game s, at run end and after load (drain + check); `account.openBox(slotTier)` then save; `account.equip`; `boxes`, `shards`. Every achievement unlock adds its reward skin and `ACHIEVEMENT_BOX` rolled boxes.
+- `skinSave.ts`: `SkinStore {load(), save(obj)}` (real: `{load: () => meta.getSection('skins'), save: (o) => meta.setSection('skins', o)}`), `MemorySkinStore`, `serializeSkinAccount` → `{v, skins, achievements}` (achievements also hold the account sums of `pixelsBroken`, `bombsLaunched`, `runsFailed`), `applySkinSave` (D5 rules; false = nothing stored → migrate), `initFromOldSaves(acc, slots, boxSeed)` (tutorial box if any slot tier ≥ 1, back-pay min(3, floor((maxTier − 1) / 3)), bosses from the highest tier, stats summed, no shards), `loadSkinAccount(store, catalog, isUnlocked, boxSeed, oldSlots)` (load or migrate, check once, save).
+- Tests: `skinState.test.ts`, `skinCounters.test.ts`, `achievements.test.ts`, `skinSave.test.ts` (fake catalogue in `skinTesting.ts`).
+
 ## Phase 4c random spawns (`docs/specs/phase4c-random-spawns.md`)
 
 - **No class picker**: `selected`, `select()`, `nextPrice(cls)`, `seenHeavy` and `selectAffordable` are gone. One Summon button; the class is rolled.

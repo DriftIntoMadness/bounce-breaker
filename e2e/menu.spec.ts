@@ -23,6 +23,13 @@ async function makeSave(page: Page): Promise<void> {
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
 }
 
+/** Menu → Play → Continue / New game on slot n. */
+async function playSlot(page: Page, n: number): Promise<void> {
+  await page.click('#menu-play');
+  await screenIs(page, 'slots');
+  await page.click(`#slot-${n}-play`);
+}
+
 test('@smoke-menu first launch: tutorial, then the main menu; Play continues on the tree with the tutorial points', async ({ page }) => {
   test.setTimeout(120_000);
   await boot(page, '?seed=1&speed=16');
@@ -51,6 +58,10 @@ test('@smoke-menu first launch: tutorial, then the main menu; Play continues on 
   await screenIs(page, 'menu');
 
   await page.click('#menu-play');
+  await screenIs(page, 'slots');
+  await expect(page.locator('#slot-1-place')).toHaveText('Level 1 - Gift - Tier 1');
+  await expect(page.locator('#slot-2-place')).toHaveText('Empty');
+  await page.click('#slot-1-play');
   await screenIs(page, 'tree');
   g = await game(page);
   expect(g.tier).toBe(1);
@@ -63,7 +74,7 @@ test('a save from before the menu opens the menu; Play resumes the run; pause Me
   await makeSave(page);
   await boot(page, '?seed=1');
   await screenIs(page, 'menu');
-  await page.click('#menu-play');
+  await playSlot(page, 1);
   await screenIs(page, 'game');
   expect((await game(page)).tier).toBe(4);
   await page.click('#btn-pause');
@@ -74,7 +85,7 @@ test('a save from before the menu opens the menu; Play resumes the run; pause Me
   const steps = await page.evaluate(() => (window as unknown as { __game: { steps: number } }).__game.steps);
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as unknown as { __game: { steps: number } }).__game.steps)).toBe(steps);
-  await page.click('#menu-play');
+  await playSlot(page, 1);
   await screenIs(page, 'game');
   expect((await game(page)).tier).toBe(4);
 });
@@ -109,7 +120,7 @@ test('Achievements and Daily rewards say coming soon; Settings from the menu has
   expect(meta.settings.sound).toBe(false);
 
   // The setting carries into the game; Settings from the pause menu still has Reset.
-  await page.click('#menu-play');
+  await playSlot(page, 1);
   await screenIs(page, 'game');
   await page.click('#btn-pause');
   await page.click('#btn-settings');
@@ -117,4 +128,68 @@ test('Achievements and Daily rewards say coming soon; Settings from the menu has
   await expect(page.locator('#btn-reset')).toBeVisible();
   await page.click('#btn-back');
   await screenIs(page, 'pause');
+});
+
+test('three save slots: a new game skips the tutorial, slots keep their own progress, Delete asks first', async ({ page }) => {
+  await makeSave(page);
+  await boot(page, '?seed=1');
+  await screenIs(page, 'menu');
+  await page.click('#menu-play');
+  await screenIs(page, 'slots');
+  await expect(page.locator('#slot-1-place')).toHaveText('Level 2 - Flower - Tier 1');
+  await expect(page.locator('#slot-1-play')).toHaveText('Continue');
+  await expect(page.locator('#slot-1-sub')).toContainText('Run in progress');
+  for (const n of [2, 3]) {
+    await expect(page.locator(`#slot-${n}-place`)).toHaveText('Empty');
+    await expect(page.locator(`#slot-${n}-play`)).toHaveText('New game');
+    await expect(page.locator(`#slot-${n}-delete`)).toBeHidden();
+  }
+  await page.screenshot({ path: `${SHOTS}/menu-slots.png` });
+
+  // New game in slot 2: Level 1 Tier 1 with the tutorial's points, on the tree.
+  await page.click('#slot-2-play');
+  await screenIs(page, 'tree');
+  let g = await game(page);
+  expect(g.tier).toBe(1);
+  expect(g.skillPoints).toBe(TUTORIAL_POINTS);
+  await page.click('#tree-menu');
+  await screenIs(page, 'menu');
+  await page.click('#menu-play');
+  await expect(page.locator('#slot-2-place')).toHaveText('Level 1 - Gift - Tier 1');
+  expect(await page.evaluate(() => localStorage.getItem('bounce-breaker:save:2') !== null)).toBe(true);
+
+  // Slot 1 still where it was.
+  await page.click('#slot-1-play');
+  await screenIs(page, 'game');
+  g = await game(page);
+  expect(g.tier).toBe(4);
+
+  // Delete slot 2: Cancel keeps it, Delete removes it.
+  await page.click('#btn-pause');
+  await page.click('#btn-main-menu');
+  await page.click('#menu-play');
+  await page.click('#slot-2-delete');
+  await screenIs(page, 'confirm-slot');
+  await expect(page.locator('#confirm-slot-text')).toContainText('Save 2');
+  await page.click('#confirm-slot-cancel');
+  await screenIs(page, 'slots');
+  await expect(page.locator('#slot-2-place')).toHaveText('Level 1 - Gift - Tier 1');
+  await page.click('#slot-2-delete');
+  await page.click('#confirm-slot-delete');
+  await screenIs(page, 'slots');
+  await expect(page.locator('#slot-2-place')).toHaveText('Empty');
+  expect(await page.evaluate(() => localStorage.getItem('bounce-breaker:save:2'))).toBeNull();
+
+  // Deleting the slot in play: it is not written back, and stays empty after a reload.
+  await page.click('#slot-1-delete');
+  await page.click('#confirm-slot-delete');
+  await expect(page.locator('#slot-1-place')).toHaveText('Empty');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await page.reload();
+  await screenIs(page, 'menu');
+  await page.click('#menu-play');
+  await expect(page.locator('#slot-1-place')).toHaveText('Empty');
+  await page.click('#slot-1-play');
+  await screenIs(page, 'tree');
+  expect((await game(page)).tier).toBe(1);
 });

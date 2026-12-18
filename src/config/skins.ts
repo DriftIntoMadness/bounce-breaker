@@ -99,6 +99,20 @@ export const TUTORIAL_BOX_RARITY: Rarity = 'uncommon';
 export const TUTORIAL_BOX_COUNTS_FOR_PITY = false;
 
 /**
+ * Box shards (owner-approved "Proposed change", 2026-12-18): every finished run outside the tutorial,
+ * won or failed, gives 1 shard; SHARDS_PER_BOX shards turn into 1 box at once (leftover shards kept).
+ * Account-wide, saved. No back-pay for old saves.
+ */
+export const SHARDS_PER_BOX = 8;
+/**
+ * Anti-farm guard (lead): a failed / ended run gives a shard only if it reached at least this picture
+ * progress (fraction 0..1) before it ended, so "End run" spam gives nothing. A won run always gives one.
+ */
+export const SHARD_MIN_PROGRESS = 0.1;
+/** Rolled boxes (normal pity rules) granted by every achievement unlock, on top of its reward skin (owner-approved). */
+export const ACHIEVEMENT_BOX = 1;
+
+/**
  * Old saves (made before skins): a save whose tier ≥ 1 (tutorial cleared) gets the tutorial box once, plus
  * back-pay of min(OLD_SAVE_BACKPAY_MAX, floor((tier − 1) / 3)) boxes for Tier 3s already cleared.
  * Designer's change from the lead's default (no back-pay): the only old saves are the owner's preview saves,

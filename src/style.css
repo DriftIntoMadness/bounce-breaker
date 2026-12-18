@@ -1183,7 +1183,8 @@ button {
 
 /* ------------------------------------------------------------ main menu (phase 4f) */
 
-.menu-screen {
+.menu-screen,
+.menu-sub {
   display: flex;
   align-items: center;
   justify-content: center;

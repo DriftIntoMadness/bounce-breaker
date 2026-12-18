@@ -64,6 +64,7 @@ import {
   type BallClass,
 } from './economy';
 import { BurnField } from './burn';
+import { SkinCounters } from './skinCounters';
 import { computeSpawnChance, makeSpawnFx, rollClass, writeSpawnFx, type SpawnFx } from './spawn';
 import { HIT_BROKE, HIT_DAMAGED, HIT_KIND_BOMB, isBallKind, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
 import type { Picture } from './picture';
@@ -287,6 +288,8 @@ export class Game implements HitSink {
   private readonly splitX = new Float64Array(SPLIT_QUEUE);
   private readonly splitY = new Float64Array(SPLIT_QUEUE);
   readonly stats: GameStats;
+  /** Skins / achievements deltas (skinCounters.ts): the app drains them into the account-wide state. Not saved per slot. */
+  readonly skinCounters = new SkinCounters();
   readonly events: GameEvents;
   /** Per-class physics stats (from `derived`). */
   readonly classStats: ClassStats;
@@ -675,6 +678,7 @@ export class Game implements HitSink {
     this.skillPoints += r.pointsEarned;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
+    this.skinCounters.runEnd(this.tier, r.won, r.endProgress);
     if (r.won) {
       this.tier++;
       this.bestProgress = 0;
@@ -896,6 +900,7 @@ export class Game implements HitSink {
     // [LOGIC B: crit] direct ball hits only; no roll at all without Crit Chance.
     if (this.critChance > 0 && isBallKind(kind) && this.rng.next() < this.critChance) {
       damage *= this.critMult;
+      this.skinCounters.crit();
       const w = board.width;
       writeCritFx(this.critFx, (i % w) + 0.5, ((i / w) | 0) + 0.5, this.gameTime);
     }
@@ -916,6 +921,7 @@ export class Game implements HitSink {
     if (r.broke) {
       flags |= HIT_BROKE;
       this.writeCoinFx(i);
+      this.skinCounters.pixelHit(kind);
       this.pixelBroke(i, damage);
     } else if (flags !== 0 && isBallKind(kind)) {
       this.events.hits++;
@@ -946,6 +952,7 @@ export class Game implements HitSink {
       if (this.balls.add(CLS_MINI, this.splitX[k]!, this.splitY[k]!, this.dir, hp) < 0) break;
       this.owned[CLS_MINI] = this.owned[CLS_MINI]! + 1;
       this.minisSpawned++;
+      this.skinCounters.mini();
       this.events.splits++;
     }
     this.splitCount = 0;
@@ -984,7 +991,10 @@ export class Game implements HitSink {
       board.markDirty(i);
       this.earn(r.coins);
       if (board.special[i] === SPECIAL_GOLD) this.goldCoinsThisRun += r.coins;
-      if (r.broke) this.pixelBroke(i);
+      if (r.broke) {
+        this.skinCounters.pixelPlain();
+        this.pixelBroke(i);
+      }
     }
   }
 
@@ -1081,6 +1091,7 @@ export class Game implements HitSink {
       if (this.balls.add(CLS_BASIC, s.x[k]!, s.y[k]!, this.dir, this.newBallHp) < 0) break;
       this.owned[CLS_BASIC] = this.owned[CLS_BASIC]! + 1;
       this.specialBallsSpawned++;
+      this.skinCounters.summon(CLS_BASIC);
     }
     s.count = 0;
     this.syncAlive();
@@ -1179,6 +1190,7 @@ export class Game implements HitSink {
     this.owned[c] = this.owned[c]! + 1;
     this.syncAlive();
     writeSpawnFx(this.spawnFx, c, this.gameTime);
+    this.skinCounters.summon(c);
     this.stats.ballsBought++;
     this.events.purchases++;
     this.hintDone = true;
@@ -1326,6 +1338,7 @@ export class Game implements HitSink {
     this.lastSummonAngleDeg = directionScreenAngle(this.dir);
     this.bomb.launch(board.startX, board.startY, this.dir);
     this.stats.bombsLaunched++;
+    this.skinCounters.bomb();
     return 'launched';
   }
 

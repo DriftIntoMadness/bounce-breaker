@@ -156,3 +156,7 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – Odds panel compacts its rows on screens up to 700 px tall (and drops the subtitle up to 600 px), so all 9 balls fit without scrolling; overlays sit above the TEMPORARY test button.**
   Why: QA found Heavy hidden below the fold at 360×640 with no scroll cue.
   Undo: the `@media (max-height: …)` blocks after `.odds-chance` and `z-index: 6` on `.overlay` in `src/style.css`.
+
+- **2026-12-18 – Owner: ball skins keep their pixel-art pattern inside, but every ball has a smooth anti-aliased round edge; trails, glow and particles are smooth, thin and mostly transparent, never chunky pixels; a ball plus its effects stays within ~2.5 ball diameters.**
+  Why: the owner saw Bouncy's legendary on his phone with a fat blocky trail ("looks like it came from slither.io", "one ball type takes up half the screen") and chose "smooth edges, keep art" for the bodies.
+  Undo: n/a (owner's direction); caps live in `src/skins/validate.ts` and are clamped in `src/ui/skins/engine.ts`.

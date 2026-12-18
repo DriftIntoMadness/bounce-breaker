@@ -30,6 +30,7 @@ import { OddsPanel } from './oddsPanel';
 import { ComingSoon, MainMenu } from './menu';
 import { GalleryScreen } from './galleryScreen';
 import { SkinsScreen } from './skinsScreen';
+import { SkinsApp } from './skins/skinsApp';
 import { SlotsScreen, type SlotRow } from './slotsScreen';
 import { menuHooks, setAppMeta } from './menuHooks';
 import { MENU_SCREENS, Overlays, type Screen } from './overlays';
@@ -108,6 +109,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   /** Real-time origin of the next frame, and "forget the time away" after the page was hidden. */
   let last = performance.now();
   let resync = false;
+  /** Ball skins, boxes and achievements (account-wide; created once the meta and slots are read). */
+  let skins: SkinsApp | null = null;
 
   // Two touch pointers that both started inside the play area form a pinch; more fingers are ignored.
   const pinchId = new Int32Array([-1, -1]);
@@ -186,6 +189,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (s === 'tree') treeScreen.open();
     else treeScreen.close();
     if (s === 'summary') {
+      skins?.summaryShown();
       if (was !== 'summary') summary.open(summarySrc, played, summaryFresh, performance.now());
       summaryFresh = false;
     } else {
@@ -228,6 +232,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   /** Starts the next run on the current tier (summary Next tier / Try again, tree Play, autoplay). */
   const startNextRun = (): void => {
     g.startRun();
+    skins?.runStarted();
     hints.reset();
     messages.clear();
     hold.cancel();
@@ -262,6 +267,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       summaryFresh = true;
       hold.cancel();
       messages.clear();
+      // Skins: the run's counters, tutorial / Tier 3 box, shard and boss go to the account first.
+      skins?.runEnded();
       // Phase 4f §1: the very first tutorial clear opens the tutorial box, then the main menu (not the summary).
       const firstTutorial = !direct && !meta.tutorialDone && played.tier === 0;
       if (firstTutorial) game.screen = 'tree'; // Play → slot 1 then opens the tree with the tutorial's points
@@ -582,6 +589,29 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     sound.setEnabled(game.settings.sound);
   };
 
+  /**
+   * Skill points from a box opened when every skin is owned: to the slot in play, or (in the menu, no slot
+   * loaded) to the last slot played, written straight into its save.
+   */
+  const addSkinPoints = async (n: number): Promise<void> => {
+    if (slot !== 0) {
+      game.addSkillPoints(n);
+      saveNow();
+      return;
+    }
+    const st = slotStores[meta.data.lastSlot - 1] ?? slotStores[0]!;
+    try {
+      const raw = await st.load();
+      const o: unknown = raw === null ? null : JSON.parse(raw);
+      if (typeof o === 'object' && o !== null && typeof (o as { skillPoints?: unknown }).skillPoints === 'number') {
+        (o as { skillPoints: number }).skillPoints += n;
+        await st.save(JSON.stringify(o));
+      }
+    } catch {
+      // Unreadable save: the points are lost (rare: only boxes opened from the menu with everything owned).
+    }
+  };
+
   /** Saves the slot in play (a run in progress is kept exactly) and opens the main menu. */
   const goToMenu = (): void => {
     hold.cancel();
@@ -668,6 +698,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     store.save(json).catch(() => {
       // Storage full or blocked: keep playing; the next save tries again.
     });
+    skins?.persistIfDirty();
     api.saves++;
     api.lastSaveAt = now;
     autosave.noteSaved(performance.now());
@@ -883,6 +914,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (intro) camera.startIntro();
     else camera.snap();
     syncDebugApi(api, g, stats, camera, sound);
+    skins?.runStarted();
     // A new or reset slot is written at once, so the Play screen shows it.
     if (outcome !== 'ok') saveNow();
   };
@@ -937,6 +969,35 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       }
     }
     if (changed || metaFresh) meta.save();
+  }
+
+  // Skins (docs/specs/skins.md): the account from the meta's 'skins' section, or migrated from the slot saves.
+  {
+    const slotRaws: (string | null)[] = [];
+    for (let n = 1; n <= SLOT_COUNT; n++) {
+      try {
+        slotRaws.push(await slotStores[n - 1]!.load());
+      } catch {
+        slotRaws.push(null);
+      }
+    }
+    skins = new SkinsApp({
+      uiRoot,
+      meta,
+      search,
+      seed: debug.seed,
+      slotRaws,
+      game,
+      renderer,
+      addPoints: (n) => void addSkinPoints(n),
+      click,
+      play: (name, rate) => sound.play(name, performance.now(), rate),
+      unmute: () => sound.setMuted(hidden),
+      restoreMute: updateMute,
+      haptics,
+      vibrate: typeof navigator.vibrate === 'function' ? (p) => navigator.vibrate(p) : null,
+      summaryCard: summary.root.querySelector<HTMLElement>('.summary-card'),
+    });
   }
 
   if (direct) {
@@ -1056,6 +1117,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
           botCounter++;
         }
         game.step();
+        skins?.tick(game.gameTime);
         // The auto speed or the run phase changed (×3 starts, a banner begins or ends): the rest of this
         // frame's steps were counted at the old speed, so drop them (at most one frame). Every banner thus
         // starts on a frame boundary and lasts its full time.
@@ -1075,6 +1137,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (!hidden && autosave.due(performance.now())) saveNow();
 
     playEvents(t0);
+    skins?.frame(t0);
     messages.update(Math.min(dt, 0.25));
     if (game.derived.bombUnlocked !== layoutBomb || game.autoLevel > 0 !== layoutAuto) relayout();
 

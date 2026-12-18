@@ -32,7 +32,8 @@ async function playSlot(page: Page, n: number): Promise<void> {
 
 test('@smoke-menu first launch: tutorial, then the main menu; Play continues on the tree with the tutorial points', async ({ page }) => {
   test.setTimeout(120_000);
-  await boot(page, '?seed=1&speed=16');
+  // exskins=1: the tutorial box gives a skin (the example skins) while the content files are still empty.
+  await boot(page, '?seed=1&speed=16&exskins=1');
   let g = await game(page);
   expect(g.screen).toBe('game');
   expect(g.tier).toBe(0);
@@ -45,6 +46,9 @@ test('@smoke-menu first launch: tutorial, then the main menu; Play continues on 
   while ((await game(page)).screen !== 'menu') {
     expect(Date.now() - t0).toBeLessThan(90_000);
     if ((await game(page)).screen === 'game') await page.locator('#btn-summon').click({ force: true }).catch(() => {});
+    // Skins: the tutorial box opens before the menu.
+    if (await page.locator('#box-open').isVisible()) await page.locator('#box-open').click();
+    if (await page.locator('#box-done').isVisible()) await page.locator('#box-done').click();
     await page.waitForTimeout(250);
   }
   await expect(page.locator('#menu-screen')).toBeVisible();
@@ -90,16 +94,15 @@ test('a save from before the menu opens the menu; Play resumes the run; pause Me
   expect((await game(page)).tier).toBe(4);
 });
 
-test('Achievements and Daily rewards say coming soon; Settings from the menu has no reset and is shared', async ({ page }) => {
+test('Achievements opens the achievements screen; Daily rewards says coming soon; Settings from the menu has no reset and is shared', async ({ page }) => {
   await makeSave(page);
   await boot(page, '?seed=1');
   await screenIs(page, 'menu');
 
+  // Skins session: the Achievements item opens its screen (e2e/skins.spec.ts tests it in full).
   await page.click('#menu-achievements');
-  await expect(page.locator('#soon-screen')).toBeVisible();
-  await expect(page.locator('#soon-title')).toHaveText('Achievements');
-  await expect(page.locator('#soon-screen')).toContainText('Coming soon');
-  await page.click('#soon-back');
+  await expect(page.locator('#achievements-screen')).toBeVisible();
+  await page.click('#achievements-back');
   await screenIs(page, 'menu');
 
   await page.click('#menu-daily');

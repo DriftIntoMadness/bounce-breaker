@@ -1,0 +1,414 @@
+/* Skins screens (docs/specs/skins.md): box opening, collection, achievements, toast, summary box panel.
+   Imported by src/ui/skins/skinsApp.ts. Uses the colour variables of src/style.css. */
+
+.skins-overlay {
+  z-index: 30;
+  overflow-y: auto;
+  background: rgba(10, 7, 18, 0.94);
+}
+.skins-overlay canvas {
+  image-rendering: pixelated;
+}
+
+/* ------------------------------------------------------------ box opening */
+
+/* Above the collection (it opens over it). */
+.skins-overlay.box-screen {
+  z-index: 35;
+  --rarity: #c8ccd4;
+}
+
+.box-card {
+  width: min(360px, calc(100% - 24px));
+  gap: 10px;
+}
+.box-card .card-title {
+  margin: 0;
+  text-align: center;
+}
+.box-sub {
+  color: var(--muted);
+  font-weight: 700;
+  text-align: center;
+}
+.box-stage {
+  position: relative;
+  width: 100%;
+  height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #14101f;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.box-art {
+  width: 128px;
+  height: 96px;
+  will-change: transform, filter;
+}
+.box-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.box-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.box-name {
+  font-size: 24px;
+  font-weight: 900;
+  text-align: center;
+}
+.box-line {
+  margin-top: -6px;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+}
+.box-flavour {
+  color: var(--muted);
+  font-size: 15px;
+  font-style: italic;
+  text-align: center;
+}
+.box-odds {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+.box-next {
+  margin-top: -4px;
+}
+.box-screen[data-state='revealed'] .box-stage {
+  box-shadow: 0 0 0 2px var(--rarity), 0 0 24px var(--rarity);
+}
+
+/* ------------------------------------------------------------ summary box panel */
+
+.skins-summary {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(247, 187, 53, 0.08);
+  border: 2px solid rgba(247, 187, 53, 0.35);
+}
+.skins-summary-title {
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 900;
+}
+.skins-summary-btns .menu-btn {
+  min-height: 44px;
+  font-size: 16px;
+}
+.skins-summary-shards {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------ collection */
+
+.collection-card,
+.achievements-card {
+  width: min(420px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  padding: 16px 12px;
+  gap: 10px;
+}
+.collection-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+}
+.collection-head .card-title {
+  margin: 0;
+}
+.collection-total {
+  color: var(--muted);
+  font-weight: 800;
+}
+.collection-tabs {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  overflow-x: auto;
+  flex: none;
+}
+.collection-tab {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--btn);
+  border: 2px solid var(--btn-line);
+}
+.collection-tab.on {
+  border-color: var(--accent);
+  background: #3a2f5c;
+}
+.collection-tab.locked {
+  background: #120e1c;
+  border-style: dashed;
+}
+.collection-tab.locked.on {
+  border-color: var(--muted);
+}
+.collection-tab-icon {
+  width: 28px;
+  height: 28px;
+  image-rendering: pixelated;
+}
+.collection-sub {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  font-weight: 800;
+}
+.collection-shards {
+  color: var(--muted);
+}
+.collection-lock {
+  width: 100%;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: #0b0912;
+  border: 2px dashed var(--bar-line);
+  text-align: center;
+}
+.collection-lock-title {
+  font-size: 18px;
+  font-weight: 900;
+}
+.collection-lock-sub {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  width: 100%;
+  overflow-y: auto;
+  min-height: 120px;
+  flex: 1 1 auto;
+}
+.skin-cell {
+  --rarity: #c8ccd4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 3px 5px;
+  border-radius: 10px;
+  background: #1a1429;
+  border: 2px solid color-mix(in srgb, var(--rarity) 55%, transparent);
+  color: var(--text);
+  min-width: 0;
+}
+.skin-cell:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.skin-cell.owned {
+  border-color: var(--rarity);
+}
+.skin-cell.equipped {
+  box-shadow: 0 0 0 2px var(--accent);
+  background: #2c2244;
+}
+.skin-cell-pic {
+  width: 84px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.skin-cell-anim {
+  width: 84px;
+  height: 64px;
+  border-radius: 6px;
+}
+.skin-cell-still {
+  width: 40px;
+  height: 40px;
+}
+.skin-cell-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 800;
+}
+.skin-cell-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rarity);
+}
+.skin-cell.equipped .skin-cell-tag {
+  color: var(--accent);
+}
+.skin-cell-bar,
+.ach-bar {
+  width: 90%;
+  height: 5px;
+  border-radius: 3px;
+  background: #0b0912;
+  overflow: hidden;
+}
+.skin-cell-fill,
+.ach-fill {
+  height: 100%;
+  background: var(--rarity);
+}
+.skin-cell-prog {
+  font-size: 10px;
+  color: var(--muted);
+}
+.collection-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------ achievements */
+
+.achievements-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+.ach-row {
+  --rarity: #c8ccd4;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px;
+  border-radius: 10px;
+  background: #1a1429;
+  border: 2px solid var(--bar-line);
+}
+.ach-row.done {
+  border-color: var(--rarity);
+}
+.ach-pic {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #14101f;
+}
+.ach-anim {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+}
+.ach-still {
+  width: 34px;
+  height: 34px;
+}
+.ach-row:not(.done) .ach-still {
+  opacity: 0.85;
+}
+.ach-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ach-name {
+  font-size: 15px;
+  font-weight: 900;
+}
+.ach-row:not(.done) .ach-name {
+  color: var(--muted);
+}
+.ach-cond {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ach-bar {
+  width: 100%;
+}
+.ach-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.ach-prog {
+  color: var(--text);
+}
+.ach-reward {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ toast */
+
+.skin-toast {
+  position: fixed;
+  z-index: 40;
+  top: calc(var(--safe-top) + 64px);
+  left: 50%;
+  max-width: calc(100% - 32px);
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(36, 28, 56, 0.95);
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transform: translate(-50%, -12px);
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+.skin-toast.in {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+/* Open buttons while no new skin can come out yet ("New skins coming soon"). */
+.skins-summary .menu-btn:disabled,
+.skins-overlay .menu-btn:disabled,
+.skins-overlay .text-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.skins-summary .menu-btn:disabled {
+  font-size: 14px;
+}

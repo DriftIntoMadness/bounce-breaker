@@ -101,9 +101,9 @@ export const RUN_START_COINS = 0;
  * × (progress / 100)^POINTS_PROGRESS_EXP × (won ? POINTS_CLEAR_MULT : 1))).
  * Weighted by the tier's total HP, so pushing always pays more than an easier tier.
  */
-export const POINTS_BASE = 52;
-/** Points grow with tier HP to this power (0.5: ×1.41 per tier while HP doubles). */
-export const POINTS_TIER_EXP = 0.5;
+export const POINTS_BASE = 60;
+/** Points grow with tier HP to this power (0.48: ×1.39 per tier while HP doubles; phase 4: 0.5 → 0.48, shifts a little from late to early). */
+export const POINTS_TIER_EXP = 0.48;
 /** Boss tiers pay × bossMult^this on top (0: a boss pays like a normal tier of the same number). */
 export const POINTS_BOSS_EXP = 0;
 /** Progress curve of a failed run (1 = linear in % broken). */
@@ -145,7 +145,7 @@ export const MAX_TIER = 1000;
 /** Tiers per map (phase 2d: "Level L - <map> - Tier 1/2/3"). */
 export const TIERS_PER_MAP = 3;
 /** Total HP of tier 1. */
-export const TIER_HP_BASE = 800;
+export const TIER_HP_BASE = 900;
 /** HP growth per tier up to TIER_HP_LATE_FROM. */
 export const TIER_HP_GROWTH = 2.0;
 /** Tier after which the late growth applies. */
@@ -260,7 +260,7 @@ export const SUMMON_STREAK_S = 0.5;
 export const SUMMON_STREAK_MAX = 12;
 
 // ---------------------------------------------------------------- [LOGIC B] special pixels (phase 4, docs/specs/phase4-content.md §2)
-// Provisional numbers from the contract; the game designer tunes them with `npm run sim`.
+// Tuned with `npm run sim` (phase 4, 2026-12-18): gold ≈ 3–6% of run coins, ~1 ball pixel per run.
 
 /** Ball pixels per picture (tier ≥ 1): a hash picks a count in [MIN, MAX]. */
 export const SPECIAL_BALL_MIN = 3;
@@ -293,7 +293,8 @@ export const CRIT_DAMAGE_MAX_LEVEL = 10;
 export const GAME_RNG_SEED = 1;
 
 // ---------------------------------------------------------------- [LOGIC A] ball classes (phase 4, docs/specs/phase4-content.md §4)
-// Provisional numbers from the contract; the game designer tunes them with `npm run sim`.
+// Tuned with `npm run sim` (phase 4, 2026-12-18): extra classes have steep price growth (1.5–1.8) so each adds a
+// handful of balls per run (the bot mixes every class; see GAME_DESIGN.md "Balls").
 // An upgrade value that goes "a → b" is linear in the node level: a at level 0, exactly b at the node's max level.
 
 /** Level (levelNumber) that unlocks each class's Unlock node ("Reach Level N"). */
@@ -309,8 +310,8 @@ export const MIDAS_UNLOCK_LEVEL = 10;
 export const EXPLOSIVE_SPEED_MULT = 0.8;
 export const EXPLOSIVE_WEAR_MULT = 1.5;
 /** Explosive: every pixel hit also deals splash × the hit's damage to the cells around it (Explosive Power: base → max). */
-export const EXPLOSIVE_SPLASH_BASE = 0.4;
-export const EXPLOSIVE_SPLASH_MAX = 1.0;
+export const EXPLOSIVE_SPLASH_BASE = 0.3;
+export const EXPLOSIVE_SPLASH_MAX = 0.7;
 /**
  * Explosive splash radius in cells at Explosive Size 0, + this per Explosive Size level. Cells with
  * dx² + dy² ≤ r² + r around the hit cell are splashed (r = 1: the 8 neighbours; r = 2: a 5 × 5 square minus its corners).
@@ -338,11 +339,11 @@ export const BURN_FRAC_BASE = 0.3;
 export const BURN_FRAC_MAX = 1.0;
 
 /** Splitter: every N pixel breaks by a splitter ball spawn one mini ball (Split Rate: base → max, rounded). */
-export const SPLIT_EVERY_BASE = 6;
-export const SPLIT_EVERY_MAX = 3;
+export const SPLIT_EVERY_BASE = 3;
+export const SPLIT_EVERY_MAX = 1;
 /** Mini ball (splitter child): ball HP (Mini Lifespan: base → max, rounded); damage factor in BALL_CLASSES. No price; counts toward MAX_BALLS. */
-export const MINI_HP_BASE = 15;
-export const MINI_HP_MAX = 40;
+export const MINI_HP_BASE = 20;
+export const MINI_HP_MAX = 50;
 
 /**
  * Drill: after each frame bounce it passes straight through the next P pixels it touches (Drill Depth: base → max,
@@ -405,14 +406,14 @@ export interface BallClassDef {
 export const BALL_CLASSES: readonly BallClassDef[] = [
   { id: 0, key: 'basic', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: BASIC_BALL_BASE, priceGrowth: BASIC_BALL_GROWTH, color: '#f4f4f4', unlockNode: null },
   { id: 1, key: 'heavy', buyable: true, halfSize: HEAVY_HALF_SIZE, speedMult: HEAVY_SPEED_MULT, damageMult: HEAVY_DAMAGE_MULT, hpMult: 1, wearMult: HEAVY_WEAR_MULT, plows: true, priceBase: HEAVY_BALL_BASE, priceGrowth: HEAVY_BALL_GROWTH, color: '#8c939e', unlockNode: 'heavyUnlock' },
-  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: 1, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#ff6a2a', unlockNode: 'explosiveUnlock' },
-  { id: 3, key: 'bouncy', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: BOUNCY_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, priceBase: 25, priceGrowth: 1.7, color: '#38d0ff', unlockNode: 'bouncyUnlock' },
-  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, priceBase: 30, priceGrowth: 1.7, color: '#ffae1f', unlockNode: 'burningUnlock' },
-  { id: 5, key: 'splitter', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#b46cff', unlockNode: 'splitterUnlock' },
-  { id: 6, key: 'drill', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: DRILL_HP_MULT_BASE, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#c89a5a', unlockNode: 'drillUnlock' },
-  { id: 7, key: 'seeker', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: 60, priceGrowth: 1.8, color: '#4cff8a', unlockNode: 'seekerUnlock' },
-  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#ffd23a', unlockNode: 'midasUnlock' },
-  { id: 9, key: 'mini', buyable: false, halfSize: 0.18, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceBase: 1, priceGrowth: 1, color: '#d9b3ff', unlockNode: null },
+  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: 1, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, priceBase: 45, priceGrowth: 1.6, color: '#ff5a1f', unlockNode: 'explosiveUnlock' },
+  { id: 3, key: 'bouncy', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: BOUNCY_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, priceBase: 20, priceGrowth: 1.5, color: '#52ff6e', unlockNode: 'bouncyUnlock' },
+  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, priceBase: 30, priceGrowth: 1.6, color: '#ff9a1a', unlockNode: 'burningUnlock' },
+  { id: 5, key: 'splitter', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#a35cff', unlockNode: 'splitterUnlock' },
+  { id: 6, key: 'drill', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: DRILL_HP_MULT_BASE, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#9aa6b8', unlockNode: 'drillUnlock' },
+  { id: 7, key: 'seeker', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: 60, priceGrowth: 1.8, color: '#36e0ff', unlockNode: 'seekerUnlock' },
+  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#ffcc2a', unlockNode: 'midasUnlock' },
+  { id: 9, key: 'mini', buyable: false, halfSize: 0.18, speedMult: 1, damageMult: 0.75, hpMult: 1, wearMult: 1, plows: false, priceBase: 1, priceGrowth: 1, color: '#c99aff', unlockNode: null },
 ];
 
 // ---------------------------------------------------------------- skill tree

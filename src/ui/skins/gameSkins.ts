@@ -1,0 +1,241 @@
+/**
+ * The game renderer's bridge to the SkinRenderer (docs/specs/skins.md piece 2):
+ * balls of a class whose equipped skin is not the Default are drawn by the skin
+ * engine (body, trail, bounce / spawn / break effects); Default classes stay on
+ * the renderer's own path, so with no skins equipped nothing changes at all.
+ * Allocation-free per frame (setSkins allocates, only when the equipped set changes).
+ */
+import { CLASS_COUNT, CLS_MINI } from '../../game/economy';
+import type { SkinDef } from '../../skins/types';
+import { squashK, trailLength, type BounceTracker } from '../fx/ballFx';
+import { SkinRenderer } from './engine';
+import type { CanvasFactory } from './sprites';
+import { SKIN_PARTICLES } from './pool';
+
+/** Pixel breaks looked at per frame for skin break effects (older ones in a burst are skipped). */
+export const SKIN_BREAKS_PER_FRAME = 32;
+/** A break is credited to a skinned ball whose centre is within this many cells of the broken pixel's centre. */
+const BREAK_REACH = 1.6;
+
+/** What the bridge reads from the game (Game satisfies it). */
+export interface SkinGameView {
+  readonly balls: {
+    readonly count: number;
+    readonly cls: ArrayLike<number>;
+    readonly x: ArrayLike<number>;
+    readonly y: ArrayLike<number>;
+    readonly prevX: ArrayLike<number>;
+    readonly prevY: ArrayLike<number>;
+    readonly sx: ArrayLike<number>;
+    readonly sy: ArrayLike<number>;
+    readonly cos: ArrayLike<number>;
+    readonly sin: ArrayLike<number>;
+    readonly hp: ArrayLike<number>;
+    readonly speedMult: ArrayLike<number>;
+  };
+  readonly classStats: { readonly speed: ArrayLike<number> };
+  readonly autoSpeed: number;
+  readonly spawnFx: { readonly head: number; readonly cls: ArrayLike<number> };
+  readonly coinFx: { readonly head: number; readonly x: ArrayLike<number>; readonly y: ArrayLike<number> };
+  readonly board: { readonly startX: number; readonly startY: number };
+}
+
+/** Visible cell rect of this frame. */
+export interface CellView {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export class GameSkins {
+  /** Engine slot per game class id (−1 = Default look, drawn by the renderer). The mini uses the Splitter's slot. */
+  readonly slotOf = new Int8Array(CLASS_COUNT).fill(-1);
+  /** Skin id drawn per game class id ('default' when the renderer draws it). Debug API / tests. */
+  readonly idOf: string[] = new Array<string>(CLASS_COUNT).fill('default');
+  /** The engine; null until a skin is equipped. */
+  engine: SkinRenderer | null = null;
+  /** Any class skinned. */
+  active = false;
+  /** Balls drawn by the engine in the last frame (tests). */
+  drawn = 0;
+  private breakFx = false;
+  private readonly hasBreakFx = new Uint8Array(CLASS_COUNT);
+  /** Indices of this frame's skinned balls whose skin has break effects. */
+  private readonly breakers: Int32Array;
+  private nBreakers = 0;
+  private lastSpawn = -1;
+  private lastCoin = -1;
+
+  /** `canvas`: sprite canvas factory (tests); default the DOM. */
+  constructor(
+    private readonly particles = SKIN_PARTICLES,
+    capacity = 1024,
+    private readonly canvas: CanvasFactory | null = null,
+  ) {
+    this.breakers = new Int32Array(capacity);
+  }
+
+  /**
+   * The skins drawn per game class id (null = Default). Builds the engine's sprites; call only when
+   * the equipped set changes. Defaults are never handed to the engine.
+   */
+  setSkins(defs: readonly (SkinDef | null)[]): void {
+    const list: SkinDef[] = [];
+    const slotOfDef = new Map<SkinDef, number>();
+    this.slotOf.fill(-1);
+    this.hasBreakFx.fill(0);
+    let breakFx = false;
+    for (let c = 0; c < CLASS_COUNT; c++) {
+      const d = defs[c] ?? null;
+      this.idOf[c] = d ? d.id : 'default';
+      if (!d) continue;
+      let s = slotOfDef.get(d);
+      if (s === undefined) {
+        s = list.length;
+        list.push(d);
+        slotOfDef.set(d, s);
+      }
+      this.slotOf[c] = s;
+      if (c !== CLS_MINI && (d.effects?.breakTint || d.effects?.breakBurst)) {
+        this.hasBreakFx[c] = 1;
+        breakFx = true;
+      }
+    }
+    this.breakFx = breakFx;
+    this.active = list.length > 0;
+    if (this.active && !this.engine) this.engine = new SkinRenderer(this.canvas ? { particles: this.particles, canvas: this.canvas } : { particles: this.particles });
+    this.engine?.setSkins(list);
+  }
+
+  /**
+   * Adds this frame's skinned balls to the engine, fires bounce / spawn / break events and moves the
+   * effects. Call after the renderer's BounceTracker update, before any trail is drawn.
+   * `maxHp[c]`: a new ball's HP per class (wear stages); `wearOf(hp, max)` = the renderer's wearStage.
+   */
+  frame(
+    g: SkinGameView,
+    bt: BounceTracker,
+    maxHp: ArrayLike<number>,
+    wearOf: (hp: number, max: number) => number,
+    alpha: number,
+    now: number,
+    dt: number,
+    cell: number,
+    view: CellView,
+    clipX0: number,
+    clipY0: number,
+    clipX1: number,
+    clipY1: number,
+  ): void {
+    const e = this.engine;
+    this.drawn = 0;
+    if (!this.active || !e) return;
+    e.setCell(cell);
+    e.setClip(clipX0, clipY0, clipX1, clipY1);
+    e.begin(now);
+    const b = g.balls;
+    const cls = b.cls;
+    const speed = g.classStats.speed;
+    const auto = g.autoSpeed;
+    const slotOf = this.slotOf;
+    let nb = 0;
+    for (let i = 0; i < b.count; i++) {
+      const c = cls[i]! < CLASS_COUNT ? cls[i]! : 0;
+      const s = slotOf[c]!;
+      if (s < 0) continue;
+      const x = b.prevX[i]! + (b.x[i]! - b.prevX[i]!) * alpha;
+      const y = b.prevY[i]! + (b.y[i]! - b.prevY[i]!) * alpha;
+      const dx = b.sx[i]! * b.cos[i]!;
+      const dy = b.sy[i]! * b.sin[i]!;
+      const m = b.speedMult[i]! > 0 ? b.speedMult[i]! : 1;
+      const since = i < bt.at.length ? now - bt.at[i]! : 1;
+      const len = trailLength(speed[c]! * m, auto, since);
+      const wear = wearOf(b.hp[i]!, maxHp[c]!);
+      if (c === CLS_MINI) {
+        if (e.addMini(s, x, y, dx, dy, len, wear, i)) this.drawn++;
+        continue;
+      }
+      const axis = i < bt.axis.length ? bt.axis[i]! : 0;
+      if (e.add(s, x, y, dx, dy, len, wear, squashK(since), axis, m, i)) this.drawn++;
+      // A bounce this frame: the wall normal points along the new direction on the bounce axis.
+      if (i < bt.at.length && bt.at[i] === now && x >= view.minX && x <= view.maxX && y >= view.minY && y <= view.maxY) {
+        e.bounce(s, x, y, axis === 0 ? (dx < 0 ? -1 : 1) : 0, axis === 1 ? (dy < 0 ? -1 : 1) : 0);
+      }
+      if (this.hasBreakFx[c] === 1 && nb < this.breakers.length) this.breakers[nb++] = i;
+    }
+    this.nBreakers = nb;
+    this.readSpawns(g);
+    this.readBreaks(g, view);
+    e.update(dt);
+  }
+
+  /** Spawn entrances (legendary) at the start cell, from the game's spawn ring buffer. */
+  private readSpawns(g: SkinGameView): void {
+    const fx = g.spawnFx;
+    const head = fx.head;
+    const cap = fx.cls.length;
+    if (this.lastSpawn < 0 || head < this.lastSpawn) {
+      this.lastSpawn = head;
+      return;
+    }
+    let from = this.lastSpawn;
+    if (head - from > cap) from = head - cap;
+    for (let n = from; n < head; n++) {
+      const c = fx.cls[n % cap]!;
+      const s = c < CLASS_COUNT ? this.slotOf[c]! : -1;
+      if (s >= 0 && c !== CLS_MINI) this.engine!.spawn(s, g.board.startX, g.board.startY);
+    }
+    this.lastSpawn = head;
+  }
+
+  /** Skin break effects: each new pixel break is credited to the nearest skinned ball with break effects. */
+  private readBreaks(g: SkinGameView, v: CellView): void {
+    const fx = g.coinFx;
+    const head = fx.head;
+    const cap = fx.x.length;
+    if (this.lastCoin < 0 || head < this.lastCoin) {
+      this.lastCoin = head;
+      return;
+    }
+    if (!this.breakFx || this.nBreakers === 0) {
+      this.lastCoin = head;
+      return;
+    }
+    let from = this.lastCoin;
+    if (head - from > SKIN_BREAKS_PER_FRAME) from = head - SKIN_BREAKS_PER_FRAME;
+    if (head - from > cap) from = head - cap;
+    const b = g.balls;
+    const r2 = BREAK_REACH * BREAK_REACH;
+    for (let n = from; n < head; n++) {
+      const k = n % cap;
+      const x = fx.x[k]!;
+      const y = fx.y[k]!;
+      if (x < v.minX - 1 || x > v.maxX + 1 || y < v.minY - 1 || y > v.maxY + 1) continue;
+      let best = -1;
+      let bestD = r2;
+      for (let j = 0; j < this.nBreakers; j++) {
+        const i = this.breakers[j]!;
+        const dx = b.x[i]! - x;
+        const dy = b.y[i]! - y;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best >= 0) this.engine!.pixelBreak(this.slotOf[b.cls[best]!]!, x, y);
+    }
+    this.lastCoin = head;
+  }
+
+  drawTrails(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    if (this.active && this.engine) this.engine.drawTrails(ctx, gx, gy);
+  }
+  drawBodies(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    if (this.active && this.engine) this.engine.drawBodies(ctx, gx, gy);
+  }
+  drawEffects(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    if (this.active && this.engine) this.engine.drawEffects(ctx, gx, gy);
+  }
+}

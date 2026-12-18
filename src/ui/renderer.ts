@@ -12,7 +12,7 @@ import { BoardFx, type FxView } from './fx/boardFx';
 import { CrackLayer } from './fx/crackLayer';
 import { CRACK_RES } from './fx/cracks';
 import { fxStats } from './fx/fxStats';
-import { particleAlpha, Particles } from './fx/particles';
+import { MAX_PARTICLES, particleAlpha, Particles } from './fx/particles';
 import { FxRand } from './fx/rand';
 import { SHAKE_BOMB, SHAKE_CLEAR, Shake } from './fx/shake';
 import { BALL_BREAK_FX_CAPACITY, type RunView } from './runView';
@@ -23,6 +23,10 @@ import { R_EPIC, R_LEGENDARY, RANK_COLORS, REVEAL_LABEL_S, revealAlpha, revealSc
 import { paintMask } from './fx/pixelArt';
 import { SpecialFxReader, type CritFxView, type SpecialFxView } from './fx/specialFx';
 import { SPECIAL_COLORS, SPECIAL_KEYS, SPECIAL_SPRITES, SpecialList, specialMask, specialSprite } from './fx/specials';
+import { GameSkins } from './skins/gameSkins';
+import { SKIN_PARTICLES } from './skins/pool';
+import { WEAR_RIM, WEAR_SHADE } from './skins/wear';
+import type { SkinDef } from '../skins/types';
 
 /** What the renderer reads: the Game plus the phase 2c ball HP and break effects. */
 export type RenderGame = Game &
@@ -63,8 +67,6 @@ const BOMB_DIAMETER = 0.6;
 /** Wear stages (spec phase 2c "Readout"): brightness per stage; the last stage also gets a red rim. */
 const WEAR_BRIGHTNESS = [1, 0.85, 0.7, 0.55] as const;
 const WEAR_STAGES = WEAR_BRIGHTNESS.length;
-const WEAR_RIM = '#ff3b30';
-const WEAR_SHADE = ['', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.45)'] as const;
 /** Ball sprites: class id × WEAR_STAGES + wear stage; then the bomb. */
 const BOMB_SPRITE = CLASS_COUNT * WEAR_STAGES;
 /** Extra particle colours after the picture's (palette index = picture colours + these offsets). */
@@ -187,7 +189,11 @@ export class Renderer {
   private popFont = '';
   // Phase 3 effects (src/ui/fx): particles, cracks, shake. Cosmetic PRNG, real time.
   private readonly fxRand = new FxRand();
-  readonly particles = new Particles();
+  /** The game's own particles; the skin engine has its own pool, so the total stays MAX_PARTICLES (skins.md §1). */
+  readonly particles = new Particles(MAX_PARTICLES - SKIN_PARTICLES);
+  /** Equipped ball skins (docs/specs/skins.md): classes not on their Default are drawn by the skin engine. */
+  readonly skins = new GameSkins();
+  private fxDt = 0;
   private readonly boardFx = new BoardFx(this.particles, this.fxRand);
   readonly shake = new Shake();
   private readonly cracks = new CrackLayer();
@@ -323,6 +329,11 @@ export class Renderer {
       if (lum > 90) bright.push(k);
     }
     this.brightColors = bright.length > 0 ? bright : rgb.map((_, k) => k);
+  }
+
+  /** Skins drawn per game class id (null = the Default look drawn here). Call when the equipped set changes. */
+  setSkins(defs: readonly (SkinDef | null)[]): void {
+    this.skins.setSkins(defs);
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -638,12 +649,17 @@ export class Renderer {
     // Max HP of a new ball per class this run (the tutorial has its own low ball HP; Burning and minis have their own).
     const maxHp = this.classMaxHp;
     for (let c = 0; c < CLASS_COUNT; c++) maxHp[c] = this.game.newBallHpFor(c);
+    const sk = this.skins;
+    const skinSlot = sk.slotOf;
+    if (sk.active) sk.frame(this.game, this.bounces, maxHp, wearStage, alpha, this.now, this.fxDt, cell, fv, x0, y0, x1, y1);
     this.drawTrails(gx, gy, cell, alpha);
+    sk.drawTrails(ctx, gx, gy);
     const bt = this.bounces;
     const now = this.now;
     const clsArr = balls.cls;
     for (let i = 0; i < balls.count; i++) {
       const cl = clsArr[i]! < CLASS_COUNT ? clsArr[i]! : 0;
+      if (skinSlot[cl]! >= 0) continue;
       const c = cl * WEAR_STAGES + wearStage(hpLeft[i]!, maxHp[cl]!);
       const hs = half[c]!;
       const x = gx + (px[i]! + (bx[i]! - px[i]!) * alpha) * cell;
@@ -673,6 +689,8 @@ export class Renderer {
       }
     }
 
+    sk.drawBodies(ctx, gx, gy);
+
     // Bomb and the explosion ring.
     const bomb = this.game.bomb;
     if (bomb.active) {
@@ -694,6 +712,7 @@ export class Renderer {
     }
     this.drawFlashes(gx, gy, cell, nowS);
     this.drawParticles(gx, gy, cell, l.dpr);
+    sk.drawEffects(ctx, gx, gy);
     this.drawCrits(gx, gy, cell, nowS, l.dpr);
     this.drawRevealLabel(gx, gy, cell, nowS, l.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -713,6 +732,7 @@ export class Renderer {
     this.lastNow = now;
     if (dt < 0) dt = 0;
     else if (dt > 0.05) dt = 0.05;
+    this.fxDt = dt;
     const g = this.game;
     const sh = this.shake;
     const st = fxStats;
@@ -993,7 +1013,7 @@ export class Renderer {
     const sm = balls.speedMult;
     ctx.lineCap = 'round';
     for (let c = 0; c < CLASS_COUNT; c++) {
-      if (cnt[c] === 0) continue;
+      if (cnt[c] === 0 || this.skins.slotOf[c]! >= 0) continue;
       const lk = ballLook(c);
       const diam = lk.diameter * cell;
       const passes = c === CLS_BOUNCY ? 3 : 2;

@@ -193,3 +193,38 @@ test('three save slots: a new game skips the tutorial, slots keep their own prog
   await screenIs(page, 'tree');
   expect((await game(page)).tier).toBe(1);
 });
+
+test('Skins shows every ball class: unlocked ones in their look, the rest black with a lock', async ({ page }) => {
+  await makeSave(page);
+  // On the menu nothing is loaded or saved, so the save can be edited: slot 1 owns Bouncy (as if bought in the
+  // tree); the menu reads it from the save at start.
+  await boot(page, '?seed=1');
+  await screenIs(page, 'menu');
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('bounce-breaker:save')!) as { tree: Record<string, number> };
+    d.tree.bouncyUnlock = 1;
+    localStorage.setItem('bounce-breaker:save', JSON.stringify(d));
+  });
+  await page.reload();
+  await screenIs(page, 'menu');
+  await page.click('#menu-skins');
+  await screenIs(page, 'skins');
+  await expect(page.locator('.skin-tile')).toHaveCount(9);
+  await expect(page.locator('#skins-count')).toHaveText('2 / 9 balls unlocked');
+  await expect(page.locator('#skin-tile-basic .skin-name')).toHaveText('Basic');
+  await expect(page.locator('#skin-tile-bouncy .skin-name')).toHaveText('Bouncy');
+  await expect(page.locator('#skin-tile-heavy')).toHaveClass(/locked/);
+  await expect(page.locator('#skin-tile-heavy .skin-name')).toHaveText('Locked');
+  await expect(page.locator('#skin-tile-heavy .skin-sub')).toHaveText('Level 9');
+  // Tile order: unlock order, Basic first, Heavy last.
+  const order = await page.locator('.skin-tile').evaluateAll((els) => els.map((e) => e.id.replace('skin-tile-', '')));
+  expect(order).toEqual(['basic', 'bouncy', 'burning', 'drill', 'splitter', 'seeker', 'midas', 'explosive', 'heavy']);
+  // A locked icon is mostly black; an unlocked Basic is white in the middle.
+  const centre = (id: string): Promise<number[]> =>
+    page.locator(`#skin-tile-${id} canvas`).evaluate((c) => Array.from((c as HTMLCanvasElement).getContext('2d')!.getImageData(3, 8, 1, 1).data.slice(0, 3)));
+  expect(await centre('basic')).toEqual([255, 255, 255]);
+  expect(await centre('heavy')).toEqual([0x0b, 0x09, 0x12]);
+  await page.screenshot({ path: `${SHOTS}/menu-skins.png` });
+  await page.click('#skins-back');
+  await screenIs(page, 'menu');
+});

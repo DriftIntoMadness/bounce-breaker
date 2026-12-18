@@ -29,4 +29,11 @@ export const MENU_STR = {
   slotInRun: 'Run in progress',
   confirmDeleteSlot: (n: number): string => `Delete Save ${n}? All its progress is lost. This can't be undone.`,
   cancel: 'Cancel',
+  // Skins screen (§4)
+  skinsTitle: 'Skins',
+  ballsUnlocked: (n: number, total: number): string => `${n} / ${total} balls unlocked`,
+  locked: 'Locked',
+  unlockAtLevel: (level: number): string => `Level ${level}`,
+  skinsSoon: 'Skins for your balls are coming soon!',
+  skinsTapHint: 'Tap a ball to see its skins.',
 } as const;

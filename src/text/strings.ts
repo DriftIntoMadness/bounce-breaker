@@ -327,11 +327,11 @@ export const STR = {
     firstBreakLast: (now: string): string => `Opening ${now}s → breaks at once`,
     firstBreakMax: 'Breaks at once',
     /** Auto Summon (phase 4c §9); seconds come formatted ("7.5"). Level 0 → 1: what the skill does. */
-    autoSummonFirst: (dur: string, cd: string): string => `Tap Auto: it summons by itself for ${dur} s, recharge ${cd} s`,
+    autoSummonFirst: (dur: string, cd: string): string => `Tap Auto: it summons by itself for ${dur}s, recharge ${cd}s`,
     autoSummon: (now: string, next: string, cdNow: string, cdNext: string): string =>
-      `Auto Summon ${now} s → ${next} s, recharge ${cdNow} s → ${cdNext} s`,
+      `Auto Summon ${now}s → ${next}s, recharge ${cdNow}s → ${cdNext}s`,
     /** Level 9 → 10. */
-    autoSummonLast: (now: string): string => `Auto Summon ${now} s → always on (On/Off toggle)`,
+    autoSummonLast: (now: string): string => `Auto Summon ${now}s → always on (On/Off toggle)`,
     autoSummonMax: 'Always on (On/Off toggle)',
   },
 } as const;

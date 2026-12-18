@@ -128,3 +128,23 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – Debug: `menu=0` (and `tier=N`, `autoplay=1`) skip the menu and play a slot directly (`slot=N`, default 1). The e2e helper `open()` adds `menu=0` by itself.**
   Why: every existing browser test starts in a game; the new `e2e/menu.spec.ts` opens the game without it.
   Undo: `withMenuParam` in `e2e/helpers.ts`.
+
+- **2026-12-18 – Auto Summon (phase 4c §9): Reach Level 9 (not 8), cost 100,000 × 1.65^level.**
+  Why: the sim's tree bot buys level 1 at 36–44 min (target 30–45); with Level 8 or cheaper / flatter costs the points spent on it before tier 30 pushed P5 (tiers 13–30 ≤ 2.0 runs per tier) over its limit. All ten levels cost ~22.7M points, roughly what a player earns by ~1.5–2 h.
+  Undo: `AUTO_SUMMON_*` in `src/config/balance.ts`.
+
+- **2026-12-18 – The tree bot buys at most one Auto Summon level per summary, and only when it costs ≤ 10% of its points (`BOT_AUTO_SUMMON_SHARE`); it is not part of the cheapest-first pass.**
+  Why: the bot already summons as fast as Auto Summon would, so every point spent on it is taken from Power. Cheapest-first (and even "buy from leftovers") failed P5. With the rule the bot reaches level 5 at 82–95 min and is at level 7–8 when the sim stops at 150 min (level 10 is not reached in the sim window; the lead's target was "not before ~90–120 min").
+  Undo: `treeBot` in `src/game/bot.ts`.
+
+- **2026-12-18 – Auto Summon timers (active time, recharge) count game time, like the Bomb; the gap between two auto summons counts real time (0.15 s, the hold-to-repeat rate). Both only run while playing.**
+  Why: the lead asked for game time like the Bomb recharge; the summon rate should match what a held finger does, also at ×3 / ×5.
+  Undo: `autoStep` / `autoTick` in `src/game/game.ts`.
+
+- **2026-12-18 – Auto button in the bottom bar between "%" and Bomb; with it, Bomb takes 25% of the row (was 35%), "%" shrinks to 44 px and Auto is 64 px. Summon stays the widest (126 px at 360 px wide).**
+  Why: everything fits one row at 360 px; Summon keeps priority.
+  Undo: `computeLayout` in `src/ui/layout.ts`.
+
+- **2026-12-18 – Auto Summon save: `autoOn` (top level, missing = On) and `run.autoLeft` / `run.autoCooldown` (missing = ready). No save-version bump.**
+  Why: optional fields with safe defaults, like `openingLeft`; old saves load unchanged.
+  Undo: `src/game/save.ts`.

@@ -10,6 +10,7 @@
  *   bomb=1   – unlock the Bomb
  *   menu=0   – phase 4f: skip the main menu and play a save slot directly (e2e tests)
  *   slot=N   – phase 4f: the slot (1–3) menu=0 / tier / autoplay play; default 1
+ *   auto=N   – phase 4c §9: Auto Summon level 0–10 (10 = always on)
  * A missing or unusable value is null (= not set). `level=N` is gone (phase 2c).
  */
 export interface GameParams {
@@ -25,6 +26,8 @@ export interface GameParams {
   menu: boolean;
   /** Save slot 1–3 for direct play (null = slot 1). */
   slot: number | null;
+  /** Auto Summon level 0–10 (null = not set). */
+  auto: number | null;
 }
 
 function readNumber(p: URLSearchParams, key: string, min: number): number | null {
@@ -41,6 +44,7 @@ export function parseGameParams(search: string): GameParams {
   const balls = readNumber(p, 'balls', 0);
   const tier = readNumber(p, 'tier', 0);
   const slot = readNumber(p, 'slot', 1);
+  const auto = readNumber(p, 'auto', 0);
   return {
     coins: readNumber(p, 'coins', 0),
     bank: readNumber(p, 'bank', 0),
@@ -51,5 +55,6 @@ export function parseGameParams(search: string): GameParams {
     bomb: p.get('bomb') === '1',
     menu: p.get('menu') !== '0',
     slot: slot !== null && slot >= 1 && slot <= 3 ? Math.floor(slot) : null,
+    auto: auto === null ? null : Math.min(10, Math.floor(auto)),
   };
 }

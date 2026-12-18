@@ -111,6 +111,14 @@ Why Heavy last now: it was the first class (one small rule, straight tunnels thr
 - Phase 4b (owner): every run starts with the Bomb on a **full recharge** (the current Recharge time, e.g. 20 s at Recharge 0); the recharge counts down only once the run's first ball is out, then the Bomb fires by itself when ready (still only with a ball in play). A reloaded run whose first ball never launched also starts full; a mid-run save keeps the recharge left. It is also a last chance: if you run out of balls and coins while the Bomb is ready, it fires at once (no "Last bomb!" grace any more); the run fails only when no bomb is flying and it is recharging. Its coins may buy another ball.
 - Why: an active "press it when ready" moment between summons, a big visible chunk blown out of the picture (a wow every 20 s, every 5 s late), and something to come back to on a short session. It is usually one of the first purchases after the tutorial.
 
+## Auto Summon (phase 4c preview 4)
+
+- Owner: an option "somewhere in the middle of the skill tree, after ~30–45 minutes of play" to spawn balls automatically; first a 5-second skill, permanent after 10 levels, and slow to get so the player stays involved.
+- Tree node **Auto Summon** (Coins branch, needs Cheaper Balls 1 and Reach Level 9; 10 levels, costs 100,000 × 1.65^level, about 22.7 million points for all ten).
+- **Levels 1–9**: an **Auto** button appears in the bottom bar between "%" and Bomb. Tapping it (it never fires by itself) makes the game summon by itself at the hold-to-repeat rate (one try every 0.15 s) for 5 s at level 1 up to 25 s at level 9, with the same rules as Summon (paid, class rolled, free balls first, 300 balls max, only while playing). Then it recharges: 45 s at level 1 down to 25 s at level 9. Times are game time, like the Bomb's recharge (the ×3 / ×5 speed-up shortens them). It is ready at every run start. The button shows "Tap" when ready, the seconds left with a draining bar while active, and the recharge seconds with a refilling bar while cooling.
+- **Level 10**: permanent. The button becomes an On/Off toggle; while On, the game summons whenever a ball is affordable, all run long. The toggle is saved; buying level 10 turns it On.
+- Why: less tapping late in the game (hundreds of balls per run), earned slowly: the sim's tree bot buys level 1 around 36–44 min, level 5 around 82–95 min, and is at level 7–8 after 150 min (a player who saves points for it gets there sooner).
+
 ## Skill tree
 
 All upgrades live on one permanent tree, paid with **skill points** (phase 3b; coins never pay the tree). It is open only **between runs** (from the run summary's Upgrade button); its Play button starts the next run.
@@ -150,6 +158,7 @@ Values (phase 3b, costs in skill points; tuned in `src/config/balance.ts`). Skil
 | More Balls | ball pixels 0.15% → 0.4% (+0.05% per level) | 100 | 1.6 | 5 | Ball Pixels |
 | Bomb Pixels | bomb pixels appear: 0.5% of every picture | 100 | – | 1 | Bomb 1 + Reach Level 3 |
 | More Bombs | bomb pixels 0.5% → 1.5% (+0.2% per level) | 150 | 1.6 | 5 | Bomb Pixels |
+| Auto Summon (phase 4c preview 4) | levels 1–9: tap Auto to summon by itself for 5 s → 25 s, recharge 45 s → 25 s; level 10: always on (On/Off toggle) | 100,000 | 1.65 | 10 | Cheaper Balls 1 + Reach Level 9 |
 
 Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.3) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Phase 4c: Heavy is a Level 9 legendary now, so Toughness, Speed and Cheaper Balls got cheaper growths (1.45 / 1.45 / 1.35) and arrive by tiers 5–10 instead; that keeps tiers 4–9 getting faster without Heavy.
 
@@ -158,7 +167,7 @@ Full intended tree for later phases (names are placeholders for the writer):
 - **Power branch**: Power → Heavy Balls → Heavy Impact, Wide Load (Heavy size +), Momentum (Heavy keeps plowing through up to N surviving hits). Power → Bomb → Blast Power → Blast Radius; Bomb → Recharge. Power → Crit (chance for 3× damage, any class).
 - **Speed branch**: Speed → Bouncy Balls → Rubber (+max charges), Spring (+Bouncy speed). Speed → Splitter Balls → Split Chance, Mini Lifetime.
 - **Coins branch**: Coin Value → Bulk Discount → Midas Balls → Midas Touch. Coin Value → Lucky (more gold pixels) → Spark Balls → Chain Length.
-- **Later meta nodes**: Auto-buyer (summons the cheapest ball every N seconds), Clear Bonus +, Start Burst (runs start with one pixel ring pre-broken), Starting Coins.
+- **Later meta nodes**: Clear Bonus + (Auto-buyer: built as Auto Summon in phase 4c), Start Burst (runs start with one pixel ring pre-broken), Starting Coins.
 
 Rule for future classes: every class gets one unlock node and 1–3 nodes that make only that class stronger, and the unlock is placed deep enough that it arrives roughly every 10–20 minutes of play.
 

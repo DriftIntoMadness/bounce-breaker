@@ -29,6 +29,14 @@ Account-wide (shared by every save slot; the per-slot save has no skin fields). 
 - `skinSave.ts`: `SkinStore {load(), save(obj)}` (real: `{load: () => meta.getSection('skins'), save: (o) => meta.setSection('skins', o)}`), `MemorySkinStore`, `serializeSkinAccount` → `{v, skins, achievements}` (achievements also hold the account sums of `pixelsBroken`, `bombsLaunched`, `runsFailed`), `applySkinSave` (D5 rules; false = nothing stored → migrate), `initFromOldSaves(acc, slots, boxSeed)` (tutorial box if any slot tier ≥ 1, back-pay min(3, floor((maxTier − 1) / 3)), bosses from the highest tier, stats summed, no shards), `loadSkinAccount(store, catalog, isUnlocked, boxSeed, oldSlots)` (load or migrate, check once, save).
 - Tests: `skinState.test.ts`, `skinCounters.test.ts`, `achievements.test.ts`, `skinSave.test.ts` (fake catalogue in `skinTesting.ts`).
 
+## Phase 4c §9 Auto Summon (`docs/specs/phase4c-random-spawns.md` §9)
+
+- Node `autoSummon` (Cheaper Balls 1 + Reach Level `AUTO_SUMMON_UNLOCK_LEVEL`, max `AUTO_SUMMON_MAX` = 10). `derived.autoLevel / autoDuration / autoCooldown` (tree.ts `autoSummonDuration(level)` 5 → 25 s and `autoSummonCooldown(level)` 45 → 25 s over levels 1–9, 0 when locked or at 10; `isAutoPermanent(level)`).
+- `game.autoSummon: AutoSummonState` = `'locked' | 'ready' | 'active' | 'cooling' | 'on' | 'off'`; `autoLevel`, `autoDuration`, `autoCooldown` (getters), `autoTimeLeft`, `autoCooldownLeft` (game s), `autoOn` (level 10 toggle, saved, default On; buying level 10 sets it On).
+- `useAutoSummon(): boolean` (levels 1–9, only while playing and ready): one attempt at once, then one every `AUTO_SUMMON_INTERVAL_S` real-time-equivalent seconds (STEP_S / autoSpeed per step, the hold-to-repeat rate) for `autoDuration` game s, then `autoCooldown` game s. `setAutoSummon(on): boolean` (level 10 only). Timers only run while playing; `startRun()` makes it ready. Attempts go through the normal summon path (`trySummon`: free balls first, price, roll, MAX_BALLS, skin counters) without `stats.taps`; `events.autoSummons` counts the balls it bought. Allocation-free (`autoStep` in `step()` after the physics, before the fail check).
+- Debug: `setAutoLevel(n)` (URL `auto=N`). Save: `autoOn` (missing = On), `run.autoLeft` / `run.autoCooldown` (missing = 0 = ready; clamped to the level's numbers via `restoreAutoTimers`). No version bump.
+- Bot: `runBotTurn` uses it when ready; `treeBot` buys at most one level per summary, only when it costs ≤ `BOT_AUTO_SUMMON_SHARE` (10%) of the points, before the cheapest-first pass (which skips it).
+
 ## Phase 4c random spawns (`docs/specs/phase4c-random-spawns.md`)
 
 - **No class picker**: `selected`, `select()`, `nextPrice(cls)`, `seenHeavy` and `selectAffordable` are gone. One Summon button; the class is rolled.

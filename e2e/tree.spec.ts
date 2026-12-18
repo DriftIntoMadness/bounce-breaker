@@ -14,7 +14,7 @@ test('tree layout (phase 4 branches, every TREE_NODES node) and initial node sta
   await expect(page.locator('button.node')).toHaveCount(TREE_NODES.length);
 
   // Core branch: the root on top, Power / Toughness / Speed in a row under it; Coins branch: Coin Value → Cheaper Balls → Extra Ball.
-  const ids = ['root', 'power', 'toughness', 'speed', 'coinValue', 'bulk', 'extraBall', 'bombUnlock', 'blastPower', 'blastRadius', 'recharge'];
+  const ids = ['root', 'power', 'toughness', 'speed', 'coinValue', 'bulk', 'extraBall', 'autoSummon', 'bombUnlock', 'blastPower', 'blastRadius', 'recharge'];
   const b = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await node(page, id).boundingBox())!] as const)));
   for (const id of ids) {
     expect(b[id]!.width, id).toBeGreaterThanOrEqual(64);
@@ -27,7 +27,9 @@ test('tree layout (phase 4 branches, every TREE_NODES node) and initial node sta
   expect(b.root!.y).toBeLessThan(b.coinValue!.y); // phase 4c preview 3: Coins (now 2 columns wide with Gold Pixels) sits under Ball
   same('root', 'toughness', 'x');
   expect(b.coinValue!.y).toBeLessThan(b.bulk!.y); // Coin Value sits over Cheaper Balls and Gold Pixels
-  same('bulk', 'extraBall', 'x');
+  // Phase 4c §9: Cheaper Balls has two children (Extra Ball, Auto Summon) and sits over the middle of them.
+  same('extraBall', 'autoSummon', 'y');
+  expect(Math.abs(b.bulk!.x - (b.extraBall!.x + b.autoSummon!.x) / 2)).toBeLessThan(1);
   same('blastPower', 'blastRadius', 'x');
   same('blastPower', 'recharge', 'y');
   expect(b.root!.y).toBeLessThan(b.power!.y);

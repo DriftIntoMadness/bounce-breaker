@@ -28,6 +28,8 @@ export interface GameButtons {
   odds: Rect;
   /** null until the Bomb is unlocked. */
   bomb: Rect | null;
+  /** Phase 4c §9: the Auto Summon button between "%" and Bomb; null until Auto Summon is bought. */
+  auto: Rect | null;
   /** Rect of the zoom button ("Show all" / "Follow") in the tool row; the HUD hides it when not needed. */
   zoom: Rect;
   /** TEMPORARY "+100D (test)" button, left end of the tool row. */
@@ -58,6 +60,8 @@ export interface GameLayout {
   messageRect: Rect;
   /** "Ready in Ns" text above the Bomb button (null until unlocked). */
   bombMessageRect: Rect | null;
+  /** "Ready in Ns" above the Auto button (null while it is hidden); as wide as Auto + Bomb so the text fits. */
+  autoMessageRect: Rect | null;
   /** First-launch hint "Tap Summon!", centred over Summon just above the bottom bar. */
   hint: Rect;
 }
@@ -71,6 +75,10 @@ export const PAUSE_SIZE = 44;
 export const ODDS_SIZE = 48;
 /** Share of row B the Bomb button takes once unlocked. */
 export const BOMB_SHARE = 0.35;
+/** Phase 4c §9: with the Auto button shown, the Bomb takes this share, Auto AUTO_W px and "%" ODDS_TIGHT px (Summon stays the biggest). */
+export const BOMB_SHARE_WITH_AUTO = 0.25;
+export const AUTO_W = 64;
+export const ODDS_TIGHT = 44;
 export const ZOOM_BUTTON_W = 96;
 export const ZOOM_BUTTON_H = 44;
 /** Tool row above the picture: 6 + 44 + 6. */
@@ -87,6 +95,8 @@ export interface LayoutInput {
   insets: Insets;
   /** Bomb button shown (Bomb unlocked). */
   bombButton: boolean;
+  /** Auto Summon button shown (phase 4c §9: node level ≥ 1). Missing = false. */
+  autoButton?: boolean;
 }
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
@@ -116,15 +126,21 @@ export function computeLayout(inp: LayoutInput): GameLayout {
   const progX = coins.x + coins.w + 8;
   const progress = rect(progX, topBar.y + 8, Math.max(0, pause.x - 12 - progX), TOP_BAR_H - 16);
 
-  // The row: Summon, the odds "%" button, then the Bomb once unlocked (right 35%).
+  // The row: Summon, the odds "%" button, Auto (phase 4c §9, once bought), then the Bomb once unlocked (right 35%,
+  // 25% with Auto beside it).
   const rowBY = bottomBar.y + BAR_PAD;
   const rowX = bottomBar.x + BAR_PAD;
   const rowW = Math.max(0, bottomBar.w - 2 * BAR_PAD);
-  const bombW = inp.bombButton ? Math.floor(rowW * BOMB_SHARE) : 0;
+  const withAuto = inp.autoButton === true;
+  const bombW = inp.bombButton ? Math.floor(rowW * (withAuto ? BOMB_SHARE_WITH_AUTO : BOMB_SHARE)) : 0;
   const bomb: Rect | null = inp.bombButton ? rect(rowX + rowW - bombW, rowBY, bombW, ROW_B_H) : null;
-  const summonW = Math.max(0, rowW - (bomb ? bombW + BAR_PAD : 0) - ODDS_SIZE - BAR_PAD);
+  const autoW = withAuto ? AUTO_W : 0;
+  const autoX = rowX + rowW - (bomb ? bombW + BAR_PAD : 0) - autoW;
+  const auto: Rect | null = withAuto ? rect(autoX, rowBY, autoW, ROW_B_H) : null;
+  const oddsS = withAuto && inp.bombButton ? ODDS_TIGHT : ODDS_SIZE;
+  const summonW = Math.max(0, rowW - (bomb ? bombW + BAR_PAD : 0) - (auto ? autoW + BAR_PAD : 0) - oddsS - BAR_PAD);
   const summon = rect(rowX, rowBY, summonW, ROW_B_H);
-  const odds = rect(rowX + summonW + BAR_PAD, rowBY + (ROW_B_H - ODDS_SIZE) / 2, ODDS_SIZE, ODDS_SIZE);
+  const odds = rect(rowX + summonW + BAR_PAD, rowBY + (ROW_B_H - oddsS) / 2, oddsS, oddsS);
 
   const toolH = Math.min(TOOL_ROW_H, playArea.h);
   const toolRow = rect(playArea.x, playArea.y, playArea.w, toolH);
@@ -144,9 +160,10 @@ export function computeLayout(inp: LayoutInput): GameLayout {
     view,
     coins,
     progress,
-    buttons: { pause, summon, odds, bomb, zoom, testCoins },
+    buttons: { pause, summon, odds, bomb, auto, zoom, testCoins },
     messageRect: above(summon, bottomBar.y, MESSAGE_H),
     bombMessageRect: bomb ? above(bomb, bottomBar.y, MESSAGE_H) : null,
+    autoMessageRect: auto ? above(rect(auto.x - 40, auto.y, rowX + rowW - (auto.x - 40), auto.h), bottomBar.y, MESSAGE_H) : null,
     hint: above(summon, bottomBar.y, 40),
   };
 }

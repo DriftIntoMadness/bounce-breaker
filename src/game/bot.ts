@@ -1,8 +1,14 @@
 import type { Game } from './game';
-import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
+import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_AUTO_SUMMON, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
 
 /** Most summons per run-bot tick. */
 export const BOT_MAX_SUMMONS = 10;
+/**
+ * Phase 4c §9: the tree bot buys at most one Auto Summon level per summary, and only when it costs at most this
+ * share of its skill points. The bot already taps as fast as Auto Summon would, so every point spent there is
+ * taken from Power: this keeps it a slow side purchase that never starves Power (sim P5).
+ */
+export const BOT_AUTO_SUMMON_SHARE = 0.1;
 
 /** What one bot turn did. Reuse one object. */
 export interface BotAction {
@@ -53,12 +59,13 @@ export function runBotTurn(game: Game, out: BotAction): BotAction {
 /**
  * Tree bot policy (pure): index of the cheapest available, non-maxed node
  * affordable from skill points (ties: TREE_NODES order), or −1. Includes the phase 4c Chance nodes.
+ * Auto Summon (phase 4c §9) is left out: the tree bot buys it only from leftovers (see treeBot).
  */
 export function cheapestNode(game: Game): number {
   let best = -1;
   let cost = Infinity;
   for (let i = 0; i < NODE_COUNT; i++) {
-    if (i === NODE_ROOT || !isNodeUnlocked(game.tree, i, game.levelNumber) || isNodeMaxed(game.tree, i)) continue;
+    if (i === NODE_ROOT || i === NODE_AUTO_SUMMON || !isNodeUnlocked(game.tree, i, game.levelNumber) || isNodeMaxed(game.tree, i)) continue;
     const c = nextNodeCost(game.tree, i);
     if (c <= game.skillPoints && c < cost) {
       best = i;
@@ -68,9 +75,15 @@ export function cheapestNode(game: Game): number {
   return best;
 }
 
-/** Tree bot (on every summary): buy the cheapest affordable node until nothing is affordable. Returns levels bought. */
+/**
+ * Tree bot (on every summary): first at most one Auto Summon level if it costs ≤ BOT_AUTO_SUMMON_SHARE of the
+ * points (phase 4c §9), then the cheapest affordable node until nothing is affordable (Auto Summon is not in that
+ * pass). Returns levels bought.
+ */
 export function treeBot(game: Game): number {
   let n = 0;
+  const auto = game.nodeCost('autoSummon');
+  if (auto > 0 && auto <= BOT_AUTO_SUMMON_SHARE * game.skillPoints && game.buyNode('autoSummon')) n++;
   for (;;) {
     const i = cheapestNode(game);
     if (i < 0 || !game.buyNode(nodeDef(i).id)) break;

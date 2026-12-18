@@ -1,7 +1,7 @@
 import { AUTO_SPEEDS, COLLAPSE_THRESHOLD } from '../config/balance';
 import type { BallClass } from '../game/economy';
 import { formatNumber } from '../game/format';
-import type { BombState } from '../game/game';
+import type { AutoSummonState, BombState } from '../game/game';
 import { STR } from '../text/strings';
 import type { Camera } from './camera';
 import { button, el, place, setText, show } from './dom';
@@ -15,6 +15,8 @@ export interface HudHandlers {
   onZoom(): void;
   /** Phase 4c: the "%" button beside Summon (opens the odds panel). */
   onOdds(): void;
+  /** Phase 4c §9: the Auto button (use the skill, or flip the level 10 toggle). */
+  onAuto(): void;
 }
 
 /** What the HUD reads from the game: the phase 2c run API plus existing Game members. */
@@ -28,6 +30,32 @@ export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | '
   readonly bomb: { readonly cooldown: number; readonly cooldownTotal: number; readonly launched: number };
   /** Phase 4c: price of the next Summon (−1 at max balls, 0 free); the class is rolled. */
   readonly summonPrice: number;
+  /** Phase 4c §9 Auto Summon: state, seconds left of the active time / recharge, and their full lengths. */
+  readonly autoSummon: AutoSummonState;
+  readonly autoTimeLeft: number;
+  readonly autoCooldownLeft: number;
+  readonly autoDuration: number;
+  readonly autoCooldown: number;
+}
+
+/**
+ * Auto button bar fill 0..1 (phase 4c §9): draining while active (time left / duration), refilling while cooling
+ * (1 − recharge left / recharge), empty otherwise (ready, the level 10 toggle, locked).
+ */
+export function autoFill(v: Pick<HudView, 'autoSummon' | 'autoTimeLeft' | 'autoCooldownLeft' | 'autoDuration' | 'autoCooldown'>): number {
+  const s = v.autoSummon;
+  if (s === 'active') return v.autoDuration > 0 ? Math.max(0, Math.min(1, v.autoTimeLeft / v.autoDuration)) : 0;
+  if (s === 'cooling') return v.autoCooldown > 0 ? Math.max(0, Math.min(1, 1 - v.autoCooldownLeft / v.autoCooldown)) : 0;
+  return 0;
+}
+
+/** State line of the Auto button: "Tap", "4s" (active or cooling), "ON" / "OFF". Allocates only on change (callers cache by key). */
+export function autoSubText(state: AutoSummonState, secs: number): string {
+  if (state === 'ready') return STR.autoReady;
+  if (state === 'active' || state === 'cooling') return STR.autoSeconds(secs);
+  if (state === 'on') return STR.autoOn;
+  if (state === 'off') return STR.autoOff;
+  return '';
 }
 
 /**
@@ -107,6 +135,13 @@ export class Hud {
   readonly bomb: HTMLElement;
   private readonly bombSub: HTMLElement;
   private readonly bombFill: HTMLElement;
+  /** Phase 4c §9: Auto Summon button (hidden until bought). */
+  readonly auto: HTMLButtonElement;
+  private readonly autoSub: HTMLElement;
+  private readonly autoFillEl: HTMLElement;
+  private lastAutoState: AutoSummonState | null = null;
+  private lastAutoSecs = -1;
+  private lastAutoFill = -1;
   readonly zoom: HTMLButtonElement;
   private readonly message: HTMLElement;
   /** "×3 in 42s" with a thin bar filling toward the next auto speed-up (phase 3). */
@@ -199,6 +234,16 @@ export class Hud {
     this.bombFill.id = 'bomb-fill';
     this.bomb.hidden = true;
 
+    this.auto = button('auto-btn', root, '', handlers.onAuto);
+    this.auto.id = 'btn-auto';
+    this.auto.setAttribute('aria-label', STR.autoLabel);
+    el('span', 'auto-title', this.auto, STR.auto);
+    this.autoSub = el('span', 'auto-sub', this.auto);
+    this.autoSub.id = 'auto-sub';
+    this.autoFillEl = el('span', 'auto-fill', this.auto);
+    this.autoFillEl.id = 'auto-fill';
+    this.auto.hidden = true;
+
     this.zoom = button('zoom-btn', root, STR.showAll, handlers.onZoom);
     this.zoom.id = 'btn-zoom';
     this.zoom.hidden = true;
@@ -241,6 +286,7 @@ export class Hud {
     place(this.summon, l.buttons.summon);
     place(this.odds, l.buttons.odds);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
+    if (l.buttons.auto) place(this.auto, l.buttons.auto);
     place(this.zoom, l.buttons.zoom);
     place(this.hint, l.hint);
     // Speed-up timer: in the tool row, between the (test) button on the left and the zoom button.
@@ -294,6 +340,32 @@ export class Hud {
     const l = this.layoutRef;
     if (!l) return null;
     return bomb ? l.bombMessageRect : l.messageRect;
+  }
+
+  /** Phase 4c §9: Auto button state, line and bar; touches the DOM only on change. */
+  private updateAuto(game: HudView): void {
+    const st = game.autoSummon;
+    const shown = st !== 'locked' && this.layoutRef?.buttons.auto != null;
+    show(this.auto, shown);
+    if (!shown) {
+      this.lastAutoState = null;
+      return;
+    }
+    const secs = st === 'active' ? Math.ceil(game.autoTimeLeft) : st === 'cooling' ? Math.ceil(game.autoCooldownLeft) : 0;
+    if (st !== this.lastAutoState || secs !== this.lastAutoSecs) {
+      if (st !== this.lastAutoState) {
+        this.auto.dataset.state = st;
+        this.auto.setAttribute('aria-pressed', st === 'on' || st === 'active' ? 'true' : 'false');
+      }
+      this.lastAutoState = st;
+      this.lastAutoSecs = secs;
+      setText(this.autoSub, autoSubText(st, secs));
+    }
+    const fill = Math.round(autoFill(game) * 200) / 200;
+    if (fill !== this.lastAutoFill) {
+      this.lastAutoFill = fill;
+      this.autoFillEl.style.transform = `scaleX(${fill})`;
+    }
   }
 
   /** Per frame during a run. `hint` is the text above Summon ('' = none, see hints.ts). */
@@ -433,6 +505,8 @@ export class Hud {
       }
     }
 
+    this.updateAuto(game);
+
     // Zoom button.
     const z = camera.zoomButton;
     if (z !== this.lastZoom) {
@@ -478,6 +552,8 @@ export class Hud {
     this.lastSummonPrice = undefined;
     this.lastPoor = null;
     this.lastBombState = null;
+    this.lastAutoState = null;
+    this.lastAutoFill = -1;
     this.lastZoom = undefined;
     this.lastMessage = '';
   }

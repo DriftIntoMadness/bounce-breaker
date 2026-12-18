@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGameParams } from './params';
 
-const NONE = { coins: null, bank: null, balls: null, tier: null, wear: true, nosave: false, bomb: false, menu: true, slot: null };
+const NONE = { coins: null, bank: null, balls: null, tier: null, wear: true, nosave: false, bomb: false, menu: true, slot: null, auto: null };
 
 describe('parseGameParams', () => {
   it('returns nothing set for an empty query', () => {
@@ -19,6 +19,7 @@ describe('parseGameParams', () => {
       bomb: false,
       menu: true,
       slot: null,
+      auto: null,
     });
   });
 
@@ -42,6 +43,14 @@ describe('parseGameParams', () => {
     expect(parseGameParams('?coins=abc&bank=-1&balls=-3&tier=-1&nosave=yes&wear=no')).toEqual(NONE);
     expect(parseGameParams('?coins=&balls=Infinity').coins).toBeNull();
     expect(parseGameParams('?balls=Infinity').balls).toBeNull();
+  });
+
+  it('reads auto=N (phase 4c §9): floored, capped at 10, negatives ignored', () => {
+    expect(parseGameParams('?auto=1').auto).toBe(1);
+    expect(parseGameParams('?auto=10').auto).toBe(10);
+    expect(parseGameParams('?auto=99').auto).toBe(10);
+    expect(parseGameParams('?auto=2.7').auto).toBe(2);
+    expect(parseGameParams('?auto=-1').auto).toBeNull();
   });
 
   it('reads bomb=1; level is no longer a parameter', () => {

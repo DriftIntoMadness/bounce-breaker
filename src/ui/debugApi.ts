@@ -3,7 +3,7 @@ import { STR } from '../text/strings';
 import { RANK_COLORS, type SpawnReveal } from './fx/spawnReveal';
 import type { OddsPanel, OddsRow } from './oddsPanel';
 import { CLASS_COUNT } from '../game/economy';
-import type { BallSnapshot, BombState, Game } from '../game/game';
+import type { AutoSummonState, BallSnapshot, BombState, Game } from '../game/game';
 import type { Camera, CameraMode } from './camera';
 import type { FrameStats } from './frameStats';
 import type { GameLayout, Rect } from './layout';
@@ -48,6 +48,8 @@ export interface DebugLayout {
     /** Phase 4c: the "%" button beside Summon. */
     odds: Rect;
     bomb: Rect | null;
+    /** Phase 4c §9: the Auto Summon button (null until bought). */
+    auto: Rect | null;
     zoom: Rect | null;
     /** TEMPORARY "+100D (test)" button (in the tool row). */
     testCoins: Rect | null;
@@ -163,6 +165,17 @@ export interface DebugApi {
   camera: DebugCamera;
   open: { minCol: number; maxCol: number; minRow: number; maxRow: number };
   sectorCounts: number[];
+  /** Phase 4c §9 Auto Summon: node level, state, seconds left (active / recharge), full lengths, balls it summoned. */
+  auto: {
+    level: number;
+    state: AutoSummonState;
+    timeLeft: number;
+    cooldownLeft: number;
+    duration: number;
+    cooldown: number;
+    on: boolean;
+    summons: number;
+  };
   bomb: {
     unlocked: boolean;
     state: BombState;
@@ -303,6 +316,7 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     },
     open: { minCol: 0, maxCol: 0, minRow: 0, maxRow: 0 },
     sectorCounts: new Array<number>(16).fill(0),
+    auto: { level: 0, state: 'locked', timeLeft: 0, cooldownLeft: 0, duration: 0, cooldown: 0, on: true, summons: 0 },
     bomb: {
       unlocked: false,
       state: 'locked',
@@ -443,6 +457,16 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   api.open.minRow = b.openMinRow;
   api.open.maxRow = b.openMaxRow;
   for (let k = 0; k < api.sectorCounts.length; k++) api.sectorCounts[k] = b.sectorCount[k]!;
+
+  const au = api.auto;
+  au.level = game.autoLevel;
+  au.state = game.autoSummon;
+  au.timeLeft = game.autoTimeLeft;
+  au.cooldownLeft = game.autoCooldownLeft;
+  au.duration = game.autoDuration;
+  au.cooldown = game.autoCooldown;
+  au.on = game.autoOn;
+  au.summons = game.events.autoSummons;
 
   const bomb = game.bomb;
   const ab = api.bomb;

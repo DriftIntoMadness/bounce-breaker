@@ -128,6 +128,17 @@ export interface GameApi {
   };
   open: { minCol: number; maxCol: number; minRow: number; maxRow: number };
   sectorCounts: number[];
+  /** Phase 4c §9 Auto Summon. */
+  auto: {
+    level: number;
+    state: 'locked' | 'ready' | 'active' | 'cooling' | 'on' | 'off';
+    timeLeft: number;
+    cooldownLeft: number;
+    duration: number;
+    cooldown: number;
+    on: boolean;
+    summons: number;
+  };
   bomb: {
     unlocked: boolean;
     state: 'locked' | 'ready' | 'flying' | 'cooling' | 'blocked';
@@ -177,6 +188,8 @@ export interface GameApi {
       /** Phase 4c: the "%" odds button beside Summon. */
       odds: Rect;
       bomb: Rect | null;
+      /** Phase 4c §9: Auto Summon button (null until bought). */
+      auto: Rect | null;
       zoom: Rect | null;
       testCoins: Rect | null;
       summaryUpgrade: Rect | null;

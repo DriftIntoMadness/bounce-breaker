@@ -109,3 +109,37 @@ describe('computeLayout', () => {
     expect(inRect(l.buttons.summon, l.buttons.summon.x + 1, l.buttons.summon.y + 1)).toBe(true);
   });
 });
+
+describe('computeLayout with the Auto Summon button (phase 4c §9)', () => {
+  for (const [w, bomb] of [
+    [360, true],
+    [412, true],
+    [320, true],
+    [360, false],
+  ] as const) {
+    it(`${w} px, bomb ${bomb}: Summon | % | Auto | Bomb, no overlaps, Summon the biggest, every button ≥ 44 px`, () => {
+      const l = computeLayout({ cssWidth: w, cssHeight: 740, dpr: 2, insets: NO_INSETS, bombButton: bomb, autoButton: true });
+      const b = l.buttons;
+      const row = [b.summon, b.odds, b.auto!, ...(bomb ? [b.bomb!] : [])];
+      for (const r of row) {
+        expect(r.w).toBeGreaterThanOrEqual(44);
+        expect(r.h).toBeGreaterThanOrEqual(44);
+        expect(inside(r, l.bottomBar)).toBe(true);
+      }
+      for (let i = 1; i < row.length; i++) {
+        expect(row[i]!.x - (row[i - 1]!.x + row[i - 1]!.w)).toBe(8);
+        expect(row[i]!.w).toBeLessThan(b.summon.w);
+      }
+      expect(row[row.length - 1]!.x + row[row.length - 1]!.w).toBe(l.bottomBar.x + l.bottomBar.w - 8);
+      if (w >= 360) expect(b.summon.w).toBeGreaterThanOrEqual(120);
+      expect(l.autoMessageRect).not.toBeNull();
+      expect(inside(l.autoMessageRect!, { x: 0, y: 0, w, h: 740 })).toBe(true);
+    });
+  }
+
+  it('no Auto button while it is not bought', () => {
+    const l = computeLayout({ cssWidth: 360, cssHeight: 740, dpr: 2, insets: NO_INSETS, bombButton: true });
+    expect(l.buttons.auto).toBeNull();
+    expect(l.autoMessageRect).toBeNull();
+  });
+});

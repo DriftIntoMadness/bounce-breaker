@@ -277,10 +277,10 @@ export const AUTO_SUMMON_COOLDOWN_MIN_S = 25;
 /** Real seconds between two auto summon attempts: the hold-to-repeat rate of the Summon button. */
 export const AUTO_SUMMON_INTERVAL_S = HOLD_REPEAT_INTERVAL_S;
 /** "Reach Level N" of the node: a normal player can first buy it after ~30–45 min of play (sim: tree bot at 30–45 min). */
-export const AUTO_SUMMON_UNLOCK_LEVEL = 8;
+export const AUTO_SUMMON_UNLOCK_LEVEL = 9;
 /** Cost = round(base × growth^level): steep on purpose, so level 10 (always on) takes ~1.5–2 h of play. */
-export const AUTO_SUMMON_COST = 200_000;
-export const AUTO_SUMMON_GROWTH = 1.75;
+export const AUTO_SUMMON_COST = 100_000;
+export const AUTO_SUMMON_GROWTH = 1.65;
 
 // ---------------------------------------------------------------- sound (browser layer)
 

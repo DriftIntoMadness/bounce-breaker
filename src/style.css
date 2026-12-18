@@ -986,6 +986,84 @@ button {
   }
 }
 
+/* Phase 4c §9: Auto Summon. Levels 1–9: tap to summon by itself for a while (draining bar), then a recharge
+   (refilling bar, like the Bomb). Level 10: an On/Off toggle (the state line becomes a pill). */
+.auto-btn {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  box-sizing: border-box;
+  touch-action: manipulation;
+  background: #2fd1b8;
+  border: 3px solid #0d5c52;
+  color: #062b26;
+}
+.auto-title {
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1;
+}
+.auto-sub {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  min-height: 1em;
+  position: relative;
+}
+.auto-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 6px;
+  background: #2fd1b8;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.auto-btn[data-state='active'] {
+  background: #b8fff4;
+  border-color: #2fd1b8;
+  box-shadow: 0 0 12px rgba(47, 209, 184, 0.8);
+}
+.auto-btn[data-state='active'] .auto-fill {
+  height: 8px;
+  background: #0d8c7c;
+}
+.auto-btn[data-state='cooling'] {
+  background: #2f4a52;
+  border-color: #4f6a72;
+  color: #cfe6e2;
+}
+.auto-btn[data-state='on'],
+.auto-btn[data-state='off'] {
+  gap: 5px;
+}
+.auto-btn[data-state='on'] .auto-sub,
+.auto-btn[data-state='off'] .auto-sub {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.auto-btn[data-state='on'] .auto-sub {
+  background: #0d5c52;
+  color: #b8fff4;
+}
+.auto-btn[data-state='off'] {
+  background: #3a3350;
+  border-color: #5a5370;
+  color: #cbc4dc;
+}
+.auto-btn[data-state='off'] .auto-sub {
+  background: #1c1830;
+  color: #8f88a6;
+}
+
 /* Phase 3: the Bomb fires by itself; its button is a recharge indicator with a flash on every launch. */
 .bomb-gauge {
   pointer-events: none;

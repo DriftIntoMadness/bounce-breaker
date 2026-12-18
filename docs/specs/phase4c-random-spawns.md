@@ -233,3 +233,49 @@ Lesson: at these small shares the "More" nodes are worth less than Power per poi
 - The first tree visit (40 points) can already buy Coin Value 1 + Gold Pixels (26): the first special pixel appears on the second map in the first 2 minutes. Ball pixels arrive around minute 3, bomb pixels around minute 5: one new "toy" on the map every couple of minutes, between the class unlocks.
 - Quit risk: tiers 10–12 got ~10 s slower (64–78 s with the ×3 speed-up) and tier 30 arrives 3–6 min later than before. Still inside every target; watch whether the owner feels the Level 4 wall more.
 - Quit risk (small): a player who spends the first points on Gold Pixels instead of Power plays tier 1 a bit slower; it is still one run.
+
+## Engineer notes (preview 4, 2026-12-18)
+
+Auto Summon (§9) is built: logic, tree node, Auto button, save, debug, sim. `npm run sim` P1–P8 all pass.
+
+### Final numbers (`src/config/balance.ts`)
+
+| | Value |
+|---|---|
+| Node | `autoSummon` "Auto Summon", Coins branch, parent Cheaper Balls (1), Reach Level **9**, max 10 |
+| Cost | 100,000 × 1.65^level: 100K, 165K, 272K, 449K, 741K, 1.22M, 2.02M, 3.33M, 5.49M, 9.06M (all ten ≈ 22.7M) |
+| Duration (levels 1–9) | 5 s → 25 s, +2.5 s per level (5, 7.5, 10, … 25) |
+| Recharge (levels 1–9) | 45 s → 25 s, −2.5 s per level (45, 42.5, 40, … 25) |
+| Level 10 | always on, On/Off toggle (saved, On when bought) |
+| Summon rate | one attempt every 0.15 real s (`AUTO_SUMMON_INTERVAL_S` = `HOLD_REPEAT_INTERVAL_S`) |
+
+- Duration and recharge are game seconds (the ×3 / ×5 speed-up shortens them, as with the Bomb); the 0.15 s gap is real-time-equivalent so the rate matches a held finger at any speed. Timers run only while playing; every run starts ready.
+- Tree bot: at most one Auto Summon level per summary, only when it costs ≤ 10% of its points (`BOT_AUTO_SUMMON_SHARE`), before the usual cheapest-first pass. Plain cheapest-first (Level 8, 200K × 1.75) and "leftovers only" both pushed P5 to 2.0–2.17 runs per tier: the bot already taps as fast as Auto Summon would, so every point there is taken from Power.
+- Run bot: taps Auto whenever it is ready (exercises the code; ~3,000 auto summons per seed).
+
+### Sim (seeds 1–5)
+
+| | Level 1 | Level 5 | Level 10 |
+|---|---|---|---|
+| Tree bot buys at | 36:06–44:04 (after tiers 26–27) | 81:47–95:05 (after tiers 32–33) | not within the 150 min sim (level 7–8 at the end) |
+
+```
+P1 PASS  bot 0:07.2 0:07.0 0:07.0 0:07.2 0:08.2; lazy 0:40.4
+P2 PASS  W 40s, W 39s, W 40s, W 43s, W 41s
+P3 PASS  1.00 (24–50 s, T7–9 med 39 < T1 40), 1.00 (24–53 s, T7–9 med 36 < T1 39), 1.00 (23–45 s, T7–9 med 37 < T1 40), 1.00 (23–46 s, T7–9 med 39 < T1 43), 1.00 (23–56 s, T7–9 med 36 < T1 41)
+P4 PASS  12, 12, 12, 12, 12
+P5 PASS  T30 55:11.8 / 1.89, T30 53:17.5 / 1.94, T30 55:46.9 / 1.83, T30 55:39.4 / 1.89, T30 53:57.6 / 2.00
+P6 PASS  6.43 / T33 81:50.8, 6.43 / T33 80:52.3, 6.57 / T33 81:22.1, 5.63 / T33 82:36.5, 6.14 / T33 83:07.5
+P7 PASS  (all seeds) <20s 0, 30–180s 96–97%, ≤300s 100%
+P8 PASS  42/59, streak 2; 41/60, streak 2; 39/59, streak 3; 41/58, streak 2; 42/59, streak 2
+```
+
+- P5 is tight: before, tiers 13–30 took 1.78–1.83 runs per tier; now 1.83–2.00 (limit 2.0) because of the ~100–300K points the bot spends on levels 1–2 before tier 30.
+- A player who saves for it can be faster than the bot: all ten levels cost ~22.7M points; the sim bot earns ~230–260M over 150 min, most of it after tier 30.
+
+### UI
+
+- Bottom bar: Summon | % | Auto | Bomb. With Auto shown, Bomb takes 25% of the row (was 35%), "%" is 44 px (was 48), Auto 64 px; at 360 px wide Summon is 126 px, still the widest. Hidden while locked.
+- Ready: teal, "Auto / Tap". Active: light teal glow, seconds left and a draining bar. Cooling: dark slate like the Bomb's recharge, seconds and a refilling bar; a tap shows "Ready in Ns" above it. Level 10: "ON" pill on teal / "OFF" pill on grey.
+- Tree text: level 0 "Tap Auto: it summons by itself for 5s, recharge 45s"; then "Auto Summon 5s → 7.5s, recharge 45s → 42.5s"; level 9 "Auto Summon 25s → always on (On/Off toggle)"; max "Always on (On/Off toggle)". Strings are provisional for the writer.
+- Debug: `?auto=N` (0–10), `__game.auto { level, state, timeLeft, cooldownLeft, duration, cooldown, on, summons }`, `layout.buttons.auto`.

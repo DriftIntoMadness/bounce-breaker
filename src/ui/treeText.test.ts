@@ -169,3 +169,13 @@ describe('maxBuyCount (hold / right click buys max, phase 4b)', () => {
     expect(maxBuyCount('nope', 0, 1e300)).toBe(0);
   });
 });
+
+describe('Auto Summon tree text (phase 4c §9)', () => {
+  it('level 0 explains the skill, then "5s → 7.5s, recharge 45s → 42.5s", the last step says always on', () => {
+    expect(nodeEffect(view({}), 'autoSummon')).toBe('Tap Auto: it summons by itself for 5s, recharge 45s');
+    expect(nodeEffect(view({ autoSummon: 1 }), 'autoSummon')).toBe('Auto Summon 5s → 7.5s, recharge 45s → 42.5s');
+    expect(nodeEffect(view({ autoSummon: 8 }), 'autoSummon')).toBe('Auto Summon 22.5s → 25s, recharge 27.5s → 25s');
+    expect(nodeEffect(view({ autoSummon: 9 }), 'autoSummon')).toBe('Auto Summon 25s → always on (On/Off toggle)');
+    expect(nodeEffect(view({ autoSummon: 10 }), 'autoSummon')).toBe('Always on (On/Off toggle)');
+  });
+});

@@ -283,6 +283,22 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       click();
       setScreen('odds');
     },
+    onAuto: () => {
+      // Phase 4c §9: levels 1–9 start the skill (when ready); level 10 flips the On/Off toggle (saved).
+      if (!started || screen !== 'game') return;
+      const st = game.autoSummon;
+      if (st === 'on' || st === 'off') {
+        game.setAutoSummon(st === 'off');
+        click();
+        autosave.request();
+      } else if (st === 'ready') {
+        if (game.useAutoSummon()) click();
+      } else if (st === 'cooling') {
+        const r = layout?.autoMessageRect;
+        if (r) messages.add(STR.readyIn(Math.ceil(game.autoCooldownLeft)), r.x, r.y, r.w, r.h);
+        sound.play('denied', performance.now());
+      }
+    },
   });
   const oddsPanel = new OddsPanel(uiRoot, () => {
     click();
@@ -553,6 +569,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   let cssH = 0;
   let layout: GameLayout | null = null;
   let layoutBomb = false;
+  let layoutAuto = false;
   let gridBoard = game.board;
 
   const syncGrid = (): void => {
@@ -566,7 +583,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (devW <= 0 || cssW <= 0) return;
     safeArea.read(insets);
     layoutBomb = game.derived.bombUnlocked;
-    layout = computeLayout({ cssWidth: cssW, cssHeight: cssH, dpr: devW / cssW, insets, bombButton: layoutBomb });
+    layoutAuto = game.autoLevel > 0;
+    layout = computeLayout({ cssWidth: cssW, cssHeight: cssH, dpr: devW / cssW, insets, bombButton: layoutBomb, autoButton: layoutAuto });
     // The camera sees the play area below the tool row (zoom and test buttons).
     const p = layout.view;
     const dpr = layout.dpr;
@@ -863,6 +881,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     // Phase 4c debug: ?force=<class key> makes every Summon spawn that class (applied only while it is unlocked).
     const force = new URLSearchParams(search).get('force');
     if (force !== null) game.setForceClass(force);
+    // Phase 4c §9 debug: ?auto=N sets the Auto Summon level (0–10).
+    if (params.auto !== null) game.setAutoLevel(params.auto);
     return intro;
   };
 
@@ -1022,7 +1042,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
 
     playEvents(t0);
     messages.update(Math.min(dt, 0.25));
-    if (game.derived.bombUnlocked !== layoutBomb) relayout();
+    if (game.derived.bombUnlocked !== layoutBomb || game.autoLevel > 0 !== layoutAuto) relayout();
 
     const b = game.board;
     if (b !== gridBoard) syncGrid();

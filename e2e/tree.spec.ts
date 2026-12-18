@@ -1,12 +1,13 @@
 import { buy, buyTo, endRun, expect, frames, game, node, open, openTree, play, runWithHeavy, SHOTS, syncSummon, test, until } from './helpers';
 
-test('tree layout (4 columns, 13 nodes) and initial node states with no coins (phase 2c section 2)', async ({ page }) => {
+test('tree layout (4 columns, 13 nodes) and initial node states with almost no skill points (phase 2c section 2, 3b)', async ({ page }) => {
   await openTree(page, '?seed=1&nosave=1&tier=1');
   const g0 = await game(page);
   expect(g0.screen).toBe('tree');
   expect(g0.runState).toBe('tree');
-  expect(g0.coins).toBe(0);
-  await expect(page.locator('#tree-coins')).toHaveText('Coins 0');
+  // An ended run pays a few skill points (at least 1), not enough for a node.
+  expect(g0.skillPoints).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#tree-coins')).toHaveText(`Points ${g0.skillPoints}`);
   await expect(page.locator('#tree-play')).toHaveText('Play Level 1 - Tier 1');
   await expect(page.locator('button.node')).toHaveCount(13);
   await expect(page.locator('#tree-screen svg line')).toHaveCount(12);
@@ -92,9 +93,9 @@ test('tree layout (4 columns, 13 nodes) and initial node states with no coins (p
   await page.screenshot({ path: `${SHOTS}/tree-between-runs-empty.png` });
 });
 
-test('buying pays exactly the shown cost from the coins; damage = mult^Power (no floor); Play applies it (criteria 19, 21)', async ({ page }) => {
+test('buying pays exactly the shown cost from the skill points; damage = mult^Power (no floor); Play applies it (criteria 19, 21)', async ({ page }) => {
   await openTree(page, '?seed=1&nosave=1&tier=1&bank=1000000000000');
-  await expect(page.locator('#tree-coins')).toHaveText(/^Coins 1\.00T$/);
+  await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00T$/);
   const d0 = (await game(page)).derived.damage;
   expect(d0).toBe(1);
   let d1 = 0;
@@ -143,7 +144,8 @@ test('buying pays exactly the shown cost from the coins; damage = mult^Power (no
   await play(page);
   const r = await game(page);
   expect(r.runState).toBe('playing');
-  expect(r.coins).toBeCloseTo(g.coins, 6); // unspent coins stay (phase 2d)
+  expect(r.skillPoints).toBeCloseTo(g.skillPoints, 6); // unspent skill points stay; coins start over (phase 3b)
+  expect(r.coins).toBeLessThan(g.skillPoints);
   expect(r.run.freeLeft).toBe(g.derived.freeBalls);
   expect(r.derived.damage).toBeCloseTo(d1 ** 4, 9);
   for (let i = 0; i < g.derived.freeBalls; i++) expect((await syncSummon(page)).result).toBe('bought');
@@ -172,7 +174,7 @@ test('the tree is only open between runs; buying during a run is impossible (cri
   await frames(page, 2);
   const after = await game(page);
   expect(after.tree.power).toBe(0);
-  expect(after.coins).toBe(100000);
+  expect(after.skillPoints).toBe(100000);
 
   // After the run: summary → Upgrade → tree; close returns to the summary; Play starts the run.
   await endRun(page);
@@ -186,7 +188,7 @@ test('the tree is only open between runs; buying during a run is impossible (cri
 });
 
 test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls at the heavy price (criterion 25 of 2b)', async ({ page }) => {
-  // Coins stay after the tree (phase 2d): reload the saved run with 0 coins so Heavy is unaffordable.
+  // Reload the saved run with 0 coins so Heavy is unaffordable.
   await runWithHeavy(page, '', true);
   await open(page, '?seed=1&coins=0');
   const chip = page.locator('#chip-heavy');
@@ -253,9 +255,9 @@ for (const [w, h] of [
         return out;
       });
       expect(bad).toEqual([]);
-      // The header's "Coins …" is not cut off, even with a big balance; Play fits too.
+      // The header's "Points …" is not cut off, even with a big total; Play fits too.
       await page.locator('#btn-test-coins').tap();
-      await expect(page.locator('#tree-coins')).toHaveText('Coins 100T');
+      await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00M$/);
       const playCut = await page.locator('#tree-play').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
       expect(playCut).toBe(false);
       const cut = await page.locator('.tree-coins').evaluate((e) => e.scrollWidth > e.clientWidth + 1);

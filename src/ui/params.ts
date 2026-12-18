@@ -2,8 +2,8 @@
  * Debug URL parameters (on top of seed / autoplay / speed from
  * src/core/debug.ts). Spec: docs/specs/phase2c-runs-economy.md section 6.
  *   tier=N   – start a fresh run on tier N (sets the highest tier to N; 0 = tutorial)
- *   bank=N   – set the coin balance (same as coins)
- *   coins=N  – set the coin balance
+ *   bank=N   – set the skill points (phase 3b)
+ *   coins=N  – set this run's coins
  *   balls=N  – summon N basic balls at the run start (free, full HP)
  *   wear=0   – balls never wear (screenshots, FPS tests)
  *   nosave=1 – do not load or write any save

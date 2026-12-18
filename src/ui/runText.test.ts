@@ -6,6 +6,7 @@ import type { RunInfo } from './runView';
 function run(over: Partial<RunInfo> = {}): RunInfo {
   return {
     earned: 0,
+    pointsEarned: 0,
     clearBonus: 0,
     freeLeft: 0,
     boughtBasic: 0,
@@ -67,8 +68,8 @@ describe('bannerTitle', () => {
 });
 
 describe('summaryModel', () => {
-  it('fail: title, map line, broken, best (incl. this run), coins, bank, Try again', () => {
-    const m = summaryModel({ run: run({ earned: 12345, endProgress: 90.39 }), coins: 45678, bestProgress: 88 }, played());
+  it('fail: title, map line, broken, best (incl. this run), coins earned, skill points + total, Try again', () => {
+    const m = summaryModel({ run: run({ earned: 12345, pointsEarned: 7, endProgress: 90.39 }), skillPoints: 45678, bestProgress: 88 }, played());
     expect(m.won).toBe(false);
     expect(m.title).toBe('Out of balls');
     expect(m.mapLine).toBe(`Level ${levelOf(4)} - Flower - Tier ${tierInLevelOf(4)}`);
@@ -77,18 +78,19 @@ describe('summaryModel', () => {
     expect(m.best).toBe('Best: 90%');
     expect(m.earned).toBe('Coins earned +12.3K');
     expect(m.bonus).toBeNull();
-    expect(m.coins).toBe('Coins 45.6K');
+    expect(m.points).toBe('Skill points +7');
+    expect(m.pointsTotal).toBe('Points 45.6K');
     expect(m.next).toBe('Try again');
   });
 
   it('fail keeps an older, better best', () => {
-    const m = summaryModel({ run: run({ endProgress: 40 }), coins: 0, bestProgress: 88.7 }, played());
+    const m = summaryModel({ run: run({ endProgress: 40 }), skillPoints: 0, bestProgress: 88.7 }, played());
     expect(m.best).toBe('Best: 88%');
   });
 
   it('win: cleared title, clear bonus line, no best, Next tier', () => {
     const m = summaryModel(
-      { run: run({ won: true, earned: 9000, clearBonus: 3100, endProgress: 100 }), coins: 100, bestProgress: 0 },
+      { run: run({ won: true, earned: 9000, clearBonus: 3100, endProgress: 100 }), skillPoints: 100, bestProgress: 0 },
       played({ pixelsLeft: 0 }),
     );
     expect(m.title).toBe(`${levelShort(4)} cleared!`);
@@ -100,7 +102,7 @@ describe('summaryModel', () => {
 
   it('tutorial win', () => {
     const m = summaryModel(
-      { run: run({ won: true, earned: 300, clearBonus: 200, endProgress: 100 }), coins: 300, bestProgress: 0 },
+      { run: run({ won: true, earned: 300, clearBonus: 200, endProgress: 100 }), skillPoints: 300, bestProgress: 0 },
       played({ tier: 0, mapId: 'p0', pixelsLeft: 0 }),
     );
     expect(m.title).toBe('Tutorial cleared!');
@@ -108,7 +110,7 @@ describe('summaryModel', () => {
   });
 
   it('End run before the first summon: zeros, no crash', () => {
-    const m = summaryModel({ run: run(), coins: 0, bestProgress: 0 }, played({ pixelsTotal: 0, pixelsLeft: 0 }));
+    const m = summaryModel({ run: run(), skillPoints: 0, bestProgress: 0 }, played({ pixelsTotal: 0, pixelsLeft: 0 }));
     expect(m.broken).toBe('Broken 0 / 0 (0%)');
     expect(m.earned).toBe('Coins earned +0');
   });

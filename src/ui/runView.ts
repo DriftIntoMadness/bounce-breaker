@@ -12,6 +12,8 @@ export type RunPhase = 'playing' | 'won-banner' | 'fail-banner' | 'summary';
 export interface RunInfo {
   /** Coins earned this run (incl. clear bonus). */
   earned: number;
+  /** Skill points this run paid (0 until the run ends; phase 3b). */
+  pointsEarned: number;
   /** 0 unless won. */
   clearBonus: number;
   /** Free basic balls left this run. */
@@ -55,8 +57,10 @@ export interface RunView {
   readonly mapId: string;
   /** 0-based index into MAPS (-1 on tier 0). */
   readonly mapIndex: number;
-  /** The one persistent coin balance (phase 2d §1). */
+  /** Coins of this run (reset every run start, spent on balls; phase 3b). */
   readonly coins: number;
+  /** Skill points (persistent; pay the tree; phase 3b). */
+  readonly skillPoints: number;
   /** Auto speed-up of the current run: 1, 3 or 5 (phase 2d §4). */
   readonly autoSpeed: number;
   readonly coinFx: CoinFxView;
@@ -73,7 +77,8 @@ export interface RunView {
   startRun(): void;
   endRunNow(): void;
   markHint(name: HintName): void;
-  addBank(n: number): void;
+  addCoins(n: number): void;
+  addSkillPoints(n: number): void;
   buyNode(id: string): boolean;
   anyNodeAffordable(): boolean;
 }

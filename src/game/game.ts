@@ -9,6 +9,7 @@ import {
   MAX_BALLS,
   MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
+  RUN_START_COINS,
   STEP_HZ,
   TUTORIAL_BALL_HP,
   TUTORIAL_CLEAR_BONUS_FRACTION,
@@ -31,6 +32,7 @@ import {
   makeHitResult,
   pixelCoins,
   resolveHit,
+  runPoints,
   type BallClass,
 } from './economy';
 import { HIT_BROKE, HIT_DAMAGED, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
@@ -73,6 +75,8 @@ export interface GameSettings {
 export interface RunState {
   /** Coins earned this run (incl. clear bonus), for the summary; already in `coins`. */
   earned: number;
+  /** Skill points this run paid (0 until the run ends; set with lastRun, already in `skillPoints`). */
+  pointsEarned: number;
   /** Clear bonus (0 unless won). */
   clearBonus: number;
   /** Free basic balls left this run. */
@@ -110,8 +114,10 @@ export interface LastRunResult {
   bestProgress: number;
   earned: number;
   clearBonus: number;
-  /** `coins` after the run (name kept from save v3, when it was the bank). */
-  bankAfter: number;
+  /** Skill points the run paid (phase 3b). */
+  pointsEarned: number;
+  /** `skillPoints` after the run (incl. pointsEarned). */
+  pointsAfter: number;
 }
 
 /** Lifetime stats (saved). */
@@ -197,7 +203,7 @@ const FAIL_BANNER_STEPS = Math.round(OUT_OF_BALLS_BANNER_S * STEP_HZ);
 
 /**
  * The whole headless game: runs on tiers (tier 0 = tutorial, then MAPS with 3
- * tiers each, looping), ball wear, one persistent coin balance, the permanent
+ * tiers each, looping), ball wear, per-run coins (balls), persistent skill points (tree), the permanent
  * skill tree, auto speed-up.
  * No DOM, no canvas, no real time: call `step()` once per fixed step
  * (1/120 game s). See src/game/README.md and docs/specs/phase2c-api.md.
@@ -243,6 +249,7 @@ export class Game implements HitSink {
   runPhase: RunPhase = 'playing';
   readonly run: RunState = {
     earned: 0,
+    pointsEarned: 0,
     clearBonus: 0,
     freeLeft: 0,
     boughtBasic: 0,
@@ -257,11 +264,16 @@ export class Game implements HitSink {
   /** Result of the last run while on its summary; null otherwise (cleared by startRun()). */
   lastRun: LastRunResult | null = null;
   /**
-   * The only balance (phase 2d): saved, never reset by a run start, win or
-   * fail; only Reset progress zeroes it. Pays Summon and the tree; earned coins
-   * go straight in.
+   * Coins of the current run (phase 3b): set to RUN_START_COINS at every run
+   * start, earned from damage, spent only on balls (Summon). Saved with a run
+   * in progress.
    */
   coins = 0;
+  /**
+   * Skill points (phase 3b): saved, persistent (only Reset progress zeroes
+   * them). Each finished run adds run.pointsEarned; they pay the skill tree.
+   */
+  skillPoints = 0;
   /** Best progress % (0–100) on the current tier. */
   bestProgress = 0;
   selected: BallClass = 'basic';
@@ -342,7 +354,7 @@ export class Game implements HitSink {
   }
 
   /**
-   * Fresh first-launch state: tier 0, bank 0, empty tree, a tutorial run in
+   * Fresh first-launch state: tier 0, 0 skill points, empty tree, a tutorial run in
    * progress (also "Reset progress"). Settings are kept. Session counters
    * (steps, events, bomb counters) keep counting.
    */
@@ -352,6 +364,7 @@ export class Game implements HitSink {
     this.hintWearDone = false;
     this.hint90Done = false;
     this.coins = 0;
+    this.skillPoints = 0;
     this.tier = 0;
     this.bestProgress = 0;
     this.tree.set(freshTreeLevels());
@@ -404,7 +417,7 @@ export class Game implements HitSink {
   // ------------------------------------------------------------ run state machine
 
   /**
-   * Builds a fresh run on `tier`: full HP, no balls, coins kept, free balls =
+   * Builds a fresh run on `tier`: full HP, no balls, coins = RUN_START_COINS, free balls =
    * 1 + Extra Ball, ball prices reset, Bomb ready, autoSpeed 1. Camera intro
    * and save follow (events.rebuilds).
    */
@@ -416,7 +429,9 @@ export class Game implements HitSink {
     this.syncAlive();
     this.bomb.clear();
     const r = this.run;
+    this.coins = RUN_START_COINS;
     r.earned = 0;
+    r.pointsEarned = 0;
     r.clearBonus = 0;
     r.freeLeft = this.derived.freeBalls;
     r.boughtBasic = 0;
@@ -451,13 +466,13 @@ export class Game implements HitSink {
     this.startRun();
   }
 
-  /** Debug (?bank=N / ?coins=N): sets `coins`. */
+  /** Debug (?coins=N): sets this run's `coins`. */
   setCoins(n: number): void {
     this.coins = Math.max(0, Number.isFinite(n) ? n : 0);
   }
-  /** Deprecated alias of setCoins. */
-  setBank(n: number): void {
-    this.setCoins(n);
+  /** Debug: sets `skillPoints`. */
+  setSkillPoints(n: number): void {
+    this.skillPoints = Math.max(0, Number.isFinite(n) ? n : 0);
   }
 
   /** Debug (?wear=0): balls never wear when false. */
@@ -466,13 +481,17 @@ export class Game implements HitSink {
     this.applyWear();
   }
 
-  /** Test button: adds to `coins` in any phase. */
+  /** Test button: adds to this run's `coins` in any phase. */
   addCoins(n: number): void {
     if (Number.isFinite(n) && n > 0) this.coins += n;
   }
-  /** Deprecated alias of addCoins. */
+  /** @deprecated Alias of addCoins, kept only because src/ui/runView.ts still declares it. */
   addBank(n: number): void {
     this.addCoins(n);
+  }
+  /** Test button: adds to `skillPoints` in any phase. */
+  addSkillPoints(n: number): void {
+    if (Number.isFinite(n) && n > 0) this.skillPoints += n;
   }
 
   /** One-time hints: the UI calls this once the hint was shown. */
@@ -485,10 +504,15 @@ export class Game implements HitSink {
     this.classStats.wear = this.wearEnabled && (this.tier >= 1 || TUTORIAL_WEAR) ? 1 : 0;
   }
 
-  /** End of a run (win or fail): tier / best updated, → 'summary'. Coins were credited as earned. */
+  /**
+   * End of a run (win or fail): skill points credited once (runPoints), tier /
+   * best updated, → 'summary'. Coins were credited as earned.
+   */
   private finishRun(): void {
     const r = this.run;
     this.stats.runs++;
+    r.pointsEarned = runPoints(this.tier, r.endProgress, r.won);
+    this.skillPoints += r.pointsEarned;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
     if (r.won) {
@@ -512,7 +536,8 @@ export class Game implements HitSink {
       bestProgress: this.bestProgress,
       earned: r.earned,
       clearBonus: r.clearBonus,
-      bankAfter: this.coins,
+      pointsEarned: r.pointsEarned,
+      pointsAfter: this.skillPoints,
     };
     this.runPhase = 'summary';
     this.events.runEnds++;
@@ -583,20 +608,6 @@ export class Game implements HitSink {
 
   get gameTime(): number {
     return this.steps * STEP_S;
-  }
-  /** Deprecated alias of `coins` (phase 2d: one balance). */
-  get bank(): number {
-    return this.coins;
-  }
-  set bank(v: number) {
-    this.coins = v;
-  }
-  /** Deprecated alias of `coins` (phase 2d: one balance). */
-  get wallet(): number {
-    return this.coins;
-  }
-  set wallet(v: number) {
-    this.coins = v;
   }
   /**
    * Game speed factor of the auto speed-up (AUTO_SPEEDS): 1, then 3 once
@@ -948,7 +959,7 @@ export class Game implements HitSink {
     this.board.loadHp(hp);
   }
 
-  // ------------------------------------------------------------ tree (paid from coins)
+  // ------------------------------------------------------------ tree (paid from skill points)
 
   /** Recompute derived and per-class physics stats from the tree. Call after changing `tree` directly. */
   refreshDerived(): void {
@@ -973,28 +984,28 @@ export class Game implements HitSink {
     return i < 0 ? -1 : nextNodeCost(this.tree, i);
   }
 
-  /** Node state against `coins`. */
+  /** Node state against `skillPoints`. */
   nodeState(id: string): NodeState {
     const i = nodeIndex(id);
-    return i < 0 ? 'locked' : nodeState(this.tree, i, this.coins);
+    return i < 0 ? 'locked' : nodeState(this.tree, i, this.skillPoints);
   }
 
-  /** True when some available, non-maxed node is affordable from `coins`. */
+  /** True when some available, non-maxed node is affordable from `skillPoints`. */
   anyNodeAffordable(): boolean {
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i !== NODE_ROOT && nodeState(this.tree, i, this.coins) === 'affordable') return true;
+      if (i !== NODE_ROOT && nodeState(this.tree, i, this.skillPoints) === 'affordable') return true;
     }
     return false;
   }
 
-  /** Buys the next level of a node from `coins`. Only between runs ('summary'). Effects apply to the next run. */
+  /** Buys the next level of a node from `skillPoints`. Only between runs ('summary'). Effects apply to the next run. */
   buyNode(id: string): boolean {
     if (this.runPhase !== 'summary') return false;
     const i = nodeIndex(id);
     if (i < 0 || i === NODE_ROOT || !isNodeUnlocked(this.tree, i) || isNodeMaxed(this.tree, i)) return false;
     const cost = nextNodeCost(this.tree, i);
-    if (this.coins < cost) return false;
-    this.coins -= cost;
+    if (this.skillPoints < cost) return false;
+    this.skillPoints -= cost;
     this.tree[i] = this.tree[i]! + 1;
     this.refreshDerived();
     this.events.purchases++;

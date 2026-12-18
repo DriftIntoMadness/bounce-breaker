@@ -47,6 +47,10 @@ interface RunRecord {
   earned: number;
   /** Coins spent on balls in the run. */
   spent: number;
+  /** Skill points the run paid. */
+  points: number;
+  /** Skill points left after the tree bot bought. */
+  pointsLeft: number;
 }
 
 interface SeedResult {
@@ -125,8 +129,10 @@ function runSeed(seed: number): SeedResult {
         start: runStartTime,
         maxSpeed,
         bought,
-        earned: g.run.earned + g.run.clearBonus,
+        earned: g.run.earned,
         spent,
+        points: g.run.pointsEarned,
+        pointsLeft: g.skillPoints,
       });
       spent = 0;
       overhead += SIM_RUN_OVERHEAD_S;
@@ -233,7 +239,15 @@ function main(): void {
     const sumS = out.reduce((a, x) => a + x.spent, 0);
     const sx3 = out.filter((x) => x.maxSpeed >= 3).length / Math.max(1, out.length);
     const sx5 = out.filter((x) => x.maxSpeed >= 5).length / Math.max(1, out.length);
-    console.log(`balls ate ${((100 * sumS) / Math.max(1, sumE)).toFixed(0)}% of earnings (tree share ${((100 * (sumE - sumS)) / Math.max(1, sumE)).toFixed(0)}%) | runs reaching x3 ${(sx3 * 100).toFixed(0)}%, x5 ${(sx5 * 100).toFixed(0)}%`);
+    const pts = r.runs.reduce((a, x) => a + x.points, 0);
+    const ptsAt = (t: number): string => {
+      const x = r.runs.filter((y) => y.tier === t);
+      return x.length ? x.map((y) => `${y.won ? 'W' : 'F'}${y.points}`).join('/') : '-';
+    };
+    console.log(`balls ate ${((100 * sumS) / Math.max(1, sumE)).toFixed(0)}% of run coins | runs reaching x3 ${(sx3 * 100).toFixed(0)}%, x5 ${(sx5 * 100).toFixed(0)}%`);
+    console.log(
+      `skill points: total earned ${pts}, unspent at end ${r.runs.length ? r.runs[r.runs.length - 1]!.pointsLeft : 0} | per run T0 ${ptsAt(0)}, T1 ${ptsAt(1)}, T10 ${ptsAt(10)}, T12 ${ptsAt(12)}, T20 ${ptsAt(20)}, T30 ${ptsAt(30)}`,
+    );
     console.log(`failed runs ${f.fails}, followed by a purchase ${f.followed}, longest no-purchase fail streak ${f.streak}`);
     console.log(
       'tree: ' +

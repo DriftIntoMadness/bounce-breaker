@@ -48,8 +48,10 @@ export interface SummaryModel {
   earned: string;
   /** "incl. clear bonus +3.1K" on a win with a bonus, else null. */
   bonus: string | null;
-  /** "Coins 45.6K": the one persistent balance. */
-  coins: string;
+  /** "Skill points +12": what this run paid (phase 3b). */
+  points: string;
+  /** "Points 340": the skill point total after the run. */
+  pointsTotal: string;
   next: string;
 }
 
@@ -65,7 +67,7 @@ export interface PlayedRun {
  * Summary content. `played` is the run that ended (the UI records it while
  * the run is on screen, because a win already moved `tier` to T + 1).
  */
-export function summaryModel(v: Pick<RunView, 'run' | 'coins' | 'bestProgress'>, played: PlayedRun): SummaryModel {
+export function summaryModel(v: Pick<RunView, 'run' | 'skillPoints' | 'bestProgress'>, played: PlayedRun): SummaryModel {
   const won = v.run.won;
   const pct = Math.max(0, Math.min(100, Math.floor(v.run.endProgress)));
   const total = Math.max(0, played.pixelsTotal);
@@ -79,7 +81,8 @@ export function summaryModel(v: Pick<RunView, 'run' | 'coins' | 'bestProgress'>,
     best: won ? null : STR.summaryBest(Math.floor(Math.max(v.bestProgress, v.run.endProgress))),
     earned: STR.summaryEarned(formatNumber(v.run.earned)),
     bonus: won && v.run.clearBonus > 0 ? STR.summaryBonus(formatNumber(v.run.clearBonus)) : null,
-    coins: STR.coinsLine(formatNumber(v.coins)),
+    points: STR.summaryPoints(formatNumber(v.run.pointsEarned)),
+    pointsTotal: STR.pointsLine(formatNumber(v.skillPoints)),
     next: won ? STR.nextTier : STR.tryAgain,
   };
 }

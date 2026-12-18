@@ -11,6 +11,7 @@ class FakeRun implements HintView {
   derived = { damage: 1, ballHp: 60, freeBalls: 1, coinMult: 1 };
   run: RunInfo = {
     earned: 0,
+    pointsEarned: 0,
     clearBonus: 0,
     freeLeft: 1,
     boughtBasic: 0,

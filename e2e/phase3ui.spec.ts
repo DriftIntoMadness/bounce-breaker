@@ -132,7 +132,7 @@ test('coin counter bumps when coins arrive (phase 3)', async ({ page }) => {
   await expect(page.locator('#coins')).toHaveClass(/bump-[ab]/);
 });
 
-test('summary: coins earned and balance count up, then show the exact numbers (phase 3)', async ({ page }) => {
+test('summary: coins earned, skill points and the point total count up, then show the exact numbers (phase 3)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1&tier=1&balls=30&wear=0');
   await until(page, 'g.run.earned > 50', 15_000);
   await endRun(page);
@@ -143,7 +143,7 @@ test('summary: coins earned and balance count up, then show the exact numbers (p
   const earned = await page.locator('#summary-earned').textContent();
   expect(earned).toMatch(/^Coins earned \+\d/);
   const bal = await page.locator('#summary-balance').textContent();
-  expect(bal).toMatch(/^Coins \d/);
+  expect(bal).toBe(`Points ${g.skillPoints}`);
   expect(g.run.earned).toBeGreaterThan(50);
 });
 
@@ -158,4 +158,48 @@ test('tree: affordable nodes glow and pulse; a purchase pops the node (phase 3)'
   // The pop ends and the glow comes back.
   await expect(node(page, 'power')).not.toHaveClass(/bought-[ab]/, { timeout: 3000 });
   expect(await buy(page, 'power')).toBeGreaterThan(0);
+});
+
+test('phase 3b: coins start over every run; skill points persist and grow after a fail and a win; the summary shows both', async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page, '?seed=1&nosave=1&tier=1&coins=5000&bank=10&wear=0');
+  let g = await game(page);
+  expect(g.coins).toBe(5000);
+  expect(g.skillPoints).toBe(10);
+  await summon(page, 3); // free + 2 paid from this run's coins
+  await page.waitForTimeout(1500);
+
+  // A fail (End run): the run pays skill points; coins stay on screen in the summary.
+  await endRun(page);
+  const f = await game(page);
+  expect(f.pointsEarned).toBeGreaterThanOrEqual(1);
+  expect(f.skillPoints).toBe(10 + f.pointsEarned);
+  await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
+  await expect(page.locator('#summary-points')).toHaveText(`Skill points +${f.pointsEarned}`);
+  await expect(page.locator('#summary-balance')).toHaveText(`Points ${f.skillPoints}`);
+  await expect(page.locator('#summary-note')).toHaveText('Skill points stay. Coins reset every run.');
+
+  // Try again: coins back to 0, points kept.
+  await page.locator('#btn-summary-next').tap();
+  await until(page, 'g.runState === "playing"', 5000);
+  g = await game(page);
+  expect(g.coins).toBe(0);
+  expect(g.skillPoints).toBe(f.skillPoints);
+
+  // A win pays more than the fail did; Next tier starts with 0 coins again.
+  await open(page, `?seed=1&nosave=1&tier=1&bank=${f.skillPoints}&balls=300&wear=0&speed=4`);
+  await until(page, 'g.runState === "summary"', 60_000);
+  const w = await game(page);
+  expect(w.tier).toBe(2);
+  expect(w.pointsEarned).toBeGreaterThan(f.pointsEarned);
+  expect(w.skillPoints).toBe(f.skillPoints + w.pointsEarned);
+  await expect(page.locator('#summary-screen')).not.toHaveAttribute('data-counting', '1', { timeout: 4000 });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await frames(page, 2);
+  await page.screenshot({ path: `${SHOTS}/p3b-summary-points-360.png` });
+  await page.locator('#btn-summary-next').tap();
+  await until(page, 'g.runState === "playing"', 5000);
+  g = await game(page);
+  expect(g.coins).toBe(0);
+  expect(g.skillPoints).toBe(w.skillPoints);
 });

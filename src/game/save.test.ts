@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAPS, MAX_BALLS, TIERS_PER_MAP, TREE_NODES, TUTORIAL_BALL_HP } from '../config/balance';
-import { CLS_BASIC, CLS_HEAVY } from './economy';
+import { MAPS, MAX_BALLS, TIERS_PER_MAP, TREE_NODES, TUTORIAL_BALL_HP, V4_COINS_PER_CLEAR_BUDGETS } from '../config/balance';
+import { CLS_BASIC, CLS_HEAVY, runPoints } from './economy';
 import { Game } from './game';
 import { loadLevelPictures } from './levels';
+import { budget } from './tiers';
+import { freshTreeLevels, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeIndex, nodeState } from './tree';
 import {
   applySave,
   loadGame,
   LocalSaveStore,
   MemorySaveStore,
+  migrateV4,
   type Migrations,
   parseSave,
   roundHp,
@@ -35,12 +38,12 @@ class FakeStorage implements StorageLike {
   }
 }
 
-/** A game mid-run on tier T2 (Flower): tree levels, coins, balls of both classes with some wear, damaged pixels. */
+/** A game mid-run on tier T2 (Flower): tree levels, skill points, coins, balls of both classes with some wear, damaged pixels. */
 function playedGame(): Game {
   const g = new Game(all);
   g.setTier(T2);
   g.endRunNow();
-  g.coins = 1e6;
+  g.skillPoints = 1e6;
   for (let i = 0; i < 5; i++) g.buyNode('power');
   for (const id of ['heavyUnlock', 'speed', 'coinValue', 'toughness', 'bombUnlock']) expect(g.buyNode(id)).toBe(true);
   g.startRun();
@@ -52,14 +55,16 @@ function playedGame(): Game {
   return g;
 }
 
-describe('save v4 format (phase 2d section 9)', () => {
-  it('serializes every field of version 4', () => {
+describe('save v5 format (phase 3b)', () => {
+  it('serializes every field of version 5', () => {
     const g = playedGame();
     expect(g.runPhase).toBe('playing');
     const s = serializeSave(g, 1234);
-    expect(s.v).toBe(4);
+    expect(s.v).toBe(5);
     expect(s.savedAt).toBe(1234);
     expect(s.coins).toBe(g.coins);
+    expect(s.skillPoints).toBe(g.skillPoints);
+    expect(s.skillPoints).toBeGreaterThan(0);
     expect(s.tier).toBe(T2);
     expect(s.tree.power).toBe(5);
     expect(s.tree.toughness).toBe(1);
@@ -83,7 +88,7 @@ describe('save v4 format (phase 2d section 9)', () => {
     expect(s.stats.runsFailed).toBe(1);
     expect(s.hintWearDone).toBe(false);
     expect(s.settings).toEqual({ sound: true, shake: true, haptics: true });
-    expect(JSON.parse(saveToJson(g, 5)).v).toBe(4);
+    expect(JSON.parse(saveToJson(g, 5)).v).toBe(5);
   });
 
   it('a save made between runs has run null', () => {
@@ -92,10 +97,11 @@ describe('save v4 format (phase 2d section 9)', () => {
     expect(serializeSave(g, 0).run).toBeNull();
   });
 
-  it('a run saved during its banner is saved as finished (win: tier + 1, coins as they are; fail: best kept)', () => {
+  it('a run saved during its banner is saved as finished (win: tier + 1, coins as they are, its skill points credited once)', () => {
     const g = new Game(all);
     g.setTier(5);
     g.coins = 10;
+    g.skillPoints = 7;
     for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e15);
     expect(g.runPhase).toBe('won-banner');
     const s = serializeSave(g, 0);
@@ -104,10 +110,16 @@ describe('save v4 format (phase 2d section 9)', () => {
     expect(s.coins).toBeCloseTo(10 + g.run.earned, 6);
     expect(s.coins).toBe(g.coins);
     expect(s.best).toBe(0);
+    expect(s.skillPoints).toBe(7 + runPoints(5, 100, true));
+    expect(s.lastRun).toMatchObject({ pointsEarned: runPoints(5, 100, true), pointsAfter: s.skillPoints });
     const h = new Game(all);
     applySave(h, JSON.parse(JSON.stringify(s)));
     expect(h.tier).toBe(6);
     expect(h.runPhase).toBe('summary');
+    expect(h.skillPoints).toBe(s.skillPoints);
+    // The banner then finishes in the live game: the same points, credited once.
+    while (g.runPhase === 'won-banner') g.step();
+    expect(g.skillPoints).toBe(s.skillPoints);
   });
 
   it('LocalSaveStore uses only the namespaced key (plus backups)', async () => {
@@ -135,8 +147,8 @@ describe('save v4 format (phase 2d section 9)', () => {
   });
 });
 
-describe('save v4 round trip', () => {
-  it('restores coins, tier, best, tree, run (earned, prices, auto speed clock, pixel HP, balls with HP left), stats, hints', async () => {
+describe('save v5 round trip', () => {
+  it('restores coins, skill points, tier, best, tree, run (earned, prices, auto speed clock, pixel HP, balls with HP left), stats, hints', async () => {
     const g = playedGame();
     g.bestProgress = 37;
     g.markHint('wear');
@@ -145,6 +157,7 @@ describe('save v4 round trip', () => {
     const h = new Game(all);
     expect(await loadGame(store, h)).toBe('ok');
     expect(h.coins).toBe(g.coins);
+    expect(h.skillPoints).toBe(g.skillPoints);
     expect(h.tier).toBe(T2);
     expect(h.mapId).toBe(MAP2);
     expect(h.run.realSince).toBe(g.run.realSince);
@@ -176,10 +189,11 @@ describe('save v4 round trip', () => {
     expect(h.runPhase).toBe('summary');
     expect(h.tier).toBe(T2);
     const t = new Game(all);
-    applySave(t, { v: 4, tier: 0, run: null, coins: 5 });
+    applySave(t, { v: 5, tier: 0, run: null, coins: 5, skillPoints: 9 });
     expect(t.runPhase).toBe('playing');
     expect(t.mapId).toBe('p0');
-    expect(t.coins).toBe(5);
+    expect(t.coins).toBe(0); // a fresh run starts with fresh coins
+    expect(t.skillPoints).toBe(9);
   });
 });
 
@@ -192,8 +206,8 @@ describe('loading rules (criterion 28)', () => {
     return h;
   }
 
-  it('a run whose tier, map or hp length does not match is dropped, coins kept', () => {
-    const coins = playedGame().coins;
+  it('a run whose tier, map or hp length does not match is dropped, skill points kept', () => {
+    const points = playedGame().skillPoints;
     for (const mut of [
       (_o: Record<string, unknown>, r: Record<string, unknown>) => (r.tier = T2 + 1),
       (_o: Record<string, unknown>, r: Record<string, unknown>) => (r.mapId = 'nope'),
@@ -202,7 +216,7 @@ describe('loading rules (criterion 28)', () => {
     ]) {
       const h = runSave(mut);
       expect(h.runPhase).toBe('summary');
-      expect(h.coins).toBe(coins);
+      expect(h.skillPoints).toBe(points);
       expect(h.tier).toBe(T2);
       expect(h.totalBalls).toBe(0);
     }
@@ -210,9 +224,10 @@ describe('loading rules (criterion 28)', () => {
 
   it('bad tier → 0; ball HP clamped to 1..ballHp; more than 300 balls → first 300; bad numbers → 0', () => {
     const bad = new Game(all);
-    applySave(bad, { v: 4, tier: -2, coins: 'x', tree: { power: 9999, nope: 3 } });
+    applySave(bad, { v: 5, tier: -2, coins: 'x', skillPoints: -4, tree: { power: 9999, nope: 3 } });
     expect(bad.tier).toBe(0);
     expect(bad.coins).toBe(0);
+    expect(bad.skillPoints).toBe(0);
     expect(bad.nodeLevel('power')).toBe(200);
     const h = runSave((_o, r) => {
       const balls: Array<[number, number]> = [];
@@ -258,7 +273,7 @@ describe('loading rules (criterion 28)', () => {
   });
 });
 
-describe('migration v1/v2 → v3 → v4 (criterion 28)', () => {
+describe('migration v1/v2 → v3 → v4 → v5 (criterion 28)', () => {
   const v2 = {
     v: 2,
     savedAt: 1,
@@ -287,11 +302,11 @@ describe('migration v1/v2 → v3 → v4 (criterion 28)', () => {
     expect(h.nodeLevel('heavyImpact')).toBe(2);
     expect(h.nodeLevel('toughness')).toBe(0);
     expect(h.nodeLevel('extraBall')).toBe(0);
-    expect(h.bank).toBe(0);
+    expect(h.skillPoints).toBe(0);
     expect(h.tier).toBe(0);
     expect(h.mapId).toBe('p0');
     expect(h.runPhase).toBe('playing');
-    expect(h.wallet).toBe(0);
+    expect(h.coins).toBe(0);
     expect(h.totalBalls).toBe(0);
     expect(h.stats.pixelsBroken).toBe(10);
     expect(h.stats.ballsBroken).toBe(0);
@@ -306,19 +321,20 @@ describe('migration v1/v2 → v3 → v4 (criterion 28)', () => {
     const v1 = { ...v2, v: 1, level: undefined };
     const p = parseSave(JSON.stringify(v1));
     expect(p.status).toBe('ok');
-    expect(p.data!.v).toBe(4);
+    expect(p.data!.v).toBe(5);
     const h = new Game(all);
     applySave(h, p.data!);
     expect(h.nodeLevel('power')).toBe(200);
     expect(h.tier).toBe(0);
     expect(h.coins).toBe(0);
+    expect(h.skillPoints).toBe(0);
   });
 
-  it('migration helpers: a future v5, a missing migration, a non-increasing one', () => {
-    const v5: Migrations = { 4: (o) => ({ ...o, v: 5, renamedCoins: o.coins }) };
+  it('migration helpers: a future v6, a missing migration, a non-increasing one', () => {
+    const v6: Migrations = { 5: (o) => ({ ...o, v: 6, renamedCoins: o.coins }) };
     const g = playedGame();
     const raw = saveToJson(g, 0);
-    const p = parseSave(raw, v5, 5);
+    const p = parseSave(raw, v6, 6);
     expect(p.status).toBe('ok');
     expect(p.data!.renamedCoins).toBe(g.coins);
     expect(parseSave('{"v":1}', {}, 2).status).toBe('corrupt');
@@ -348,11 +364,11 @@ describe('gate fixes (save)', () => {
     w.setTier(2);
     for (let i = 0; i < w.board.hp.length; i++) if (w.board.hp[i]! > 0) w.hitCell(i, 1e15);
     const s = serializeSave(w, 0);
-    expect(s.lastRun).toMatchObject({ tier: 2, won: true, bankAfter: s.coins });
+    expect(s.lastRun).toMatchObject({ tier: 2, won: true, pointsEarned: runPoints(2, 100, true), pointsAfter: s.skillPoints });
     const o = new Game(all);
-    applySave(o, { v: 4, tier: 4, run: null });
+    applySave(o, { v: 5, tier: 4, run: null });
     expect(o.lastRun).toBeNull();
-    applySave(o, { v: 4, tier: 4, run: null, lastRun: { tier: 'x' } });
+    applySave(o, { v: 5, tier: 4, run: null, lastRun: { tier: 'x' } });
     expect(o.lastRun).toBeNull();
   });
 
@@ -404,7 +420,7 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
   }
 
   it('a v3 save on tier 5 mid-run → v4 tier 7 (map 3, tier 1), coins = bank + run.earned, run / best / lastRun dropped', () => {
-    const p = parseSave(JSON.stringify(v3(5, 250)));
+    const p = parseSave(JSON.stringify(v3(5, 250)), undefined, 4);
     expect(p.status).toBe('ok');
     const d = p.data!;
     expect(d.v).toBe(4);
@@ -414,12 +430,14 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     expect(d.lastRun).toBeNull();
     expect(d.best).toBe(0);
     const h = new Game(all);
-    applySave(h, d);
+    applySave(h, parseSave(JSON.stringify(v3(5, 250))).data!);
     expect(h.tier).toBe(7);
     expect(h.mapId).toBe(MAPS[2]);
     expect(h.levelNumber).toBe(3);
     expect(h.tierInLevel).toBe(1);
-    expect(h.coins).toBe(1250); // bank 1000 + earned 250 (not the wallet)
+    // v5: the 1250 coins became skill points (no run in progress, so a fresh run starts with fresh coins).
+    expect(h.skillPoints).toBe(migrateV4(d).skillPoints);
+    expect(h.skillPoints).toBeGreaterThan(0);
     expect(h.runPhase).toBe('summary');
     expect(h.lastRun).toBeNull();
     expect(h.totalBalls).toBe(0);
@@ -443,7 +461,7 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
       [32, 15 * TIERS_PER_MAP + 1],
       [33, 16 * TIERS_PER_MAP + 1],
     ] as const) {
-      const d = parseSave(JSON.stringify(v3(t, null))).data!;
+      const d = parseSave(JSON.stringify(v3(t, null)), undefined, 4).data!;
       expect(d.tier, `v3 tier ${t}`).toBe(want);
       expect(d.coins).toBe(1000);
     }
@@ -451,7 +469,8 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     applySave(tut, parseSave(JSON.stringify(v3(0, 3))).data!);
     expect(tut.tier).toBe(0);
     expect(tut.runPhase).toBe('playing');
-    expect(tut.coins).toBe(1003); // bank 1000 + earned 3
+    expect(tut.coins).toBe(0);
+    expect(tut.skillPoints).toBe(migrateV4({ v: 4, coins: 1003, tier: 0, tree: {} }).skillPoints); // bank 1000 + earned 3, converted
     expect(tut.newBallHp).toBe(TUTORIAL_BALL_HP);
   });
 
@@ -461,6 +480,63 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     o.tier = 'x';
     const d = parseSave(JSON.stringify(o)).data!;
     expect(d.coins).toBe(0);
+    expect(d.skillPoints).toBe(0);
     expect(d.tier).toBe(0);
+  });
+});
+
+describe('migration v4 → v5 (phase 3b)', () => {
+  const tree = { power: 7, toughness: 2 };
+
+  it('skill points = coins as tier-T clears worth of points; at least the cheapest buyable node; everything else kept', () => {
+    // 3 clears' worth of v4 coins on tier 10 → 3 tier-10 clears of points.
+    const coins = 3 * V4_COINS_PER_CLEAR_BUDGETS * budget(10);
+    const d = migrateV4({ v: 4, coins, tier: 10, best: 12, tree, run: null, selected: 'basic', stats: { runs: 3 } });
+    expect(d.v).toBe(5);
+    expect(d.skillPoints).toBe(Math.round(3 * runPoints(10, 100, true)));
+    expect(d.coins).toBe(coins);
+    expect(d.tier).toBe(10);
+    expect(d.best).toBe(12);
+    expect(d.tree).toEqual(tree);
+    // A few coins still buy one node: the cheapest the saved tree can buy next.
+    const few = migrateV4({ v: 4, coins: 1, tier: 30, tree });
+    let cheapest = Infinity;
+    const levels = freshTreeLevels();
+    levels[nodeIndex('power')] = 7;
+    levels[nodeIndex('toughness')] = 2;
+    for (let i = 0; i < NODE_COUNT; i++) {
+      if (i !== NODE_ROOT && nodeState(levels, i, Infinity) === 'affordable') cheapest = Math.min(cheapest, nextNodeCost(levels, i));
+    }
+    expect(few.skillPoints).toBe(cheapest);
+    // No coins: no points.
+    expect(migrateV4({ v: 4, coins: 0, tier: 5, tree }).skillPoints).toBe(0);
+    expect(migrateV4({ v: 4, coins: -3, tier: 'x' }).skillPoints).toBe(0);
+  });
+
+  it('a v4 mid-run keeps its coins for that run; a v4 summary gets lastRun points fields', () => {
+    const g = playedGame();
+    const o = JSON.parse(saveToJson(g, 0)) as Record<string, unknown>;
+    o.v = 4;
+    delete o.skillPoints;
+    o.coins = 4321;
+    const p = parseSave(JSON.stringify(o));
+    expect(p.status).toBe('ok');
+    expect(p.data!.v).toBe(5);
+    const h = new Game(all);
+    applySave(h, p.data!);
+    expect(h.runPhase).toBe('playing');
+    expect(h.coins).toBe(4321);
+    expect(h.skillPoints).toBe(migrateV4(o).skillPoints);
+    expect(Array.from(h.tree)).toEqual(Array.from(g.tree));
+
+    g.endRunNow();
+    const q = JSON.parse(saveToJson(g, 0)) as Record<string, unknown>;
+    q.v = 4;
+    delete q.skillPoints;
+    q.lastRun = { ...(q.lastRun as object), bankAfter: 99 };
+    const k = new Game(all);
+    applySave(k, parseSave(JSON.stringify(q)).data!);
+    expect(k.runPhase).toBe('summary');
+    expect(k.lastRun).toMatchObject({ pointsEarned: 0, pointsAfter: k.skillPoints });
   });
 });

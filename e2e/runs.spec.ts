@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import {
   CLEAR_BANNER_S,
   CLEAR_BONUS_FRACTION,
+  TUTORIAL_POINTS,
   OUT_OF_BALLS_BANNER_S,
   TIERS_PER_MAP,
   TUTORIAL_CLEAR_BONUS_FRACTION,
@@ -129,7 +130,10 @@ test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary
   await expect(page.locator('#summary-best')).toBeHidden();
   await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
   await expect(page.locator('#summary-bonus')).toHaveText(/^incl\. clear bonus \+\d/);
-  await expect(page.locator('#summary-balance')).toHaveText(/^Coins \d/);
+  // The tutorial clear pays TUTORIAL_POINTS skill points (phase 3b), shown big, and the total.
+  expect(g.pointsEarned).toBe(TUTORIAL_POINTS);
+  await expect(page.locator('#summary-points')).toHaveText(`Skill points +${TUTORIAL_POINTS}`);
+  await expect(page.locator('#summary-balance')).toHaveText(`Points ${g.skillPoints}`);
   await expect(page.locator('#btn-summary-next')).toHaveText('Next tier');
   expectBig(g.layout.buttons.summaryUpgrade, 140, 56);
   expectBig(g.layout.buttons.summaryNext, 140, 56);
@@ -141,7 +145,8 @@ test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary
   const n = await game(page);
   expect(n.tier).toBe(1);
   expect(n.mapId).toBe('p1');
-  expect(n.coins).toBeCloseTo(g.coins, 6); // coins stay (phase 2d)
+  expect(n.coins).toBe(0); // coins start over every run (phase 3b)
+  expect(n.skillPoints).toBe(g.skillPoints);
   expect(n.balls).toBe(0);
   expect(n.pixelsLeft).toBe(n.pixelsTotal);
   expect(n.camera.mode).toBe('intro');
@@ -201,7 +206,7 @@ test('maps by tier (3 per map) and the HUD text "N% · Level L - Map - Tier t" w
   expect((await game(page)).budget).toBeGreaterThan(b0);
 });
 
-test('End run: not on tier 0; on tier 1 confirm → fail summary at once, coins kept, Try again keeps the tier and the coins (criteria 16, 17, 2d §1)', async ({ page }) => {
+test('End run: not on tier 0; on tier 1 confirm → fail summary at once, skill points paid, Try again keeps the tier and starts with fresh coins (criteria 16, 17, 3b)', async ({ page }) => {
   // Tier 0: no End run in the pause menu.
   await open(page, '?seed=1&nosave=1');
   await page.locator('#btn-pause').tap();
@@ -218,7 +223,7 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, coins 
   await page.screenshot({ path: `${SHOTS}/pause-end-run.png` });
   // Cancel goes back to the pause menu.
   await page.locator('#btn-end-run').tap();
-  await expect(page.locator('#confirm-end-screen')).toContainText('End this run? You keep your coins.');
+  await expect(page.locator('#confirm-end-screen')).toContainText('End this run? You still get skill points.');
   await page.locator('#btn-cancel-end').tap();
   await expect(page.locator('#pause-screen')).toBeVisible();
   expect((await game(page)).runState).toBe('playing');
@@ -229,7 +234,10 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, coins 
   await until(page, 'g.runState === "summary"', 3000);
   const g = await game(page);
   expect(g.tier).toBe(1);
-  expect(g.coins).toBeCloseTo(before.coins, 6); // no banking step: coins were credited as earned
+  // The run pays skill points at its end (at least 1, phase 3b).
+  expect(g.pointsEarned).toBeGreaterThanOrEqual(1);
+  expect(g.skillPoints).toBeCloseTo(before.skillPoints + g.pointsEarned, 6);
+  await expect(page.locator('#summary-points')).toHaveText(`Skill points +${g.pointsEarned}`);
   expect(g.stats.runsFailed).toBe(before.stats.runsFailed + 1);
   expect(g.stats.runs).toBe(before.stats.runs + 1);
   expect(g.best).toBeCloseTo(before.progress, 6);
@@ -254,7 +262,8 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, coins 
   await until(page, 'g.runState === "playing"', 5000);
   const n = await game(page);
   expect(n.tier).toBe(1);
-  expect(n.coins).toBeCloseTo(g.coins, 6);
+  expect(n.coins).toBe(0); // coins start over every run (phase 3b)
+  expect(n.skillPoints).toBeCloseTo(g.skillPoints, 6);
   expect(n.run.freeLeft).toBe(n.derived.freeBalls);
 });
 
@@ -320,14 +329,15 @@ test('one-time hints on tier 1: "Balls wear out with every bounce", then "Break 
   await expect(page.locator('#hint')).toBeHidden();
 });
 
-test('+100T during the summary updates the coins shown at once (edge case)', async ({ page }) => {
+test('+100T during the summary updates the points shown at once (edge case)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1&tier=1');
   await endRun(page);
+  const p0 = (await game(page)).skillPoints;
   await page.locator('#btn-test-coins').tap();
   await frames(page, 2);
-  expect((await game(page)).coins).toBe(1e14);
-  await expect(page.locator('#summary-balance')).toHaveText('Coins 100T');
+  expect((await game(page)).skillPoints).toBe(p0 + 1e6);
+  await expect(page.locator('#summary-balance')).toHaveText(/^Points 1\.00M$/);
   await page.locator('#btn-summary-upgrade').tap();
-  await expect(page.locator('#tree-coins')).toHaveText('Coins 100T');
+  await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00M$/);
   await page.screenshot({ path: `${SHOTS}/tree-between-runs.png` });
 });

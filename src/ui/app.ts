@@ -1,5 +1,5 @@
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, STEP_HZ } from '../config/balance';
-import { addTestCoinsButton, TEST_COINS_AMOUNT } from './testCoins';
+import { addTestCoinsButton, TEST_COINS_AMOUNT, TEST_POINTS_AMOUNT } from './testCoins';
 import { parseDebugOptions } from '../core/debug';
 import { FixedStepClock } from '../core/loop';
 import { AutosaveScheduler } from '../game/autosave';
@@ -231,7 +231,9 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   });
   // TEMPORARY test button; see src/ui/testCoins.ts.
   const testBtn = addTestCoinsButton(uiRoot, () => {
-    game.addCoins(TEST_COINS_AMOUNT); // the one coin balance (phase 2d)
+    // Coins for this run and skill points for the tree (phase 3b).
+    game.addCoins(TEST_COINS_AMOUNT);
+    game.addSkillPoints(TEST_POINTS_AMOUNT);
     autosave.request();
   });
   const summary = new SummaryScreen(uiRoot, {
@@ -571,13 +573,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     intro = true;
   }
   if (!params.wear) game.setWear(false);
-  // ?bank=N and ?coins=N both set the one coin balance (phase 2d §1; coins wins if both are given).
-  if (params.bank !== null) game.coins = params.bank;
+  // ?bank=N sets the skill points, ?coins=N this run's coins (phase 3b).
+  if (params.bank !== null) game.setSkillPoints(params.bank);
   if (params.balls !== null && g.runPhase === 'playing') {
     const heavy = g.ballsAlive.heavy;
     game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
   }
-  if (params.coins !== null) game.coins = params.coins;
+  if (params.coins !== null) game.setCoins(params.coins);
   overlays.setSound(game.settings.sound);
   overlays.setShake(game.settings.shake);
   overlays.setHaptics(game.settings.haptics);
@@ -592,7 +594,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     played.mapId = lastRun.mapId;
     played.pixelsTotal = total;
     played.pixelsLeft = total - Math.round((Math.min(100, Math.max(0, lastRun.endProgress)) / 100) * total);
-    summarySrc = summaryFromLastRun(lastRun, () => g.coins, () => game.anyNodeAffordable());
+    summarySrc = summaryFromLastRun(lastRun, () => g.skillPoints, () => game.anyNodeAffordable());
     summaryValid = true;
   } else if (g.runPhase === 'summary') {
     played.tier = playedTierFallback(g);

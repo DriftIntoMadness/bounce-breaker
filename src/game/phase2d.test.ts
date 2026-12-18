@@ -1,6 +1,6 @@
-// Phase 2d rules (docs/specs/phase2d-feedback.md): one coin balance, coin pop-ups, auto speed-up.
+// Phase 2d rules (docs/specs/phase2d-feedback.md): coins (per run since phase 3b), coin pop-ups, auto speed-up.
 import { describe, expect, it } from 'vitest';
-import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, STEP_HZ } from '../config/balance';
+import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, RUN_START_COINS, STEP_HZ } from '../config/balance';
 import { ballPrice, CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
 import { budget, tierPriceScale } from './tiers';
 import { COIN_FX_CAPACITY, Game } from './game';
@@ -20,39 +20,21 @@ function firstLive(g: Game): number {
   return g.board.hp.findIndex((v) => v > 0);
 }
 
-describe('one persistent coin balance (section 1)', () => {
-  it('bank and wallet are aliases of coins; addBank / setBank change coins', () => {
-    const g = blockGame(1);
-    g.coins = 10;
-    expect(g.bank).toBe(10);
-    expect(g.wallet).toBe(10);
-    g.bank = 20;
-    expect(g.coins).toBe(20);
-    g.wallet = 30;
-    expect(g.coins).toBe(30);
-    g.addBank(5);
-    expect(g.coins).toBe(35);
-    g.addCoins(-5);
-    expect(g.coins).toBe(35);
-    g.setBank(7);
-    expect(g.coins).toBe(7);
-    g.setCoins(-1);
-    expect(g.coins).toBe(0);
-  });
-
-  it('earned coins go straight into coins; run start, win and fail keep them; only reset zeroes them', () => {
+describe('coins per run (phase 3b overrides section 1)', () => {
+  it('earned coins go straight into coins; every run start resets them to RUN_START_COINS; reset zeroes them', () => {
     const g = blockGame(1);
     g.coins = 100;
     g.hitCell(firstLive(g), 1);
     const afterHit = g.coins;
     expect(afterHit).toBeCloseTo(100 + g.run.earned, 9);
     g.endRunNow();
-    expect(g.coins).toBe(afterHit);
+    expect(g.coins).toBe(afterHit); // the summary still shows this run's coins
     g.startRun();
-    expect(g.coins).toBe(afterHit);
+    expect(g.coins).toBe(RUN_START_COINS);
     expect(g.run.earned).toBe(0);
+    g.coins = 50;
     g.reset();
-    expect(g.coins).toBe(0);
+    expect(g.coins).toBe(RUN_START_COINS);
   });
 
   it('the clear bonus is added to coins at the win', () => {
@@ -71,7 +53,7 @@ describe('one persistent coin balance (section 1)', () => {
     expect(g.coins).toBeCloseTo(before + pixel + g.run.clearBonus, 6);
   });
 
-  it('Summon and the tree are both paid from coins; unspent coins carry into the next run; ball prices reset per run', () => {
+  it('Summon is paid from coins, the tree from skill points; ball prices reset per run', () => {
     const g = blockGame(1);
     g.run.freeLeft = 0;
     const p0 = g.nextPrice('basic')!;
@@ -84,10 +66,12 @@ describe('one persistent coin balance (section 1)', () => {
     g.endRunNow();
     const cost = nodeCostAt(nodeIndex('toughness'), 0);
     const c0 = g.coins;
+    g.skillPoints = cost;
     expect(g.buyNode('toughness')).toBe(true);
-    expect(g.coins).toBe(c0 - cost);
+    expect(g.skillPoints).toBe(0);
+    expect(g.coins).toBe(c0);
+    expect(g.buyNode('speed')).toBe(false); // coins never pay the tree
     g.startRun();
-    expect(g.coins).toBe(c0 - cost);
     g.run.freeLeft = 0;
     expect(g.nextPrice('basic')).toBe(p0);
   });

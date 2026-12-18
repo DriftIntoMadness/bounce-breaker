@@ -84,9 +84,13 @@ export const STR = {
   summaryBest: (percent: number): string => `Best: ${percent}%`,
   summaryEarned: (coins: string): string => `Coins earned +${coins}`,
   summaryBonus: (coins: string): string => `incl. clear bonus +${coins}`,
-  /** Coin balance line (summary and skill tree header). */
+  /** Skill points the run paid (phase 3b; big line on the summary): "Skill points +12". */
+  summaryPoints: (points: string): string => `Skill points +${points}`,
+  /** Coin line (HUD-style counters). */
   coinsLine: (coins: string): string => `Coins ${coins}`,
-  skillsStay: 'Your skills and coins stay.',
+  /** Skill point total (summary and skill tree header): "Points 340". */
+  pointsLine: (points: string): string => `Points ${points}`,
+  skillsStay: 'Skill points stay. Coins reset every run.',
   upgrade: 'Upgrade',
   nextTier: 'Next tier',
   tryAgain: 'Try again',
@@ -101,7 +105,7 @@ export const STR = {
   settings: 'Settings',
   back: 'Back',
   endRun: 'End run',
-  confirmEndRun: 'End this run? You keep your coins.',
+  confirmEndRun: 'End this run? You still get skill points.',
   resetProgress: 'Reset progress',
   confirmReset: 'Delete ALL progress, including your skills? This cannot be undone.',
   cancel: 'Cancel',

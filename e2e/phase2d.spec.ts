@@ -124,35 +124,7 @@ test('"+X" pop-ups appear over broken pixels, zoomed in and at fit zoom; never m
   console.log(`Coin pop-ups at x16 / 300 balls: max ${Math.max(...counts)} on screen, ${(await game(page)).coinPops.skipped} skipped`);
 });
 
-test('coins persist across a fail and a win; summary "Coins earned +X" and "Coins Y"; Try again / Next tier keep them (§1)', async ({ page }) => {
-  test.setTimeout(90_000);
-  await open(page, '?seed=1&nosave=1&tier=1&bank=5000&wear=0');
-  expect((await game(page)).coins).toBe(5000);
-  // Paid summons come out of the same balance.
-  await summon(page, 3); // free + 2 paid
-  const g1 = await game(page);
-  expect(g1.coins).toBeLessThan(5000 + g1.run.earned);
-  await page.waitForTimeout(1500);
-  await endRun(page);
-  const f = await game(page);
-  await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
-  await expect(page.locator('#summary-balance')).toHaveText(/^Coins \d/);
-  await expect(page.locator('#summary-screen')).not.toContainText('Bank');
-  await page.locator('#btn-summary-next').tap(); // Try again
-  await until(page, 'g.runState === "playing"', 5000);
-  expect((await game(page)).coins).toBeCloseTo(f.coins, 6);
-
-  // A win: coins only go up by what was earned; Next tier keeps them.
-  await open(page, `?seed=1&nosave=1&tier=1&bank=${Math.floor(f.coins)}&balls=300&wear=0&speed=4`);
-  await until(page, 'g.runState === "summary"', 60_000);
-  const w = await game(page);
-  expect(w.tier).toBe(2);
-  expect(w.coins).toBeGreaterThan(Math.floor(f.coins));
-  await page.screenshot({ path: `${SHOTS}/summary-coins.png` });
-  await page.locator('#btn-summary-next').tap();
-  await until(page, 'g.runState === "playing"', 5000);
-  expect((await game(page)).coins).toBeCloseTo(w.coins, 6);
-});
+// The one-persistent-balance test of §1 moved to e2e/phase3ui.spec.ts (phase 3b: coins per run, skill points persist).
 
 test('tutorial balls wear out and break quickly, but the tutorial cannot be lost (§2)', async ({ page }) => {
   test.setTimeout(60_000);

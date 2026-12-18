@@ -87,11 +87,8 @@ export interface DebugApi {
   paused: boolean;
   screen: Screen;
   runState: RunState;
-  /** The one persistent coin balance (phase 2d). */
+  /** This run's coins (phase 3b: reset every run start, spent on balls). */
   coins: number;
-  /** Deprecated aliases of `coins`. */
-  wallet: number;
-  bank: number;
   /** Auto speed-up of the run: 1, 3 or 5 (phase 2d §4). */
   autoSpeed: number;
   /** Level number (tier 0: 0) and tier within the level, 1–3 (phase 2d §5). */
@@ -179,6 +176,10 @@ export interface DebugApi {
   settings: { sound: boolean; shake: boolean; haptics: boolean };
   /** HUD coin counter bumps so far. */
   coinBumps: number;
+  /** Skill points (persistent, pay the tree; phase 3b). `coins` is this run's coins. */
+  skillPoints: number;
+  /** Skill points the current / last run paid (0 until the run ends). */
+  pointsEarned: number;
   /** Bomb indicator flashes (one per automatic launch). */
   bombFlashes: number;
   // phase 3 UI – end
@@ -207,8 +208,6 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     screen: 'game',
     runState: 'playing',
     coins: 0,
-    wallet: 0,
-    bank: 0,
     autoSpeed: 1,
     levelNumber: 0,
     tierInLevel: 0,
@@ -293,6 +292,8 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     haptics: { supported: false, enabled: true, fired: { bomb: 0, ballBreak: 0, combo: 0, clear: 0 } },
     settings: { sound: true, shake: true, haptics: true },
     coinBumps: 0,
+    skillPoints: 0,
+    pointsEarned: 0,
     bombFlashes: 0,
     // phase 3 UI – end
     // fx (effects engineer) – begin
@@ -314,8 +315,6 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   api.steps = game.steps;
   api.runState = api.screen === 'tree' ? 'tree' : game.runPhase;
   api.coins = game.coins;
-  api.wallet = game.coins;
-  api.bank = game.coins;
   api.autoSpeed = game.autoSpeed;
   api.levelNumber = levelOf(game.tier);
   api.tierInLevel = tierInLevelOf(game.tier);
@@ -470,6 +469,8 @@ export function setScreenRects(api: DebugApi, els: ScreenButtons): void {
 /** Copies combo, haptics and settings state into the API (no allocations). */
 export function syncPhase3Ui(api: DebugApi, game: DebugGame, combo: ComboTracker, haptics: Haptics, coinBumps: number, bombFlashes: number): void {
   api.coinBumps = coinBumps;
+  api.skillPoints = game.skillPoints;
+  api.pointsEarned = game.run.pointsEarned;
   api.bombFlashes = bombFlashes;
   const c = api.combo;
   c.count = combo.count;

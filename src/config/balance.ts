@@ -95,6 +95,32 @@ export const CLEAR_BONUS_FRACTION = 0.35;
 /** Tier 0 (tutorial) win bonus fraction. */
 export const TUTORIAL_CLEAR_BONUS_FRACTION = 6;
 
+// ---------------------------------------------------------------- skill points (phase 3b, docs/specs/phase3b-skill-points.md)
+
+/** Coins every run starts with (coins are per run: they reset at every run start and only buy balls). */
+export const RUN_START_COINS = 0;
+/**
+ * Skill points a run on tier T ≥ 1 pays at its end (win, fail or End run):
+ * max(POINTS_MIN, round(POINTS_BASE × (budget(T) / boss(T) / TIER_HP_BASE)^POINTS_TIER_EXP × boss(T)^POINTS_BOSS_EXP
+ * × (progress / 100)^POINTS_PROGRESS_EXP × (won ? POINTS_CLEAR_MULT : 1))).
+ * Weighted by the tier's total HP, so pushing always pays more than an easier tier.
+ */
+export const POINTS_BASE = 52;
+/** Points grow with tier HP to this power (0.5: ×1.41 per tier while HP doubles). */
+export const POINTS_TIER_EXP = 0.5;
+/** Boss tiers pay × bossMult^this on top (0: a boss pays like a normal tier of the same number). */
+export const POINTS_BOSS_EXP = 0;
+/** Progress curve of a failed run (1 = linear in % broken). */
+export const POINTS_PROGRESS_EXP = 1.5;
+/** A clear pays this × the 100% value. */
+export const POINTS_CLEAR_MULT = 1.5;
+/** Every played run pays at least this. */
+export const POINTS_MIN = 1;
+/** The tutorial clear (tier 0) pays this: enough for the first tree node. */
+export const TUTORIAL_POINTS = 25;
+/** Save v4 → v5: v4 coins worth one tier-T clear = this × budget(T) (≈ coins a v4 clear earned). */
+export const V4_COINS_PER_CLEAR_BUDGETS = 2.35;
+
 // ---------------------------------------------------------------- tiers and maps (phase 2c)
 
 /** Picture of tier 0 (the heart tutorial). */
@@ -135,7 +161,7 @@ export const MAP_FINAL_TIER_HP_MULT = 1.0;
 /** First level with a real boss (level 4 = tiers 10–12: the first wall at tier 12). */
 export const BOSS_FROM_LEVEL = 4;
 /** Boss HP multiplier at BOSS_FROM_LEVEL. */
-export const BOSS_HP_PEAK = 4;
+export const BOSS_HP_PEAK = 2.5;
 /** The boss extra (PEAK − MAP_FINAL_TIER_HP_MULT) is multiplied by this per level after BOSS_FROM_LEVEL. */
 export const BOSS_HP_DECAY = 0.75;
 
@@ -281,22 +307,22 @@ export interface TreeNodeDef {
 }
 
 /**
- * Skill tree nodes, in display/tie-break order. Player-facing names live in
+ * Skill tree nodes, in display/tie-break order. Costs are in skill points (phase 3b). Player-facing names live in
  * src/text/strings.ts, keyed by id. The root is always owned at level 1 and
  * cannot be bought.
  */
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
-  { id: 'power', base: 200, growth: 1.3, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'toughness', base: 100, growth: 3.5, max: 10, parent: 'root', parentLevel: 1 },
-  { id: 'speed', base: 125, growth: 3.2, max: 10, parent: 'root', parentLevel: 1 },
-  { id: 'coinValue', base: 150, growth: 1.8, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'bulk', base: 200, growth: 2.5, max: 15, parent: 'coinValue', parentLevel: 1 },
-  { id: 'extraBall', base: 750, growth: 8, max: 4, parent: 'bulk', parentLevel: 1 },
-  { id: 'bombUnlock', base: 300, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
-  { id: 'blastPower', base: 400, growth: 2.2, max: 20, parent: 'bombUnlock', parentLevel: 1 },
-  { id: 'blastRadius', base: 1500, growth: 5, max: 5, parent: 'blastPower', parentLevel: 1 },
-  { id: 'recharge', base: 1000, growth: 4, max: 8, parent: 'bombUnlock', parentLevel: 1 },
-  { id: 'heavyUnlock', base: 800, growth: 1, max: 1, parent: 'power', parentLevel: 3 },
-  { id: 'heavyImpact', base: 3000, growth: 1.6, max: 20, parent: 'heavyUnlock', parentLevel: 1 },
+  { id: 'power', base: 8, growth: 1.125, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'toughness', base: 4, growth: 1.73, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'speed', base: 5, growth: 1.67, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'coinValue', base: 6, growth: 1.3, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'bulk', base: 8, growth: 1.5, max: 15, parent: 'coinValue', parentLevel: 1 },
+  { id: 'extraBall', base: 30, growth: 2.5, max: 4, parent: 'bulk', parentLevel: 1 },
+  { id: 'bombUnlock', base: 12, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
+  { id: 'blastPower', base: 16, growth: 1.41, max: 20, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'blastRadius', base: 60, growth: 2.03, max: 5, parent: 'blastPower', parentLevel: 1 },
+  { id: 'recharge', base: 40, growth: 1.84, max: 8, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'heavyUnlock', base: 32, growth: 1, max: 1, parent: 'power', parentLevel: 3 },
+  { id: 'heavyImpact', base: 120, growth: 1.23, max: 20, parent: 'heavyUnlock', parentLevel: 1 },
 ];

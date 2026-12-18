@@ -14,7 +14,7 @@ import {
   TUTORIAL_WEAR,
 } from '../config/balance';
 import { botTurn, cheapestNode, makeBotAction, runBotTurn, treeBot } from './bot';
-import { CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
+import { CLS_BASIC, CLS_HEAVY, pixelCoins, runPoints } from './economy';
 import { BREAK_FX_CAPACITY, COIN_FX_CAPACITY, Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
@@ -154,7 +154,7 @@ describe('ball wear (criteria 4, 5)', () => {
 
   it('the break-effect ring buffer wraps at 64 and the 300-ball count frees up', () => {
     const g = emptyGame(1);
-    g.wallet = 0;
+    g.coins = 0;
     g.run.freeLeft = 0;
     g.setBallCounts(100, 0);
     for (let i = 0; i < 100; i++) g.balls.hp[i] = 1;
@@ -178,7 +178,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     }
     g.run.freeLeft = 0;
     g.run.earned = 123;
-    g.wallet = 1;
+    g.coins = 1;
     return g;
   }
 
@@ -195,7 +195,10 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(Math.abs(n - OUT_OF_BALLS_BANNER_S * STEP_HZ)).toBeLessThanOrEqual(1);
     expect(g.runPhase).toBe('summary');
     expect(g.coins).toBe(1); // phase 2d: no banking step; earned coins were credited as they came
-    expect(g.lastRun).toMatchObject({ earned: 123, bankAfter: 1 });
+    const pts = runPoints(1, g.run.endProgress, false);
+    expect(pts).toBeGreaterThanOrEqual(1); // every played run pays at least 1 skill point
+    expect(g.lastRun).toMatchObject({ earned: 123, pointsEarned: pts, pointsAfter: pts });
+    expect(g.skillPoints).toBe(pts);
     expect(g.tier).toBe(1);
     expect(g.stats.runsFailed).toBe(1);
     expect(g.events.runEnds).toBe(1);
@@ -220,7 +223,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     }
     // The blast on HP-1000 pixels paid coins (10 cells × ~1.18 damage... ≥ 3): a ball is affordable now.
     g.step();
-    if (g.wallet >= g.nextPrice('basic')!) {
+    if (g.coins >= g.nextPrice('basic')!) {
       expect(g.runPhase).toBe('playing');
       expect(g.run.summonPulse).toBe(true);
     } else {
@@ -230,7 +233,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
 
   it('wallet ≥ next price with no living balls: no fail for 60 s; Summon pulses; a summon continues', () => {
     const g = outOfBalls('locked');
-    g.wallet = 3;
+    g.coins = 3;
     stepN(g, 60 * STEP_HZ);
     expect(g.runPhase).toBe('playing');
     expect(g.run.summonPulse).toBe(true);
@@ -308,8 +311,8 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(g.stats.ballsBroken).toBe(1);
     // Its hits paid some coins: with a ball affordable the run waits (Summon pulses); without, it fails.
     g.step();
-    if (g.wallet >= g.nextPrice('basic')!) expect(g.run.summonPulse).toBe(true);
-    g.wallet = 0;
+    if (g.coins >= g.nextPrice('basic')!) expect(g.run.summonPulse).toBe(true);
+    g.coins = 0;
     g.step();
     expect(g.runPhase).toBe('fail-banner');
     stepN(g, 200);
@@ -421,7 +424,7 @@ describe('bots', () => {
     g.tree[nodeIndex('heavyUnlock')] = 1;
     g.refreshDerived();
     g.startRun();
-    g.wallet = 1e9;
+    g.coins = 1e9;
     const a = runBotTurn(g, makeBotAction());
     expect(a.bombLaunched).toBe(true);
     expect(a.summons).toBe(10);
@@ -434,29 +437,32 @@ describe('bots', () => {
     g.endRunNow();
     // Policy check that holds for any tuning: each pick is the cheapest affordable node
     // (first in TREE_NODES order on ties), and nothing is affordable afterwards.
-    g.bank = 1e4;
+    g.skillPoints = 1e4;
+    g.coins = 0;
     let want = -1;
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i === NODE_ROOT || nodeState(g.tree, i, g.bank) !== 'affordable') continue;
+      if (i === NODE_ROOT || nodeState(g.tree, i, g.skillPoints) !== 'affordable') continue;
       if (want < 0 || nextNodeCost(g.tree, i) < nextNodeCost(g.tree, want)) want = i;
     }
     expect(want).toBeGreaterThanOrEqual(0);
     expect(cheapestNode(g)).toBe(want);
     const cost = nextNodeCost(g.tree, want);
     expect(treeBot(g)).toBeGreaterThanOrEqual(1);
-    expect(g.bank).toBeLessThanOrEqual(1e4 - cost);
+    expect(g.skillPoints).toBeLessThanOrEqual(1e4 - cost);
     expect(g.anyNodeAffordable()).toBe(false);
   });
 
-  it('golden (current tuning): bank 100 + 125 + 1 buys Toughness, then Speed', () => {
+  it('golden (current tuning): skill points 4 + 5 + 1 buy Toughness, then Speed (coins ignored)', () => {
     const g = blockGame(1);
     g.endRunNow();
-    g.bank = 100 + 125 + 1;
+    g.skillPoints = 4 + 5 + 1;
+    g.coins = 1e9;
     expect(cheapestNode(g)).toBe(nodeIndex('toughness'));
     expect(treeBot(g)).toBe(2);
     expect(g.nodeLevel('toughness')).toBe(1);
     expect(g.nodeLevel('speed')).toBe(1);
-    expect(g.bank).toBe(1);
+    expect(g.skillPoints).toBe(1);
+    expect(g.coins).toBe(1e9);
   });
 
   it('botTurn plays the whole loop deterministically: tutorial → tier 1 → tier 2', () => {
@@ -469,7 +475,7 @@ describe('bots', () => {
         g.step();
         t++;
       }
-      return [g.tier, g.bank, g.stats.runs, g.steps];
+      return [g.tier, g.skillPoints, g.coins, g.stats.runs, g.steps];
     };
     const r = run();
     expect(r[0]).toBe(3);
@@ -485,7 +491,7 @@ describe('gate fixes', () => {
     g.refreshDerived();
     g.bomb.startCooldown(20);
     g.run.freeLeft = 0;
-    g.wallet = 0;
+    g.coins = 0;
     let n = 0;
     while (g.runPhase === 'playing' && n < 2000) {
       g.step();
@@ -497,16 +503,16 @@ describe('gate fixes', () => {
     g.bomb.cooldown = 0;
     expect(g.bombState).toBe('blocked');
     expect(g.launchBomb()).toBe('blocked');
-    g.wallet = 1e9;
+    g.coins = 1e9;
     expect(g.summon()).toBe('locked');
-    g.wallet = 0;
+    g.coins = 0;
     const earned = g.run.earned;
     const coins = g.stats.coinsEarned;
     while (g.runPhase === 'fail-banner') g.step();
     expect(g.runPhase).toBe('summary');
     expect(g.run.earned).toBe(earned);
     expect(g.stats.coinsEarned).toBe(coins);
-    expect(g.bank).toBe(earned);
+    expect(g.coins).toBe(0);
   });
 
   it('no living balls, selected class unaffordable, the other affordable: it is selected and Summon works', () => {
@@ -518,8 +524,8 @@ describe('gate fixes', () => {
     g.run.freeLeft = 0;
     g.select('heavy');
     g.seenHeavy = false;
-    g.wallet = g.nextPrice('basic')!;
-    expect(g.wallet).toBeLessThan(g.nextPrice('heavy')!);
+    g.coins = g.nextPrice('basic')!;
+    expect(g.coins).toBeLessThan(g.nextPrice('heavy')!);
     g.step();
     expect(g.runPhase).toBe('playing');
     expect(g.selected).toBe('basic');
@@ -533,8 +539,8 @@ describe('gate fixes', () => {
     h.startRun();
     h.run.freeLeft = 0;
     h.run.boughtBasic = 60; // basic now dearer than the first heavy
-    h.wallet = h.nextPrice('heavy')!;
-    expect(h.wallet).toBeLessThan(h.nextPrice('basic')!);
+    h.coins = h.nextPrice('heavy')!;
+    expect(h.coins).toBeLessThan(h.nextPrice('basic')!);
     h.step();
     expect(h.selected).toBe('heavy');
     expect(h.summon()).toBe('bought');
@@ -576,7 +582,8 @@ describe('gate fixes', () => {
     expect(g.lastRun).toBeNull();
     g.run.earned = 7;
     g.endRunNow();
-    expect(g.lastRun).toMatchObject({ tier: 3, won: false, earned: 7, bankAfter: g.coins });
+    expect(g.lastRun).toMatchObject({ tier: 3, won: false, earned: 7, pointsEarned: g.run.pointsEarned, pointsAfter: g.skillPoints });
+    expect(g.run.pointsEarned).toBe(runPoints(3, 0, false));
     g.startRun();
     expect(g.lastRun).toBeNull();
   });

@@ -33,8 +33,7 @@ test('loads full-screen on a phone in the fresh first-launch state (criteria 1, 
   // Phase 2c criterion 3: fresh start on the heart tutorial (tier 0).
   const g = await game(page);
   expect(g.coins).toBe(0);
-  expect(g.wallet).toBe(0);
-  expect(g.bank).toBe(0);
+  expect(g.skillPoints).toBe(0);
   expect(g.balls).toBe(0);
   expect(g.ballsAlive).toEqual({ basic: 0, heavy: 0 });
   expect(g.mapId).toBe('p0');
@@ -107,7 +106,7 @@ test('Summon without enough coins shows "Need <price>" above the button for 1 s 
   // The free ball and a second press in the same task: the wallet is still 0 for the second.
   const r = await page.evaluate(() => {
     const b = document.getElementById('btn-summon')!;
-    const g = (window as unknown as { __game: { lastSummonResult: string | null; nextPrice: { basic: number | null }; wallet: number } }).__game;
+    const g = (window as unknown as { __game: { lastSummonResult: string | null; nextPrice: { basic: number | null }; coins: number } }).__game;
     const press = (id: number) => {
       const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, isPrimary: true };
       b.dispatchEvent(new PointerEvent('pointerdown', init));
@@ -116,7 +115,7 @@ test('Summon without enough coins shows "Need <price>" above the button for 1 s 
     };
     const first = press(31);
     const price = g.nextPrice.basic!;
-    const wallet = g.wallet;
+    const wallet = g.coins;
     const second = press(32);
     return { first, second, price, wallet };
   });

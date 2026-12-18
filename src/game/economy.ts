@@ -10,7 +10,16 @@ import {
   HEAVY_HALF_SIZE,
   HEAVY_WEAR_MULT,
   HP_EPSILON,
+  POINTS_BASE,
+  POINTS_BOSS_EXP,
+  POINTS_CLEAR_MULT,
+  POINTS_MIN,
+  POINTS_PROGRESS_EXP,
+  POINTS_TIER_EXP,
+  TIER_HP_BASE,
+  TUTORIAL_POINTS,
 } from '../config/balance';
+import { budget, tierBossMult } from './tiers';
 
 /** Ball classes. Numeric ids index the per-class typed arrays. */
 export type BallClass = 'basic' | 'heavy';
@@ -84,4 +93,20 @@ export function resolveHit(hpLeft: number, maxHp: number, damage: number, coinMu
  */
 export function pixelCoins(maxHp: number, coinMult: number): number {
   return maxHp * (COINS_PER_DAMAGE + BREAK_BONUS_MULT) * coinMult;
+}
+
+/**
+ * Skill points a finished run pays (phase 3b): tier 0 (the tutorial) pays
+ * TUTORIAL_POINTS; tier T ≥ 1 pays max(POINTS_MIN, round(POINTS_BASE ×
+ * (budget(T) / boss / TIER_HP_BASE)^POINTS_TIER_EXP × boss^POINTS_BOSS_EXP
+ * × (progress / 100)^POINTS_PROGRESS_EXP
+ * × (won ? POINTS_CLEAR_MULT : 1))). `progress` is 0–100 (clamped).
+ */
+export function runPoints(tier: number, progress: number, won: boolean): number {
+  if (tier < 1) return TUTORIAL_POINTS;
+  const p = Math.min(100, Math.max(0, Number.isFinite(progress) ? progress : 0)) / 100;
+  const boss = tierBossMult(tier);
+  const tierWeight = (budget(tier) / boss / TIER_HP_BASE) ** POINTS_TIER_EXP * boss ** POINTS_BOSS_EXP;
+  const raw = POINTS_BASE * tierWeight * p ** POINTS_PROGRESS_EXP * (won ? POINTS_CLEAR_MULT : 1);
+  return Math.max(POINTS_MIN, Math.round(raw));
 }

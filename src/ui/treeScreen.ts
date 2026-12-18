@@ -8,8 +8,8 @@ import { nodeEffect, type TreeTextView } from './treeText';
 
 /** What the tree screen reads from the game (Game satisfies it). */
 export interface TreeScreenView extends TreeTextView {
-  /** The one persistent coin balance (phase 2d). */
-  readonly coins: number;
+  /** Skill points: pay the tree (phase 3b). */
+  readonly skillPoints: number;
   readonly tier: number;
   nodeState(id: string): NodeState;
   nodeCost(id: string): number;
@@ -65,7 +65,7 @@ interface NodeView {
 
 /**
  * Full-screen skill tree (HTML), open only between runs; nodes are paid
- * from the coins. The header shows the coins, the bottom a big "Play Level L - Tier T"
+ * from skill points (phase 3b). The header shows the points, the bottom a big "Play Level L - Tier T"
  * button that starts the next run. Nodes
  * show name, level and cost with state classes; tapping one opens the bottom
  * panel with the effect line and the Buy button, which stays open after
@@ -104,8 +104,8 @@ export class TreeScreen {
 
     const header = el('div', 'tree-header', this.root);
     const coins = el('div', 'coins tree-coins', header);
-    el('span', 'coin-icon', coins);
-    this.bankText = el('span', 'coins-text', coins, STR.coinsLine('0'));
+    el('span', 'point-icon', coins);
+    this.bankText = el('span', 'coins-text points-text', coins, STR.pointsLine('0'));
     this.bankText.id = 'tree-coins';
     el('div', 'tree-title', header, STR.treeTitle);
     const close = button('icon-btn close-btn', header, '', handlers.onClose);
@@ -219,10 +219,10 @@ export class TreeScreen {
   /** Call every frame while open (the test button can change the coins). */
   update(): void {
     const game = this.game;
-    const bank = game.coins;
+    const bank = game.skillPoints;
     if (bank !== this.lastBank) {
       this.lastBank = bank;
-      setText(this.bankText, STR.coinsLine(formatNumber(bank)));
+      setText(this.bankText, STR.pointsLine(formatNumber(bank)));
     }
     if (game.tier !== this.lastTier) {
       this.lastTier = game.tier;

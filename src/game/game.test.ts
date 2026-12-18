@@ -8,13 +8,14 @@ import {
   COLLAPSE_RATE,
   MAX_BALLS,
   POWER_MULT_PER_LEVEL,
+  RUN_START_COINS,
   SPEED_PER_LEVEL,
   STEP_HZ,
   TUTORIAL_CLEAR_BONUS_FRACTION,
 } from '../config/balance';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection, screenAngleDeg } from './direction';
-import { ballPrice, CLS_BASIC, CLS_HEAVY } from './economy';
+import { ballPrice, CLS_BASIC, CLS_HEAVY, runPoints } from './economy';
 import { Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
@@ -56,15 +57,14 @@ function toSummary(g: Game): number {
 }
 
 describe('fresh state (phase 2c criterion 3)', () => {
-  it('starts a tutorial run: tier 0 on p0, wallet 0, bank 0, no balls, Summon FREE', () => {
+  it('starts a tutorial run: tier 0 on p0, coins 0, skill points 0, no balls, Summon FREE', () => {
     const g = new Game(all);
     expect(g.tier).toBe(0);
     expect(g.mapId).toBe('p0');
     expect(g.mapIndex).toBe(-1);
     expect(g.runPhase).toBe('playing');
-    expect(g.wallet).toBe(0);
     expect(g.coins).toBe(0);
-    expect(g.bank).toBe(0);
+    expect(g.skillPoints).toBe(0);
     expect(g.totalBalls).toBe(0);
     expect(g.ballsAlive).toEqual({ basic: 0, heavy: 0 });
     expect(g.nextPrice('basic')).toBe(0);
@@ -82,7 +82,7 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     const g = fresh();
     expect(g.summon()).toBe('bought');
     expect(g.totalBalls).toBe(1);
-    expect(g.wallet).toBe(0);
+    expect(g.coins).toBe(0);
     expect(g.hintDone).toBe(true);
     expect(g.stats.taps).toBe(1);
     const [b] = g.ballsSnapshot();
@@ -91,27 +91,27 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     expect(b!.hp).toBe(g.newBallHp); // tier 0: TUTORIAL_BALL_HP
     expect(screenAngleDeg(b!.vx, b!.vy)).toBeCloseTo(g.lastSummonAngleDeg, 9);
     const prices: number[] = [];
-    g.wallet = 1000;
+    g.coins = 1000;
     for (let k = 0; k < 5; k++) {
       prices.push(g.nextPrice('basic')!);
       expect(g.summon()).toBe('bought');
     }
     const want = [0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1));
     expect(prices).toEqual(want);
-    expect(g.wallet).toBe(1000 - want.reduce((a, b) => a + b, 0));
+    expect(g.coins).toBe(1000 - want.reduce((a, b) => a + b, 0));
     expect(g.run.boughtBasic).toBe(5);
   });
 
   it('too poor: nothing changes; coins exactly equal to the price buy', () => {
     const g = fresh();
     g.summon();
-    g.wallet = 2.9;
+    g.coins = 2.9;
     expect(g.summon()).toBe('too-poor');
-    expect(g.wallet).toBe(2.9);
+    expect(g.coins).toBe(2.9);
     expect(g.totalBalls).toBe(1);
-    g.wallet = 3;
+    g.coins = 3;
     expect(g.summon()).toBe('bought');
-    expect(g.wallet).toBe(0);
+    expect(g.coins).toBe(0);
   });
 
   it('Extra Ball 2: the first 3 summons of every run are free, the 4th costs 3; Cheaper Balls 2 → first paid costs 2', () => {
@@ -137,7 +137,7 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     const g = fresh();
     g.setBallCounts(1000, 0);
     expect(g.totalBalls).toBe(MAX_BALLS);
-    g.wallet = 1e300;
+    g.coins = 1e300;
     expect(g.summon()).toBe('max');
     expect(g.nextPrice('basic')).toBe(-1);
   });
@@ -152,9 +152,9 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     expect(g.seenHeavy).toBe(true);
     const heavy0 = ballPrice(CLS_HEAVY, 0, 1);
     expect(g.nextPrice('heavy')).toBe(heavy0);
-    g.wallet = heavy0;
+    g.coins = heavy0;
     expect(g.summon()).toBe('bought');
-    expect(g.wallet).toBe(0);
+    expect(g.coins).toBe(0);
     expect(g.run.freeLeft).toBe(1);
     expect(g.ballsAlive).toEqual({ basic: 0, heavy: 1 });
     expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 1, 1));
@@ -165,28 +165,30 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     g.setTier(3);
     g.endRunNow();
     expect(g.runPhase).toBe('summary');
-    g.wallet = 1e9;
+    g.coins = 1e9;
     expect(g.summon()).toBe('locked');
   });
 });
 
-describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
-  it('buyNode is refused during a run and banners; on the summary it pays exactly from the bank', () => {
+describe('tree paid from skill points, only between runs (criteria 18, 19)', () => {
+  it('buyNode is refused during a run and banners; on the summary it pays exactly from skill points', () => {
     const g = fresh();
     g.setTier(1);
-    g.bank = 1e6;
+    g.skillPoints = 1e6;
     expect(g.buyNode('power')).toBe(false);
-    expect(g.bank).toBe(1e6);
+    expect(g.skillPoints).toBe(1e6);
     g.endRunNow();
     expect(g.runPhase).toBe('summary');
     const [p0, p1, p2] = [0, 1, 2].map((l) => nodeCostAt(NODE_POWER, l)) as [number, number, number];
-    g.bank = p0 + p1 + p2;
+    g.skillPoints = p0 + p1 + p2;
+    g.coins = 1e30; // coins never pay the tree
     expect(g.anyNodeAffordable()).toBe(true);
     expect(g.buyNode('power')).toBe(true);
-    expect(g.bank).toBe(p1 + p2);
+    expect(g.skillPoints).toBe(p1 + p2);
     expect(g.buyNode('power')).toBe(true);
     expect(g.buyNode('power')).toBe(true);
-    expect(g.bank).toBe(0);
+    expect(g.skillPoints).toBe(0);
+    expect(g.coins).toBe(1e30);
     expect(g.buyNode('power')).toBe(false);
     expect(g.nodeState('power')).toBe('unaffordable');
     expect(g.anyNodeAffordable()).toBe(false);
@@ -198,7 +200,7 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
     const g = fresh();
     g.setTier(1);
     g.endRunNow();
-    g.bank = 1e30;
+    g.skillPoints = 1e30;
     while (g.buyNode('speed'));
     expect(g.nodeLevel('speed')).toBe(nodeDef(NODE_SPEED).max);
     expect(g.nodeCost('speed')).toBe(-1);
@@ -216,12 +218,19 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
     for (const b of g.ballsSnapshot()) expect(Math.hypot(b.vx, b.vy)).toBeCloseTo(BALL_SPEED * (1 + SPEED_PER_LEVEL * 10), 9);
   });
 
-  it('addBank adds in any phase', () => {
+  it('test button helpers: addCoins / addSkillPoints add in any phase; setters clamp at 0', () => {
     const g = fresh();
-    g.addBank(1e14);
-    expect(g.bank).toBe(1e14);
-    g.setBank(5);
-    expect(g.bank).toBe(5);
+    g.addCoins(1e14);
+    g.addSkillPoints(1e6);
+    expect(g.coins).toBe(1e14);
+    expect(g.skillPoints).toBe(1e6);
+    g.addSkillPoints(-5);
+    g.addSkillPoints(NaN);
+    expect(g.skillPoints).toBe(1e6);
+    g.setCoins(5);
+    g.setSkillPoints(-1);
+    expect(g.coins).toBe(5);
+    expect(g.skillPoints).toBe(0);
   });
 
   it('every summoned ball starts with derived.ballHp at Toughness 0, 3, 10', () => {
@@ -231,7 +240,7 @@ describe('tree paid from the bank, only between runs (criteria 18, 19)', () => {
       g.tree[NODE_TOUGHNESS] = t;
       g.refreshDerived();
       g.setTier(1);
-      g.wallet = 1e6;
+      g.coins = 1e6;
       for (let k = 0; k < 4; k++) g.summon();
       expect(g.derived.ballHp).toBe(hp);
       expect(g.ballHpLeft()).toEqual([hp, hp, hp, hp]);
@@ -260,7 +269,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.runPhase).toBe('won-banner');
   });
 
-  it('win: bonus 0.5 × budget × mult once, banner 2.5 s, coins + earned at once, tier + 1, best 0, summary; Next tier starts T + 1 with coins kept', () => {
+  it('win: bonus 0.5 × budget × mult once, banner 2.5 s, coins + earned at once, points once, tier + 1, best 0, summary; Next tier starts T + 1 with fresh coins', () => {
     const g = fresh();
     g.setTier(4);
     expect(g.board.totalMaxHp).toBeCloseTo(budget(4), 6);
@@ -279,7 +288,11 @@ describe('progress, collapse, win (criterion 15)', () => {
     const earned = g.run.earned;
     const steps = toSummary(g);
     expect(Math.abs(steps - CLEAR_BANNER_S * STEP_HZ)).toBeLessThanOrEqual(1);
-    expect(g.bank).toBeCloseTo(earned, 6);
+    expect(g.coins).toBeCloseTo(earned, 6);
+    expect(g.run.pointsEarned).toBe(runPoints(4, 100, true));
+    expect(g.skillPoints).toBe(runPoints(4, 100, true));
+    expect(g.lastRun!.pointsEarned).toBe(g.run.pointsEarned);
+    expect(g.lastRun!.pointsAfter).toBe(g.skillPoints);
     expect(g.tier).toBe(5);
     expect(g.bestProgress).toBe(0);
     expect(g.run.won).toBe(true);
@@ -288,7 +301,9 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.events.runEnds).toBe(1);
     g.startRun();
     expect(g.tier).toBe(5);
-    expect(g.coins).toBeCloseTo(earned, 6); // phase 2d: coins persist across runs
+    expect(g.coins).toBe(RUN_START_COINS); // phase 3b: coins are per run
+    expect(g.skillPoints).toBe(runPoints(4, 100, true)); // points persist
+    expect(g.run.pointsEarned).toBe(0);
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
     expect(g.runPhase).toBe('playing');
   });
@@ -304,7 +319,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.run.earned - before).toBeGreaterThan(g.run.clearBonus);
   });
 
-  it('summons during the win banner are locked (coins are kept for the tree)', () => {
+  it('summons during the win banner are locked', () => {
     const g = makeGame(10, 10, 5, 5, [[1, 1]], 1);
     g.setTier(1);
     g.summon();
@@ -332,13 +347,15 @@ describe('progress, collapse, win (criterion 15)', () => {
     const g = new Game(all);
     g.summon();
     g.setTier(9);
-    g.bank = 1e6;
+    g.coins = 1e6;
+    g.skillPoints = 1e6;
     g.tree[NODE_POWER] = 3;
     g.settings.sound = false;
     g.reset();
     expect(g.tier).toBe(0);
     expect(g.mapId).toBe('p0');
-    expect(g.bank).toBe(0);
+    expect(g.coins).toBe(0);
+    expect(g.skillPoints).toBe(0);
     expect(g.nodeLevel('power')).toBe(0);
     expect(g.totalBalls).toBe(0);
     expect(g.runPhase).toBe('playing');

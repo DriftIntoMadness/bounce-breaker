@@ -84,3 +84,9 @@ export function tierPriceScale(tier: number): number {
   if (tier < 1) return 1;
   return (budget(tier) / budget(1)) ** BALL_PRICE_TIER_EXP;
 }
+
+/** Boss HP multiplier of tier T (bossMult of its level on Tier 3, else 1; 1 on the tutorial). */
+export function tierBossMult(tier: number): number {
+  if (tier < 1 || tier % TIERS_PER_MAP !== 0) return 1;
+  return bossMult(levelNumber(tier));
+}

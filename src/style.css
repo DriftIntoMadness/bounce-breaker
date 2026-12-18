@@ -1069,3 +1069,35 @@ button {
     animation: none;
   }
 }
+
+/* Phase 3b: skill points (cyan diamond), highlighted on the summary; tree costs are in points. */
+:root {
+  --points: #6fe3ff;
+}
+.point-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--points);
+  transform: rotate(45deg);
+  border-radius: 2px;
+  box-shadow: inset -2px -2px 0 #2a9cc0;
+}
+.points-text {
+  color: var(--points);
+}
+.summary-points {
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--points);
+  text-shadow: 0 2px 0 #134b5c, 0 0 12px rgba(111, 227, 255, 0.45);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.node-cost {
+  color: var(--points);
+}
+.node.unaffordable .node-cost {
+  color: #3f8ea3;
+}

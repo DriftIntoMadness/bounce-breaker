@@ -90,7 +90,7 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   await expect(page.locator('#hint')).toBeVisible();
   await expect(page.locator('#chip-heavy')).toBeHidden();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
-  expect(saved.v).toBe(4);
+  expect(saved.v).toBe(5);
   expect(saved.tier).toBe(0);
   expect(saved.coins).toBe(0);
   expect(saved.settings).toEqual({ sound: false, shake: true, haptics: true });

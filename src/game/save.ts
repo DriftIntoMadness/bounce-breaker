@@ -1,12 +1,14 @@
-import { HP_EPSILON, MAX_BALLS, MAX_TIER, TIERS_PER_MAP, TREE_NODES } from '../config/balance';
+import { HP_EPSILON, MAX_BALLS, MAX_TIER, TIERS_PER_MAP, TREE_NODES, V4_COINS_PER_CLEAR_BUDGETS } from '../config/balance';
+import { runPoints } from './economy';
 import type { BallClass } from './economy';
 import type { Game, GameStats, LastRunResult } from './game';
-import { freshTreeLevels, NODE_ROOT, nodeIndex } from './tree';
+import { budget } from './tiers';
+import { freshTreeLevels, isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeIndex } from './tree';
 
 /** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** Where the save JSON lives. Phase 2: localStorage; phase 5: Capacitor Preferences; phase 6: cloud. */
 export interface SaveStore {
@@ -72,7 +74,7 @@ export class MemorySaveStore implements SaveStore {
   }
 }
 
-/** The run in progress (save v4), or null between runs. */
+/** The run in progress (save v4/v5), or null between runs. */
 export interface SavedRun {
   mapId: string;
   tier: number;
@@ -90,12 +92,17 @@ export interface SavedRun {
   realSince: number;
 }
 
-/** Save format version 4 (docs/specs/phase2d-feedback.md section 9): one coin balance, 3 tiers per map. */
-export interface SaveDataV4 {
-  v: 4;
+/**
+ * Save format version 5 (docs/specs/phase3b-skill-points.md): per-run coins
+ * (only meaningful with a run in progress) and persistent skill points.
+ */
+export interface SaveDataV5 {
+  v: 5;
   savedAt: number;
-  /** The one persistent balance. */
+  /** Coins of the run in progress (a fresh run starts at RUN_START_COINS anyway). */
   coins: number;
+  /** Persistent skill points (pay the tree). */
+  skillPoints: number;
   /** Highest unlocked tier = the tier of the next run. */
   tier: number;
   /** Best progress % on that tier. */
@@ -132,20 +139,22 @@ function parseLastRun(o: unknown): LastRunResult | null {
     bestProgress: Math.min(100, nonNeg(o.bestProgress)),
     earned: nonNeg(o.earned),
     clearBonus: nonNeg(o.clearBonus),
-    bankAfter: nonNeg(o.bankAfter),
+    pointsEarned: nonNeg(o.pointsEarned),
+    pointsAfter: nonNeg(o.pointsAfter),
   };
 }
 
 /**
  * Snapshot of the game as save data. `now` = ms timestamp (Date.now()).
  * A run in its win / fail banner is saved as finished (tier and best already
- * applied, run null), so loading it shows the summary. Coins already hold
- * everything earned.
+ * applied, run null, its skill points credited), so loading it shows the
+ * summary. Coins already hold everything earned.
  */
-export function serializeSave(game: Game, now: number): SaveDataV4 {
+export function serializeSave(game: Game, now: number): SaveDataV5 {
   const tree: Record<string, number> = {};
   for (let i = 0; i < TREE_NODES.length; i++) if (i !== NODE_ROOT) tree[TREE_NODES[i]!.id] = game.tree[i]!;
   const coins = game.coins;
+  let skillPoints = game.skillPoints;
   let tier = game.tier;
   let best = game.bestProgress;
   let run: SavedRun | null = null;
@@ -153,12 +162,15 @@ export function serializeSave(game: Game, now: number): SaveDataV4 {
   const phase = game.runPhase;
   if (phase === 'won-banner' || phase === 'fail-banner') {
     const r = game.run;
-    if (phase === 'won-banner') {
+    const won = phase === 'won-banner';
+    if (won) {
       tier += 1;
       best = 0;
     } else {
       best = Math.max(best, r.endProgress);
     }
+    const pointsEarned = runPoints(game.tier, r.endProgress, won);
+    skillPoints += pointsEarned;
     lastRun = {
       tier: game.tier,
       mapId: game.mapId,
@@ -167,7 +179,8 @@ export function serializeSave(game: Game, now: number): SaveDataV4 {
       bestProgress: best,
       earned: r.earned,
       clearBonus: r.clearBonus,
-      bankAfter: coins,
+      pointsEarned,
+      pointsAfter: skillPoints,
     };
   } else if (phase === 'playing') {
     const b = game.balls;
@@ -194,9 +207,10 @@ export function serializeSave(game: Game, now: number): SaveDataV4 {
     if (phase === 'fail-banner') stats.runsFailed++;
   }
   return {
-    v: 4,
+    v: 5,
     savedAt: now,
     coins,
+    skillPoints,
     tier,
     best,
     tree,
@@ -252,7 +266,48 @@ const MIGRATIONS: Migrations = {
   // map m = ceil(T / 2) → tier (m − 1) × 3 + 1); the run, best and lastRun are dropped (the game opens
   // on the summary/tree of the new tier); tree (clamped by applySave), stats, settings, hints kept.
   3: (o) => migrateV3(o),
+  // v4 → v5 (phase 3b): skill points = a fair conversion of the v4 coins (see migrateV4).
+  4: (o) => migrateV4(o),
 };
+
+/**
+ * v4 → v5: skillPoints = round(runPoints(T, 100, won) × coins / (V4_COINS_PER_CLEAR_BUDGETS × budget(T)))
+ * with T = max(1, saved tier): the coins count as that many tier-T clears' worth
+ * of points. If coins > 0, at least the cheapest node the saved tree can buy next.
+ * Coins kept (they are the run's coins if a run is in progress); tree, tier, run,
+ * lastRun and everything else kept.
+ */
+export function migrateV4(o: Obj): Obj {
+  const coins = nonNeg(o.coins);
+  const t = o.tier;
+  const tier = typeof t === 'number' && Number.isInteger(t) && t >= 1 ? Math.min(t, MAX_TIER) : 1;
+  let points = 0;
+  if (coins > 0) {
+    const clears = coins / (V4_COINS_PER_CLEAR_BUDGETS * budget(tier));
+    points = Math.round(runPoints(tier, 100, true) * clears);
+    points = Math.max(points, cheapestNodeCost(o.tree));
+  }
+  const lastRun = isObj(o.lastRun) ? { ...o.lastRun, pointsEarned: 0, pointsAfter: points } : null;
+  return { ...o, v: 5, coins, skillPoints: points, lastRun };
+}
+
+/** Cheapest next level among the buyable nodes of a saved tree record (levels clamped); 0 if none. */
+function cheapestNodeCost(tree: unknown): number {
+  const levels = freshTreeLevels();
+  const rec = isObj(tree) ? tree : {};
+  for (const id of Object.keys(rec)) {
+    const i = nodeIndex(id);
+    if (i < 0 || i === NODE_ROOT) continue;
+    levels[i] = Math.max(0, Math.min(TREE_NODES[i]!.max, Math.floor(num(rec[id], 0))));
+  }
+  let best = 0;
+  for (let i = 0; i < NODE_COUNT; i++) {
+    if (i === NODE_ROOT || !isNodeUnlocked(levels, i) || isNodeMaxed(levels, i)) continue;
+    const c = nextNodeCost(levels, i);
+    if (best === 0 || c < best) best = c;
+  }
+  return best;
+}
 
 /** Tiers per map in save v3. */
 const V3_TIERS_PER_MAP = 2;
@@ -346,7 +401,7 @@ function bool(x: unknown): boolean {
 }
 
 /**
- * Second half of the loading rules (save v4): puts a parsed save into
+ * Second half of the loading rules (save v5): puts a parsed save into
  * `game`, field by field. Missing or bad fields take fresh defaults; unknown
  * tree ids are ignored; levels clamped to 0..max; a run whose tier, map or
  * hp length does not match is dropped (coins kept). Run null: tier 0 starts
@@ -367,7 +422,8 @@ export function applySave(game: Game, data: Obj): void {
   game.tree.set(levels);
   game.refreshDerived();
 
-  game.coins = nonNeg(data.coins);
+  game.skillPoints = nonNeg(data.skillPoints);
+  const savedCoins = nonNeg(data.coins);
   const tierRaw = data.tier;
   game.tier = typeof tierRaw === 'number' && Number.isInteger(tierRaw) && tierRaw >= 0 ? Math.min(tierRaw, MAX_TIER) : 0;
   game.bestProgress = Math.min(100, nonNeg(data.best));
@@ -420,6 +476,7 @@ export function applySave(game: Game, data: Obj): void {
     game.hintDone = bool(data.hintDone);
     return;
   }
+  // From here on the saved run is restored: its coins are kept for it.
 
   game.startRun();
   const board = game.board;
@@ -434,6 +491,7 @@ export function applySave(game: Game, data: Obj): void {
     vals[i] = max === 0 || v <= HP_EPSILON ? 0 : Math.min(v, max);
   }
   game.board.loadHp(vals);
+  game.coins = savedCoins;
   const r = game.run;
   r.earned = Math.max(nonNeg(run.earned), 0);
   r.freeLeft = Math.min(game.derived.freeBalls, Math.floor(nonNeg(run.freeLeft)));

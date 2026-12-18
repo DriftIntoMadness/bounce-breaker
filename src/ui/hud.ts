@@ -1,5 +1,5 @@
-import { AUTO_SPEEDS, COLLAPSE_THRESHOLD } from '../config/balance';
-import type { BallClass } from '../game/economy';
+import { AUTO_SPEEDS, BALL_CLASSES, COLLAPSE_THRESHOLD } from '../config/balance';
+import { BUYABLE_CLASSES, type BallClass } from '../game/economy';
 import { formatNumber } from '../game/format';
 import type { BombState } from '../game/game';
 import { STR } from '../text/strings';
@@ -17,7 +17,11 @@ export interface HudHandlers {
 }
 
 /** What the HUD reads from the game: the phase 2c run API plus existing Game members. */
-export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'coins' | 'autoSpeed' | 'ballsAlive'> {
+export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'coins' | 'autoSpeed'> {
+  /** Living balls per class key (phase 4: every class). */
+  readonly ballsAlive: Readonly<Record<BallClass, number>>;
+  /** classUnlocked[id] = 1 when class id can be bought (the picker shows only those). */
+  readonly derived: { readonly classUnlocked: Uint8Array };
   /** The run, incl. the auto speed-up clock (`launched`, `realSince`; Game has both). */
   readonly run: Readonly<RunInfo> & { readonly launched: boolean; readonly realSince: number };
   readonly progress: number;
@@ -37,6 +41,9 @@ export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | '
 export function wrapFriendly(text: string): string {
   return text.replace(/ /g, '\u00a0').replace(/\u00a0-\u00a0/g, '\u00a0- ');
 }
+
+/** Room above the chips inside the class picker for the "NEW" badge (CSS px). */
+export const NEW_BADGE_ROOM = 10;
 
 /** Min real time between two coin counter bumps (one bump animation is 220 ms). */
 export const COIN_BUMP_GAP_MS = 260;
@@ -80,6 +87,7 @@ export function priceState(price: number | null, coins: number): PriceState {
 
 interface Chip {
   cls: BallClass;
+  id: number;
   root: HTMLButtonElement;
   count: HTMLElement;
   price: HTMLElement;
@@ -108,6 +116,9 @@ export class Hud {
   private readonly speedBadge: HTMLElement;
   private readonly pause: HTMLButtonElement;
   private readonly chips: Chip[];
+  /** Class picker (phase 4): a horizontally scrollable row of chips above Summon, one per unlocked class. */
+  private readonly picker: HTMLElement;
+  private lastPickerKey = -1;
   private readonly hint: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly bannerTitle: HTMLElement;
@@ -189,17 +200,25 @@ export class Hud {
     this.pause.setAttribute('aria-label', STR.pauseLabel);
     el('span', 'pause-icon', this.pause);
 
-    this.chips = (['basic', 'heavy'] as const).map((cls) => {
-      const b = button(`chip chip-${cls}`, root, '', () => handlers.onSelect(cls));
-      b.id = cls === 'basic' ? 'chip-basic' : 'chip-heavy';
-      el('span', `chip-dot ${cls}`, b);
+    this.picker = el('div', 'class-picker', root);
+    this.picker.id = 'class-picker';
+    this.picker.setAttribute('role', 'group');
+    this.picker.setAttribute('aria-label', STR.classPicker);
+    this.chips = BUYABLE_CLASSES.map((id) => {
+      const def = BALL_CLASSES[id]!;
+      const cls = def.key;
+      const b = button(`chip chip-${cls}`, this.picker, '', () => handlers.onSelect(cls));
+      b.id = `chip-${cls}`;
+      b.dataset.cls = cls;
+      const dot = el('span', `chip-dot ${cls}`, b);
+      if (cls !== 'basic' && cls !== 'heavy') dot.style.background = def.color;
       el('span', 'chip-name', b, STR.classNames[cls]);
       const count = el('span', 'chip-count', b, '0');
       const price = el('span', 'chip-price', b);
       const badge = el('span', 'chip-new', b, STR.newLabel);
       badge.hidden = true;
-      b.hidden = cls === 'heavy';
-      return { cls, root: b, count, price, badge, lastCount: -1, lastPrice: undefined, lastState: null, lastSelected: null, lastNew: null };
+      b.hidden = id !== 0;
+      return { cls, id, root: b, count, price, badge, lastCount: -1, lastPrice: undefined, lastState: null, lastSelected: null, lastNew: null };
     });
 
     this.summon = el('button', 'summon-btn', root);
@@ -260,8 +279,14 @@ export class Hud {
     place(this.coins, l.coins);
     place(this.progress, l.progress);
     place(this.pause, l.buttons.pause);
-    place(this.chips[0]!.root, l.buttons.chipBasic);
-    if (l.buttons.chipHeavy) place(this.chips[1]!.root, l.buttons.chipHeavy);
+    // The picker spans row A from the first chip to the right edge, with NEW_BADGE_ROOM px above for the "NEW" badge.
+    const cb = l.buttons.chipBasic;
+    const pr = l.bottomBar.x + l.bottomBar.w - (cb.x - l.bottomBar.x);
+    place(this.picker, { x: cb.x, y: cb.y - NEW_BADGE_ROOM, w: Math.max(0, pr - cb.x), h: cb.h + NEW_BADGE_ROOM });
+    for (const c of this.chips) {
+      c.root.style.width = `${cb.w}px`;
+      c.root.style.height = `${cb.h}px`;
+    }
     place(this.summon, l.buttons.summon);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
     place(this.zoom, l.buttons.zoom);
@@ -375,11 +400,17 @@ export class Hud {
       }
     }
 
+    // Class picker: one chip per unlocked class (key = unlocked bit mask; changes only between runs).
+    const unlocked = game.derived.classUnlocked;
+    let mask = 0;
+    for (const chip of this.chips) if (unlocked[chip.id] === 1 || chip.id === 0) mask |= 1 << chip.id;
+    if (mask !== this.lastPickerKey) {
+      this.lastPickerKey = mask;
+      for (const chip of this.chips) show(chip.root, (mask & (1 << chip.id)) !== 0);
+    }
     for (const chip of this.chips) {
-      const heavy = chip.cls === 'heavy';
-      if (heavy) show(chip.root, game.heavyUnlocked);
-      if (heavy && !game.heavyUnlocked) continue;
-      const count = heavy ? game.ballsAlive.heavy : game.ballsAlive.basic;
+      if ((mask & (1 << chip.id)) === 0) continue;
+      const count = game.ballsAlive[chip.cls] ?? 0;
       if (count !== chip.lastCount) {
         chip.lastCount = count;
         setText(chip.count, String(count));
@@ -399,8 +430,9 @@ export class Hud {
         chip.lastSelected = selected;
         chip.root.classList.toggle('selected', selected);
         chip.root.setAttribute('aria-pressed', String(selected));
+        if (selected) this.revealChip(chip.root);
       }
-      const isNew = heavy && !game.seenHeavy;
+      const isNew = chip.cls === 'heavy' && !game.seenHeavy;
       if (isNew !== chip.lastNew) {
         chip.lastNew = isNew;
         show(chip.badge, isNew);
@@ -440,6 +472,10 @@ export class Hud {
     if (game.selected !== this.lastSummonCls) {
       this.lastSummonCls = game.selected;
       this.summonDot.classList.toggle('heavy', game.selected === 'heavy');
+      // Phase 4: the dot takes the selected class's colour (Basic and Heavy keep their CSS look).
+      const def = BALL_CLASSES.find((c) => c.key === game.selected);
+      this.summonDot.style.background = def && game.selected !== 'basic' && game.selected !== 'heavy' ? def.color : '';
+      this.summon.dataset.cls = game.selected;
     }
     const poor = price !== null && (price < 0 || price > game.coins);
     if (poor !== this.lastPoor) {
@@ -522,6 +558,15 @@ export class Hud {
     this.lastSpeedUpKey = -1;
   }
 
+  /** Scrolls the picker so a chip is fully visible (only when the selection changes). */
+  private revealChip(chip: HTMLElement): void {
+    const p = this.picker;
+    const left = chip.offsetLeft;
+    const right = left + chip.offsetWidth;
+    if (left < p.scrollLeft) p.scrollLeft = left;
+    else if (right > p.scrollLeft + p.clientWidth) p.scrollLeft = right - p.clientWidth;
+  }
+
   /** Forget cached values so the next update rewrites everything (after reset or load). */
   invalidate(): void {
     this.lastCoins = -1;
@@ -536,6 +581,7 @@ export class Hud {
     this.lastSummonPulse = null;
     this.lastSummonPrice = undefined;
     this.lastSummonCls = '';
+    this.lastPickerKey = -1;
     this.lastPoor = null;
     this.lastBombState = null;
     this.lastZoom = undefined;

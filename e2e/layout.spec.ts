@@ -22,7 +22,12 @@ async function expectDomMatchesLayout(page: import('@playwright/test').Page, g: 
     // Layout box without transforms (Summon / Bomb may be mid-pulse).
     const box = await page.locator(sel).evaluate((e) => {
       const h = e as HTMLElement;
-      return { x: h.offsetLeft, y: h.offsetTop, width: h.offsetWidth, height: h.offsetHeight };
+      // Chips sit inside the scrollable class picker (phase 4): add its position, minus its scroll.
+      const p = h.offsetParent as HTMLElement | null;
+      const inPicker = p !== null && p.id === 'class-picker';
+      const ox = inPicker ? p.offsetLeft - p.scrollLeft : 0;
+      const oy = inPicker ? p.offsetTop - p.scrollTop : 0;
+      return { x: h.offsetLeft + ox, y: h.offsetTop + oy, width: h.offsetWidth, height: h.offsetHeight };
     });
     expect(Math.abs(box.x - r.x), sel).toBeLessThan(1);
     expect(Math.abs(box.y - r.y), sel).toBeLessThan(1);

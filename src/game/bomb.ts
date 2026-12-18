@@ -1,11 +1,12 @@
 import { BOMB_FIZZLE_S, MAX_SUBSTEP_CELLS, STALL_BOUNCES, STEP_HZ } from '../config/balance';
 import type { Board } from './board';
 import { DEG, nudgeAngle, RESCUE_ANGLE_DEG, type Direction } from './direction';
+import { HIT_KIND_BOMB } from './physics';
 
 /** Steps a bomb may fly without touching a live pixel. */
 export const FIZZLE_STEPS = Math.round(BOMB_FIZZLE_S * STEP_HZ);
-/** Hit kind passed to BombSink.hitCell for blast damage. */
-export const HIT_KIND_BOMB = 2;
+/** Hit kind passed to BombSink.hitCell for blast damage ([LOGIC A] phase 4: 16, since 2 is now the Explosive class id). */
+export { HIT_KIND_BOMB };
 
 /** Receives the blast damage (the Game applies coins, flash, breaks, clear). */
 export interface BombSink {

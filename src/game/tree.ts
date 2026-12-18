@@ -1,5 +1,31 @@
 import {
+  BALL_CLASSES,
   BALL_HP,
+  BOUNCY_DAMAGE_PER_LEVEL,
+  BOUNCY_SPEED_CAP_BASE,
+  BOUNCY_SPEED_CAP_MAX,
+  BURN_FRAC_BASE,
+  DRILL_DEPTH_BASE,
+  DRILL_DEPTH_MAX,
+  DRILL_HP_MULT_BASE,
+  DRILL_HP_MULT_MAX,
+  MIDAS_COIN_MULT_BASE,
+  MIDAS_COIN_MULT_MAX,
+  MIDAS_DAMAGE_PER_LEVEL,
+  MINI_HP_BASE,
+  MINI_HP_MAX,
+  SEEKER_DAMAGE_PER_LEVEL,
+  SEEKER_TURN_BASE_DEG,
+  SEEKER_TURN_MAX_DEG,
+  SPLIT_EVERY_BASE,
+  SPLIT_EVERY_MAX,
+  BURN_FRAC_MAX,
+  BURNING_HP_MULT_BASE,
+  BURNING_HP_MULT_MAX,
+  EXPLOSIVE_RADIUS_BASE,
+  EXPLOSIVE_RADIUS_PER_LEVEL,
+  EXPLOSIVE_SPLASH_BASE,
+  EXPLOSIVE_SPLASH_MAX,
   BALL_SPEED,
   BASIC_FREE_BALLS,
   BLAST_POWER_PER_LEVEL,
@@ -21,6 +47,8 @@ import {
   type TreeNodeDef,
   type TreeNodeId,
 } from '../config/balance';
+
+import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_HEAVY, CLS_MIDAS, CLS_MINI, CLS_SEEKER } from './economy';
 
 export type { TreeNodeId } from '../config/balance';
 
@@ -51,6 +79,31 @@ export const NODE_BOMB_UNLOCK = idx('bombUnlock');
 export const NODE_BLAST_POWER = idx('blastPower');
 export const NODE_BLAST_RADIUS = idx('blastRadius');
 export const NODE_RECHARGE = idx('recharge');
+// [LOGIC A: class nodes]
+export const NODE_EXPLOSIVE_UNLOCK = idx('explosiveUnlock');
+export const NODE_EXPLOSIVE_POWER = idx('explosivePower');
+export const NODE_EXPLOSIVE_SIZE = idx('explosiveSize');
+export const NODE_BOUNCY_UNLOCK = idx('bouncyUnlock');
+export const NODE_BOUNCY_SPEED = idx('bouncySpeed');
+export const NODE_BOUNCY_DAMAGE = idx('bouncyDamage');
+export const NODE_BURNING_UNLOCK = idx('burningUnlock');
+export const NODE_BURN_DAMAGE = idx('burnDamage');
+export const NODE_BURNING_TOUGHNESS = idx('burningToughness');
+export const NODE_SPLITTER_UNLOCK = idx('splitterUnlock');
+export const NODE_SPLIT_RATE = idx('splitRate');
+export const NODE_MINI_LIFESPAN = idx('miniLifespan');
+export const NODE_DRILL_UNLOCK = idx('drillUnlock');
+export const NODE_DRILL_DEPTH = idx('drillDepth');
+export const NODE_DRILL_TOUGHNESS = idx('drillToughness');
+export const NODE_SEEKER_UNLOCK = idx('seekerUnlock');
+export const NODE_SEEKER_TURN = idx('seekerTurn');
+export const NODE_SEEKER_DAMAGE = idx('seekerDamage');
+export const NODE_MIDAS_UNLOCK = idx('midasUnlock');
+export const NODE_MIDAS_TOUCH = idx('midasTouch');
+export const NODE_MIDAS_DAMAGE = idx('midasDamage');
+
+/** Unlock node index per class id (−1: always unlocked if buyable, or never sold). */
+export const CLASS_UNLOCK_NODE: readonly number[] = BALL_CLASSES.map((c) => (c.unlockNode === null ? -1 : idx(c.unlockNode)));
 
 /** Parent index per node (−1 for the root). */
 const PARENT = TREE_NODES.map((n) => (n.parent === null ? -1 : idx(n.parent)));
@@ -72,11 +125,20 @@ export function nodeCostAt(i: number, level: number): number {
   return Math.max(1, Math.round(d.base * d.growth ** level));
 }
 
-/** True when the node's parent has the required level (the root is never "unlocked" for buying). */
-export function isNodeUnlocked(levels: Int32Array, i: number): boolean {
+/** Level (levelNumber) node i needs reached before it can be bought ("Reach Level N"); 0 = none. */
+export function nodeMinLevel(i: number): number {
+  return TREE_NODES[i]?.minLevel ?? 0;
+}
+
+/**
+ * True when the node's parent has the required level and `reachedLevel`
+ * (levelNumber of the highest tier reached = game.levelNumber) ≥ the node's
+ * minLevel. The root is never "unlocked" for buying.
+ */
+export function isNodeUnlocked(levels: Int32Array, i: number, reachedLevel: number): boolean {
   const p = PARENT[i]!;
   if (p < 0) return false;
-  return levels[p]! >= TREE_NODES[i]!.parentLevel;
+  return levels[p]! >= TREE_NODES[i]!.parentLevel && reachedLevel >= nodeMinLevel(i);
 }
 
 export function isNodeMaxed(levels: Int32Array, i: number): boolean {
@@ -91,10 +153,10 @@ export function nextNodeCost(levels: Int32Array, i: number): number {
 
 export type NodeState = 'owned-root' | 'locked' | 'maxed' | 'unaffordable' | 'affordable';
 
-/** UI state of node i with the given coins. */
-export function nodeState(levels: Int32Array, i: number, coins: number): NodeState {
+/** UI state of node i with the given points and level reached ('locked' covers both the parent and the "Reach Level N" lock). */
+export function nodeState(levels: Int32Array, i: number, coins: number, reachedLevel: number): NodeState {
   if (i === NODE_ROOT) return 'owned-root';
-  if (!isNodeUnlocked(levels, i)) return 'locked';
+  if (!isNodeUnlocked(levels, i, reachedLevel)) return 'locked';
   if (isNodeMaxed(levels, i)) return 'maxed';
   return coins >= nodeCostAt(i, levels[i]!) ? 'affordable' : 'unaffordable';
 }
@@ -123,6 +185,33 @@ export interface DerivedStats {
   bombRadius: number;
   /** Recharge time, game seconds. */
   bombCooldown: number;
+  // [LOGIC A: classes] per class id (BALL_CLASSES order); filled by computeDerived.
+  /** 1 = the class can be bought (buyable and its Unlock node owned). */
+  classUnlocked: Uint8Array;
+  /** Damage per hit, by class (floats). */
+  classDamage: Float64Array;
+  /** Speed, cells per game second, by class (Bouncy: before its per-ball bounce boost). */
+  classSpeed: Float64Array;
+  /** Ball HP of a new ball, by class, outside the tutorial: max(1, round(ballHp × class HP factor)). */
+  classBallHp: Float64Array;
+  /** Explosive: splash factor (× hit damage) and splash radius (whole cells). */
+  explosiveSplash: number;
+  explosiveRadius: number;
+  /** Bouncy: per-ball speed factor cap. */
+  bouncyCap: number;
+  /** Burning: burn tick damage = burnFrac × the hit's damage; ball HP factor. */
+  burnFrac: number;
+  burningHpMult: number;
+  /** Splitter: a mini every this many pixel breaks; mini ball HP. */
+  splitEvery: number;
+  miniHp: number;
+  /** Drill: pixels passed through after each frame bounce; ball HP factor. */
+  drillDepth: number;
+  drillHpMult: number;
+  /** Seeker: turn rate, degrees per game second. */
+  seekerTurnDeg: number;
+  /** Midas: coin multiplier on pixels it damages directly. */
+  midasCoinMult: number;
 }
 
 export function makeDerived(): DerivedStats {
@@ -142,7 +231,36 @@ export function makeDerived(): DerivedStats {
     bombDamage: 0,
     bombRadius: 0,
     bombCooldown: 0,
+    classUnlocked: new Uint8Array(BALL_CLASSES.length),
+    classDamage: new Float64Array(BALL_CLASSES.length),
+    classSpeed: new Float64Array(BALL_CLASSES.length),
+    classBallHp: new Float64Array(BALL_CLASSES.length),
+    explosiveSplash: 0,
+    explosiveRadius: 0,
+    bouncyCap: 0,
+    burnFrac: 0,
+    burningHpMult: 0,
+    splitEvery: 0,
+    miniHp: 0,
+    drillDepth: 0,
+    drillHpMult: 0,
+    seekerTurnDeg: 0,
+    midasCoinMult: 0,
   };
+}
+
+/** Ball HP factor of class c (Burning / Drill from their Toughness nodes, else the table). */
+export function classHpMult(c: number, d: DerivedStats): number {
+  if (c === CLS_BURNING) return d.burningHpMult;
+  if (c === CLS_DRILL) return d.drillHpMult;
+  return BALL_CLASSES[c]?.hpMult ?? 1;
+}
+
+/** a at node level 0, exactly b at node i's max level, linear in between (clamped). */
+export function nodeLerp(i: number, level: number, a: number, b: number): number {
+  const max = TREE_NODES[i]!.max;
+  const t = max > 0 ? Math.min(1, Math.max(0, level / max)) : 0;
+  return round9(a + (b - a) * t);
 }
 
 /** Basic ball damage at a Power level: 1.18^level (float). */
@@ -215,5 +333,31 @@ export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedSt
   out.bombDamage = bombDamage(damage, levels[NODE_BLAST_POWER]!);
   out.bombRadius = bombRadius(levels[NODE_BLAST_RADIUS]!);
   out.bombCooldown = bombCooldown(levels[NODE_RECHARGE]!);
+  // [LOGIC A: classes]
+  out.explosiveSplash = nodeLerp(NODE_EXPLOSIVE_POWER, levels[NODE_EXPLOSIVE_POWER]!, EXPLOSIVE_SPLASH_BASE, EXPLOSIVE_SPLASH_MAX);
+  out.explosiveRadius = EXPLOSIVE_RADIUS_BASE + EXPLOSIVE_RADIUS_PER_LEVEL * levels[NODE_EXPLOSIVE_SIZE]!;
+  out.bouncyCap = nodeLerp(NODE_BOUNCY_SPEED, levels[NODE_BOUNCY_SPEED]!, BOUNCY_SPEED_CAP_BASE, BOUNCY_SPEED_CAP_MAX);
+  out.burnFrac = nodeLerp(NODE_BURN_DAMAGE, levels[NODE_BURN_DAMAGE]!, BURN_FRAC_BASE, BURN_FRAC_MAX);
+  out.burningHpMult = nodeLerp(NODE_BURNING_TOUGHNESS, levels[NODE_BURNING_TOUGHNESS]!, BURNING_HP_MULT_BASE, BURNING_HP_MULT_MAX);
+  out.splitEvery = Math.round(nodeLerp(NODE_SPLIT_RATE, levels[NODE_SPLIT_RATE]!, SPLIT_EVERY_BASE, SPLIT_EVERY_MAX));
+  out.miniHp = Math.round(nodeLerp(NODE_MINI_LIFESPAN, levels[NODE_MINI_LIFESPAN]!, MINI_HP_BASE, MINI_HP_MAX));
+  out.drillDepth = Math.round(nodeLerp(NODE_DRILL_DEPTH, levels[NODE_DRILL_DEPTH]!, DRILL_DEPTH_BASE, DRILL_DEPTH_MAX));
+  out.drillHpMult = nodeLerp(NODE_DRILL_TOUGHNESS, levels[NODE_DRILL_TOUGHNESS]!, DRILL_HP_MULT_BASE, DRILL_HP_MULT_MAX);
+  out.seekerTurnDeg = nodeLerp(NODE_SEEKER_TURN, levels[NODE_SEEKER_TURN]!, SEEKER_TURN_BASE_DEG, SEEKER_TURN_MAX_DEG);
+  out.midasCoinMult = nodeLerp(NODE_MIDAS_TOUCH, levels[NODE_MIDAS_TOUCH]!, MIDAS_COIN_MULT_BASE, MIDAS_COIN_MULT_MAX);
+  for (let c = 0; c < BALL_CLASSES.length; c++) {
+    const def = BALL_CLASSES[c]!;
+    const u = CLASS_UNLOCK_NODE[c]!;
+    out.classUnlocked[c] = def.buyable && (u < 0 || levels[u]! >= 1) ? 1 : 0;
+    out.classSpeed[c] = speed * def.speedMult;
+    out.classDamage[c] = damage * def.damageMult;
+    out.classBallHp[c] = Math.max(1, Math.round(out.ballHp * classHpMult(c, out)));
+  }
+  out.classBallHp[CLS_MINI] = out.miniHp; // own short life, not Toughness
+  out.classDamage[CLS_HEAVY] = out.damageHeavy; // + Heavy Impact
+  out.classSpeed[CLS_HEAVY] = out.speedHeavy;
+  out.classDamage[CLS_BOUNCY] = damage * (BALL_CLASSES[CLS_BOUNCY]!.damageMult + BOUNCY_DAMAGE_PER_LEVEL * levels[NODE_BOUNCY_DAMAGE]!);
+  out.classDamage[CLS_SEEKER] = damage * (BALL_CLASSES[CLS_SEEKER]!.damageMult + SEEKER_DAMAGE_PER_LEVEL * levels[NODE_SEEKER_DAMAGE]!);
+  out.classDamage[CLS_MIDAS] = damage * (BALL_CLASSES[CLS_MIDAS]!.damageMult + MIDAS_DAMAGE_PER_LEVEL * levels[NODE_MIDAS_DAMAGE]!);
   return out;
 }

@@ -136,6 +136,7 @@ describe('coin pop-ups (section 3)', () => {
     expect(g.coinFx.head).toBe(byBomb);
 
     const h = blockGame(1, 1);
+    h.board.special.fill(0); // phase 4: no ball pixel spawning a ball that breaks pixels by itself
     for (let k = 0; k < COIN_FX_CAPACITY + 10; k++) h.hitCell(firstLive(h), 1e12);
     expect(h.coinFx.head).toBe(COIN_FX_CAPACITY + 10);
     const head = h.coinFx.head;

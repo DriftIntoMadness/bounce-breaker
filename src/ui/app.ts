@@ -49,6 +49,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const botAction = makeBotAction();
 
   const game = new Game(loadLevelPictures());
+  // Phase 4: the game Rng (crit rolls) uses the URL seed, so runs are reproducible.
+  game.setSeed(debug.seed);
   /** The same game, typed with the phase 2c run API (docs/specs/phase2c-api.md). */
   const g: DebugGame & RenderGame = game;
   const store: SaveStore = params.nosave ? new MemorySaveStore() : new LocalSaveStore();

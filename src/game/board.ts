@@ -30,6 +30,11 @@ export class Board {
   readonly maxHp: Float64Array;
   /** Game time of the last ball hit per cell (NEVER if not hit). */
   readonly lastHit: Float64Array;
+  /**
+   * [LOGIC B] Special pixel kind per cell (phase 4, specials.ts): 0 none, 1 ball, 2 gold, 3 bomb.
+   * Placed by placeSpecials() at every run start; only meaningful while hp > 0 (a break clears it).
+   */
+  readonly special: Uint8Array;
   pixelsLeft = 0;
   /** Sum of max HP of all pixels at the current tier. */
   totalMaxHp = 0;
@@ -63,6 +68,7 @@ export class Board {
     this.hp = new Float64Array(n);
     this.maxHp = new Float64Array(n);
     this.lastHit = new Float64Array(n).fill(NEVER);
+    this.special = new Uint8Array(n);
     this.dirtyList = new Int32Array(n);
     this.dirtyFlag = new Uint8Array(n);
     this.sector = new Uint8Array(n);

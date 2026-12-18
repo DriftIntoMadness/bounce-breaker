@@ -65,7 +65,7 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   });
   expect(storage.keys).toEqual([KEY]);
   const d = storage.data;
-  expect(d.v).toBe(5);
+  expect(d.v).toBe(6); // save v6 (phase 4)
   expect(d).not.toHaveProperty('bank');
   for (const f of ['savedAt', 'coins', 'skillPoints', 'tier', 'best', 'tree', 'run', 'selected', 'seenHeavy', 'hintDone', 'hintWearDone', 'hint90Done', 'stats', 'settings']) {
     expect(d, f).toHaveProperty(f);

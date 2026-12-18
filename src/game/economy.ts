@@ -1,14 +1,9 @@
 import {
-  BASIC_BALL_BASE,
-  BASIC_BALL_GROWTH,
-  BASIC_HALF_SIZE,
+  BALL_CLASSES,
+  type BallClassKey,
   BREAK_BONUS_MULT,
   COINS_PER_DAMAGE,
   COLLAPSE_THRESHOLD,
-  HEAVY_BALL_BASE,
-  HEAVY_BALL_GROWTH,
-  HEAVY_HALF_SIZE,
-  HEAVY_WEAR_MULT,
   HP_EPSILON,
   POINTS_BASE,
   POINTS_BOSS_EXP,
@@ -21,31 +16,45 @@ import {
 } from '../config/balance';
 import { budget, tierBossMult } from './tiers';
 
-/** Ball classes. Numeric ids index the per-class typed arrays. */
-export type BallClass = 'basic' | 'heavy';
+/** Ball class key (phase 4: 10 classes, see BALL_CLASSES in balance.ts). */
+export type BallClass = BallClassKey;
 export const CLS_BASIC = 0;
 export const CLS_HEAVY = 1;
-export const CLASS_COUNT = 2;
-export const CLASS_NAMES: readonly BallClass[] = ['basic', 'heavy'];
+export const CLS_EXPLOSIVE = 2;
+export const CLS_BOUNCY = 3;
+export const CLS_BURNING = 4;
+export const CLS_SPLITTER = 5;
+export const CLS_DRILL = 6;
+export const CLS_SEEKER = 7;
+export const CLS_MIDAS = 8;
+/** The splitter's mini ball: never sold. */
+export const CLS_MINI = 9;
+export const CLASS_COUNT = BALL_CLASSES.length;
+/** Class key by id. */
+export const CLASS_NAMES: readonly BallClass[] = BALL_CLASSES.map((c) => c.key);
+/** Ids of the classes the player can buy (table order; Basic first). */
+export const BUYABLE_CLASSES: readonly number[] = BALL_CLASSES.filter((c) => c.buyable).map((c) => c.id);
 /** Collision box half-size per class id. */
-export const HALF_SIZE: readonly number[] = [BASIC_HALF_SIZE, HEAVY_HALF_SIZE];
-/** Ball HP lost per bounce, by class id (Basic 1, Heavy HEAVY_WEAR_MULT). */
-export const WEAR_MULT: readonly number[] = [1, HEAVY_WEAR_MULT];
+export const HALF_SIZE: readonly number[] = BALL_CLASSES.map((c) => c.halfSize);
+/** Ball HP lost per bounce, by class id (Basic 1, Heavy HEAVY_WEAR_MULT, ...). */
+export const WEAR_MULT: readonly number[] = BALL_CLASSES.map((c) => c.wearMult);
 
-export function classId(cls: BallClass): number {
-  return cls === 'heavy' ? CLS_HEAVY : CLS_BASIC;
+/** Numeric id of a class key; −1 if unknown. */
+export function classId(cls: string): number {
+  for (let i = 0; i < BALL_CLASSES.length; i++) if (BALL_CLASSES[i]!.key === cls) return i;
+  return -1;
 }
 
 /**
  * Price of the next paid ball of a class in this run, given how many of that
- * class were already bought (paid) this run and the Cheaper Balls price
- * multiplier (the Game passes discount × tierPriceScale(T)):
- * max(1, round(base × growth^bought × priceMult)). Free balls are
- * handled by the Game. Ignores MAX_BALLS and locks.
+ * class were already bought (paid) this run and the price multiplier (the
+ * Game passes Cheaper Balls discount × tierPriceScale(T)):
+ * max(1, round(priceBase × priceGrowth^bought × priceMult)) from BALL_CLASSES.
+ * Free balls are handled by the Game. Ignores MAX_BALLS and locks.
  */
 export function ballPrice(cls: number, bought: number, priceMult: number): number {
-  if (cls === CLS_BASIC) return Math.max(1, Math.round(BASIC_BALL_BASE * BASIC_BALL_GROWTH ** bought * priceMult));
-  return Math.max(1, Math.round(HEAVY_BALL_BASE * HEAVY_BALL_GROWTH ** bought * priceMult));
+  const d = BALL_CLASSES[cls] ?? BALL_CLASSES[CLS_BASIC]!;
+  return Math.max(1, Math.round(d.priceBase * d.priceGrowth ** bought * priceMult));
 }
 
 /** Collapse starts when pixels left ≤ this. */

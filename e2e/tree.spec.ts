@@ -1,6 +1,7 @@
+import { TREE_NODES } from '../src/config/balance';
 import { buy, buyTo, endRun, expect, frames, game, node, open, openTree, play, runWithHeavy, SHOTS, syncSummon, test, until } from './helpers';
 
-test('tree layout (4 columns, 13 nodes) and initial node states with almost no skill points (phase 2c section 2, 3b)', async ({ page }) => {
+test('tree layout (phase 4 branches, every TREE_NODES node) and initial node states with almost no skill points (phase 2c section 2, 3b)', async ({ page }) => {
   await openTree(page, '?seed=1&nosave=1&tier=1');
   const g0 = await game(page);
   expect(g0.screen).toBe('tree');
@@ -9,26 +10,10 @@ test('tree layout (4 columns, 13 nodes) and initial node states with almost no s
   expect(g0.skillPoints).toBeGreaterThanOrEqual(1);
   await expect(page.locator('#tree-coins')).toHaveText(`Points ${g0.skillPoints}`);
   await expect(page.locator('#tree-play')).toHaveText('Play Level 1 - Tier 1');
-  await expect(page.locator('button.node')).toHaveCount(13);
-  await expect(page.locator('#tree-screen svg line')).toHaveCount(12);
+  await expect(page.locator('button.node')).toHaveCount(TREE_NODES.length);
 
-  // Row 1: Power (1), Toughness (2), Speed (3), Coin Value (4). Row 2: Heavy Balls (1), Bomb (2), Cheaper Balls (4).
-  // Row 3: Heavy Impact (1), Blast Power (2), Recharge (3), Extra Ball (4). Row 4: Blast Radius (2). Root bottom centre.
-  const ids = [
-    'root',
-    'power',
-    'toughness',
-    'speed',
-    'coinValue',
-    'heavyUnlock',
-    'bombUnlock',
-    'bulk',
-    'heavyImpact',
-    'blastPower',
-    'recharge',
-    'extraBall',
-    'blastRadius',
-  ];
+  // Core branch: the root on top, Power / Toughness / Speed in a row under it; Coins branch: Coin Value → Cheaper Balls → Extra Ball.
+  const ids = ['root', 'power', 'toughness', 'speed', 'coinValue', 'bulk', 'extraBall', 'bombUnlock', 'blastPower', 'blastRadius', 'recharge'];
   const b = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await node(page, id).boundingBox())!] as const)));
   for (const id of ids) {
     expect(b[id]!.width, id).toBeGreaterThanOrEqual(64);
@@ -36,37 +21,24 @@ test('tree layout (4 columns, 13 nodes) and initial node states with almost no s
     expect(b[id]!.x + b[id]!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   }
   const same = (a: string, c: string, k: 'x' | 'y') => expect(Math.abs(b[a]![k] - b[c]![k]), `${a} ${k} ${c}`).toBeLessThan(1);
-  for (const [a, c] of [
-    ['power', 'toughness'],
-    ['toughness', 'speed'],
-    ['speed', 'coinValue'],
-    ['heavyUnlock', 'bombUnlock'],
-    ['bombUnlock', 'bulk'],
-    ['heavyImpact', 'blastPower'],
-    ['blastPower', 'recharge'],
-    ['recharge', 'extraBall'],
-  ]) {
-    same(a!, c!, 'y');
-  }
-  for (const [a, c] of [
-    ['power', 'heavyUnlock'],
-    ['heavyUnlock', 'heavyImpact'],
-    ['toughness', 'bombUnlock'],
-    ['bombUnlock', 'blastPower'],
-    ['blastPower', 'blastRadius'],
-    ['speed', 'recharge'],
-    ['coinValue', 'bulk'],
-    ['bulk', 'extraBall'],
-  ]) {
-    same(a!, c!, 'x');
-  }
-  expect(b.power!.y).toBeLessThan(b.root!.y);
-  expect(b.heavyUnlock!.y).toBeLessThan(b.power!.y);
-  expect(b.heavyImpact!.y).toBeLessThan(b.heavyUnlock!.y);
-  expect(b.blastRadius!.y).toBeLessThan(b.blastPower!.y);
+  same('power', 'toughness', 'y');
+  same('toughness', 'speed', 'y');
+  same('root', 'coinValue', 'y');
+  same('root', 'toughness', 'x');
+  same('coinValue', 'bulk', 'x');
+  same('bulk', 'extraBall', 'x');
+  same('blastPower', 'blastRadius', 'x');
+  same('blastPower', 'recharge', 'y');
+  expect(b.root!.y).toBeLessThan(b.power!.y);
+  expect(b.bulk!.y).toBeLessThan(b.extraBall!.y);
   expect(b.power!.x).toBeLessThan(b.toughness!.x);
   expect(b.toughness!.x).toBeLessThan(b.speed!.x);
   expect(b.speed!.x).toBeLessThan(b.coinValue!.x);
+  expect(b.bombUnlock!.y).toBeLessThan(b.blastPower!.y);
+  // Branch headers, one per branch.
+  await expect(page.locator('.tree-section[data-branch="core"] .tree-section-title')).toHaveText('Ball');
+  await expect(page.locator('.tree-section[data-branch="crit"]')).toHaveCount(1);
+  await expect(page.locator('.tree-section[data-branch="midas"] .tree-section-title')).toHaveText('Midas');
 
   for (const id of ['power', 'toughness', 'speed', 'coinValue']) {
     await expect(node(page, id)).toHaveAttribute('data-state', 'unaffordable');
@@ -85,6 +57,12 @@ test('tree layout (4 columns, 13 nodes) and initial node states with almost no s
   ]) {
     await expect(node(page, id!)).toHaveAttribute('data-state', 'locked');
     await expect(node(page, id!).locator('.node-needs')).toHaveText(`Needs ${parent}`);
+  }
+  // Phase 4: a class Unlock node with a level lock says "Reach Level N" (read from minLevel).
+  for (const n of TREE_NODES) {
+    if (!n.minLevel || n.minLevel <= 1) continue;
+    await expect(node(page, n.id)).toHaveAttribute('data-state', 'locked');
+    await expect(node(page, n.id).locator('.node-needs')).toHaveText(`Reach Level ${n.minLevel}`);
   }
   // Play is big (≥ 200 × 56) and reported in the layout.
   const tp = (await game(page)).layout.buttons.treePlay!;

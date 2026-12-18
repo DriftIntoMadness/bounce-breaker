@@ -47,31 +47,31 @@ describe('skill tree', () => {
   it('starts with the root owned and Power, Speed, Coin Value available', () => {
     const lv = freshTreeLevels();
     expect(lv[NODE_ROOT]).toBe(1);
-    expect(nodeState(lv, NODE_ROOT, 0)).toBe('owned-root');
-    expect(nodeState(lv, NODE_POWER, 0)).toBe('unaffordable');
-    expect(nodeState(lv, NODE_SPEED, 1e9)).toBe('affordable');
-    expect(nodeState(lv, NODE_COIN_VALUE, 0)).toBe('unaffordable');
-    expect(nodeState(lv, NODE_HEAVY_UNLOCK, 1e9)).toBe('locked');
-    expect(nodeState(lv, NODE_HEAVY_IMPACT, 1e9)).toBe('locked');
-    expect(nodeState(lv, NODE_BULK, 1e9)).toBe('locked');
+    expect(nodeState(lv, NODE_ROOT, 0, Infinity)).toBe('owned-root');
+    expect(nodeState(lv, NODE_POWER, 0, Infinity)).toBe('unaffordable');
+    expect(nodeState(lv, NODE_SPEED, 1e9, Infinity)).toBe('affordable');
+    expect(nodeState(lv, NODE_COIN_VALUE, 0, Infinity)).toBe('unaffordable');
+    expect(nodeState(lv, NODE_HEAVY_UNLOCK, 1e9, Infinity)).toBe('locked');
+    expect(nodeState(lv, NODE_HEAVY_IMPACT, 1e9, Infinity)).toBe('locked');
+    expect(nodeState(lv, NODE_BULK, 1e9, Infinity)).toBe('locked');
   });
 
   it('unlocks children at the required parent level (Heavy Balls needs its Power level, Extra Ball needs Cheaper Balls 1)', () => {
     const lv = freshTreeLevels();
     const need = nodeDef(NODE_HEAVY_UNLOCK).parentLevel;
     lv[NODE_POWER] = need - 1;
-    expect(isNodeUnlocked(lv, NODE_HEAVY_UNLOCK)).toBe(false);
+    expect(isNodeUnlocked(lv, NODE_HEAVY_UNLOCK, Infinity)).toBe(false);
     lv[NODE_POWER] = need;
-    expect(isNodeUnlocked(lv, NODE_HEAVY_UNLOCK)).toBe(true);
-    expect(isNodeUnlocked(lv, NODE_EXTRA_BALL)).toBe(false);
+    expect(isNodeUnlocked(lv, NODE_HEAVY_UNLOCK, Infinity)).toBe(true);
+    expect(isNodeUnlocked(lv, NODE_EXTRA_BALL, Infinity)).toBe(false);
     lv[NODE_BULK] = 1;
-    expect(isNodeUnlocked(lv, NODE_EXTRA_BALL)).toBe(true);
-    expect(isNodeUnlocked(lv, NODE_TOUGHNESS)).toBe(true);
-    expect(isNodeUnlocked(lv, NODE_HEAVY_IMPACT)).toBe(false);
+    expect(isNodeUnlocked(lv, NODE_EXTRA_BALL, Infinity)).toBe(true);
+    expect(isNodeUnlocked(lv, NODE_TOUGHNESS, Infinity)).toBe(true);
+    expect(isNodeUnlocked(lv, NODE_HEAVY_IMPACT, Infinity)).toBe(false);
     lv[NODE_HEAVY_UNLOCK] = 1;
-    expect(isNodeUnlocked(lv, NODE_HEAVY_IMPACT)).toBe(true);
+    expect(isNodeUnlocked(lv, NODE_HEAVY_IMPACT, Infinity)).toBe(true);
     lv[NODE_COIN_VALUE] = 1;
-    expect(isNodeUnlocked(lv, NODE_BULK)).toBe(true);
+    expect(isNodeUnlocked(lv, NODE_BULK, Infinity)).toBe(true);
   });
 
   it('costs round(base × growth^level), at least 1, for every level of every node (criterion 23)', () => {
@@ -108,10 +108,10 @@ describe('skill tree', () => {
     expect(nextNodeCost(lv, NODE_SPEED)).toBe(-1);
     expect(nextNodeCost(lv, NODE_BULK)).toBe(-1);
     expect(nextNodeCost(lv, NODE_HEAVY_UNLOCK)).toBe(-1);
-    expect(nodeState(lv, NODE_SPEED, 1e30)).toBe('maxed');
+    expect(nodeState(lv, NODE_SPEED, 1e30, Infinity)).toBe('maxed');
     lv[NODE_SPEED] = speedMax - 1;
     expect(nextNodeCost(lv, NODE_SPEED)).toBe(expectedCost(NODE_SPEED, speedMax - 1));
-    expect(nodeState(lv, NODE_SPEED, 1e30)).toBe('affordable');
+    expect(nodeState(lv, NODE_SPEED, 1e30, Infinity)).toBe('affordable');
   });
 
   it('derives float damage, speed, coins, prices, ball HP, free balls (phase 2c criteria 6, 21)', () => {

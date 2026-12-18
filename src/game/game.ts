@@ -1,7 +1,11 @@
 import {
   AUTO_SPEEDS,
+  BALL_CLASSES,
+  BOUNCY_SPEED_PER_BOUNCE,
   BOMB_HALF_SIZE,
   BOMB_SPEED_MULT,
+  GAME_RNG_SEED,
+  GOLD_COIN_MULT,
   CLEAR_BANNER_S,
   COLLAPSE_RATE,
   HP_EPSILON,
@@ -15,16 +19,39 @@ import {
   TUTORIAL_WEAR,
 } from '../config/balance';
 import { BallPool } from './balls';
+import { Rng } from '../core/rng';
+import { critChance, critMult, makeCritFx, writeCritFx, type CritFx } from './crit';
+import {
+  BlastQueue,
+  makeSpecialFx,
+  placeSpecials,
+  SpawnQueue,
+  SPECIAL_BALL,
+  SPECIAL_BOMB,
+  SPECIAL_GOLD,
+  SPECIAL_NONE,
+  writeSpecialFx,
+  type SpecialFx,
+} from './specials';
 import { Board } from './board';
 import { Bomb, BOMB_EXPLODED, stepBomb } from './bomb';
 import { directionScreenAngle, makeDirection, regroupDirection, summonDirection } from './direction';
 import {
   ballPrice,
+  BUYABLE_CLASSES,
   CLASS_COUNT,
   CLASS_NAMES,
   classId,
   CLS_BASIC,
+  CLS_BOUNCY,
+  CLS_BURNING,
+  CLS_EXPLOSIVE,
+  CLS_DRILL,
   CLS_HEAVY,
+  CLS_MIDAS,
+  CLS_MINI,
+  CLS_SEEKER,
+  CLS_SPLITTER,
   HALF_SIZE,
   WEAR_MULT,
   makeHitResult,
@@ -33,10 +60,12 @@ import {
   runPoints,
   type BallClass,
 } from './economy';
-import { HIT_BROKE, HIT_DAMAGED, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
+import { BurnField } from './burn';
+import { HIT_BROKE, HIT_DAMAGED, HIT_KIND_BOMB, isBallKind, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
 import type { Picture } from './picture';
 import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel, tierPriceScale } from './tiers';
 import {
+  classHpMult,
   computeDerived,
   freshTreeLevels,
   isNodeMaxed,
@@ -80,6 +109,8 @@ export interface RunState {
   /** Paid basic / heavy balls bought this run (prices depend on these). */
   boughtBasic: number;
   boughtHeavy: number;
+  /** [LOGIC A] Paid balls bought this run per class id (prices depend on these); boughtBasic / boughtHeavy are views of bought[0] / bought[1]. */
+  bought: Int32Array;
   /** Valid in won-banner / summary. */
   won: boolean;
   /** Progress % at run end. */
@@ -154,6 +185,8 @@ export interface GameEvents {
   ballsBroken: number;
   /** Runs ended (win or fail): the summary starts, the app saves. */
   runEnds: number;
+  /** [LOGIC A: splitter] Mini balls spawned by Splitters. */
+  splits: number;
 }
 
 /** Ball break effects (shrinking ring), ring buffer of BREAK_FX_CAPACITY; write at head % capacity, then head++. */
@@ -193,6 +226,8 @@ export interface BallSnapshot {
   hp: number;
 }
 
+/** [LOGIC A: splitter] Most mini balls queued per physics step. */
+const SPLIT_QUEUE = 64;
 const WIN_BANNER_STEPS = Math.round(CLEAR_BANNER_S * STEP_HZ);
 const FAIL_BANNER_STEPS = Math.round(OUT_OF_BALLS_BANNER_S * STEP_HZ);
 
@@ -216,10 +251,17 @@ export class Game implements HitSink {
   readonly tree: Int32Array;
   /** Derived stats; updated in place whenever the tree changes. */
   readonly derived: DerivedStats;
-  /** Living balls per class id (CLS_BASIC, CLS_HEAVY). */
+  /** Living balls per class id (economy.ts CLS_*). */
   readonly owned: Int32Array;
   /** Living balls per class name (same numbers as `owned`). */
-  readonly ballsAlive = { basic: 0, heavy: 0 };
+  readonly ballsAlive: Record<BallClass, number> = Object.fromEntries(CLASS_NAMES.map((k) => [k, 0])) as Record<BallClass, number>;
+  /** [LOGIC A: burning] Burning pixels of the current board (burn.left[i] > 0 = burning; not saved). */
+  readonly burn: BurnField;
+  /** [LOGIC A: splitter] Mini balls spawned this session (summon-direction index of the next one). */
+  minisSpawned = 0;
+  private splitCount = 0;
+  private readonly splitX = new Float64Array(SPLIT_QUEUE);
+  private readonly splitY = new Float64Array(SPLIT_QUEUE);
   readonly stats: GameStats;
   readonly events: GameEvents;
   /** Per-class physics stats (from `derived`). */
@@ -246,8 +288,20 @@ export class Game implements HitSink {
     earned: 0,
     pointsEarned: 0,
     freeLeft: 0,
-    boughtBasic: 0,
-    boughtHeavy: 0,
+    bought: new Int32Array(CLASS_COUNT),
+    // [LOGIC A] views of bought[CLS_BASIC] / bought[CLS_HEAVY] (one source of truth).
+    get boughtBasic(): number {
+      return this.bought[CLS_BASIC]!;
+    },
+    set boughtBasic(v: number) {
+      this.bought[CLS_BASIC] = v;
+    },
+    get boughtHeavy(): number {
+      return this.bought[CLS_HEAVY]!;
+    },
+    set boughtHeavy(v: number) {
+      this.bought[CLS_HEAVY] = v;
+    },
     won: false,
     endProgress: 0,
     summonPulse: false,
@@ -299,6 +353,24 @@ export class Game implements HitSink {
   private readonly boards = new Map<string, Board>();
   private readonly dir = makeDirection();
   private readonly hit = makeHitResult();
+
+  // ---- [LOGIC B: specials] special pixels (phase 4 §2, specials.ts)
+  /** Special pixel breaks for the renderer (ring buffer of SPECIAL_FX_CAPACITY). */
+  readonly specialFx: SpecialFx = makeSpecialFx();
+  /** Free Basic balls spawned by ball pixels this run (also the summon-direction index of the next one). */
+  specialBallsSpawned = 0;
+  private blasts: BlastQueue = new BlastQueue(1);
+  private readonly spawns = new SpawnQueue(16);
+
+  // ---- [LOGIC B: crit] critical hits (phase 4 §3, crit.ts)
+  /** The game Rng (seeded; setSeed() from the URL `seed`). Crit rolls only, for now. */
+  rng = new Rng(GAME_RNG_SEED);
+  /** Crit chance (0..1) per direct ball hit, from Crit Chance; 0 = no rolls at all. */
+  critChance = 0;
+  /** Damage multiplier of a crit, from Crit Damage. */
+  critMult = critMult(0);
+  /** "CRIT!" pops (ring buffer of CRIT_FX_CAPACITY); head = crits this session. */
+  readonly critFx: CritFx = makeCritFx();
   /** Cached tierPriceScale(priceScaleTier) (recomputed when the tier changes). */
   private priceScale = 1;
   private priceScaleTier = 0;
@@ -311,6 +383,9 @@ export class Game implements HitSink {
     for (const p of list) if (!map.has(p.id)) map.set(p.id, p);
     this.pictures = map;
     for (const p of map.values()) this.boards.set(p.id, new Board(p));
+    let maxCells = 1; // [LOGIC B: specials]
+    for (const b of this.boards.values()) maxCells = Math.max(maxCells, b.hp.length);
+    this.blasts = new BlastQueue(maxCells);
     this.picture = list[0]!;
     this.board = this.boards.get(this.picture.id)!;
     this.balls = new BallPool(MAX_BALLS);
@@ -340,15 +415,29 @@ export class Game implements HitSink {
       explosions: 0,
       ballsBroken: 0,
       runEnds: 0,
+      splits: 0,
     };
     this.classStats = {
       speed: new Float64Array(CLASS_COUNT),
       damage: new Float64Array(CLASS_COUNT),
       half: Float64Array.from(HALF_SIZE),
-      plows: Uint8Array.from([0, 1]),
+      plows: Uint8Array.from(BALL_CLASSES.map((c) => (c.plows ? 1 : 0))),
       wear: 1,
       wearMult: Float64Array.from(WEAR_MULT),
+      frameWear: Uint8Array.from(BALL_CLASSES.map((c) => (c.id === CLS_BOUNCY ? 0 : 1))),
+      splash: new Float64Array(CLASS_COUNT),
+      splashRadius: 1,
+      bounceBoost: new Float64Array(CLASS_COUNT),
+      bounceCap: 1,
+      burnFrac: new Float64Array(CLASS_COUNT),
+      splitEvery: new Float64Array(CLASS_COUNT),
+      drillDepth: new Float64Array(CLASS_COUNT),
+      seekerTurn: new Float64Array(CLASS_COUNT),
+      tick: 0,
     };
+    let burnCells = 1; // [LOGIC A: burning]
+    for (const b of this.boards.values()) burnCells = Math.max(burnCells, b.hp.length);
+    this.burn = new BurnField(burnCells);
     this.reset();
   }
 
@@ -424,6 +513,10 @@ export class Game implements HitSink {
   startRun(): void {
     this.useMap(this.mapIdFor(this.tier));
     this.board.rebuild(this.tier);
+    placeSpecials(this.board, this.tier); // [LOGIC B: specials]
+    this.specialBallsSpawned = 0;
+    this.spawns.count = 0;
+    this.blasts.clear();
     this.balls.clear();
     this.owned.fill(0);
     this.syncAlive();
@@ -433,8 +526,8 @@ export class Game implements HitSink {
     r.earned = 0;
     r.pointsEarned = 0;
     r.freeLeft = this.derived.freeBalls;
-    r.boughtBasic = 0;
-    r.boughtHeavy = 0;
+    r.bought.fill(0);
+    this.burn.clear();
     r.won = false;
     r.endProgress = 0;
     r.summonPulse = false;
@@ -521,6 +614,7 @@ export class Game implements HitSink {
     this.owned.fill(0);
     this.syncAlive();
     this.bomb.clear();
+    this.burn.clear(); // [LOGIC A: burning]
     this.lastRun = {
       tier: this.bannerTier,
       mapId: this.mapId,
@@ -548,8 +642,14 @@ export class Game implements HitSink {
   private cheapestPrice(): number {
     if (this.run.freeLeft > 0) return 0;
     const pm = this.ballPriceMult;
-    let p = ballPrice(CLS_BASIC, this.run.boughtBasic, pm);
-    if (this.derived.heavyUnlocked) p = Math.min(p, ballPrice(CLS_HEAVY, this.run.boughtHeavy, pm));
+    const unlocked = this.derived.classUnlocked;
+    let p = Infinity;
+    for (let k = 0; k < BUYABLE_CLASSES.length; k++) {
+      const c = BUYABLE_CLASSES[k]!;
+      if (unlocked[c] !== 1) continue;
+      const q = ballPrice(c, this.run.bought[c]!, pm);
+      if (q < p) p = q;
+    }
     return p;
   }
 
@@ -561,9 +661,18 @@ export class Game implements HitSink {
   private selectAffordable(): void {
     const sel = this.nextPrice(this.selected);
     if (sel !== null && sel >= 0 && this.coins >= sel) return;
-    const other: BallClass = this.selected === 'basic' ? 'heavy' : 'basic';
-    const p = this.nextPrice(other);
-    if (p !== null && p >= 0 && this.coins >= p) this.selected = other;
+    // [LOGIC A] the cheapest affordable unlocked class (Basic on ties).
+    let best = -1;
+    let bestPrice = Infinity;
+    for (let k = 0; k < BUYABLE_CLASSES.length; k++) {
+      const c = BUYABLE_CLASSES[k]!;
+      const p = this.nextPrice(CLASS_NAMES[c]!);
+      if (p !== null && p >= 0 && this.coins >= p && p < bestPrice) {
+        best = c;
+        bestPrice = p;
+      }
+    }
+    if (best >= 0) this.selected = CLASS_NAMES[best]!;
   }
 
   /**
@@ -625,6 +734,17 @@ export class Game implements HitSink {
     return this.derived.priceMult * this.priceScale;
   }
   /** Ball HP of a newly summoned ball: TUTORIAL_BALL_HP on tier 0, else the Toughness-based HP. */
+  /** [LOGIC A] Ball HP of a new ball of class id `cls`: tier 0 TUTORIAL_BALL_HP × the class HP factor (≥ 1), else derived.classBallHp. */
+  newBallHpFor(cls: number): number {
+    if (cls === CLS_MINI) return this.derived.miniHp;
+    if (this.tier === 0) return Math.max(1, Math.round(TUTORIAL_BALL_HP * classHpMult(cls, this.derived)));
+    return this.derived.classBallHp[cls] ?? this.derived.ballHp;
+  }
+  /** [LOGIC A] True when class `cls` can be bought (buyable and unlocked in the tree). */
+  isClassUnlocked(cls: BallClass): boolean {
+    const c = classId(cls);
+    return c >= 0 && this.derived.classUnlocked[c] === 1;
+  }
   get newBallHp(): number {
     return this.tier === 0 ? TUTORIAL_BALL_HP : this.derived.ballHp;
   }
@@ -657,8 +777,8 @@ export class Game implements HitSink {
   }
 
   private syncAlive(): void {
-    this.ballsAlive.basic = this.owned[CLS_BASIC]!;
-    this.ballsAlive.heavy = this.owned[CLS_HEAVY]!;
+    const a = this.ballsAlive;
+    for (let c = 0; c < CLASS_COUNT; c++) a[CLASS_NAMES[c]!] = this.owned[c]!;
   }
 
   // ------------------------------------------------------------ simulation
@@ -675,7 +795,11 @@ export class Game implements HitSink {
       if (--this.bannerStepsLeft <= 0) this.finishRun();
       return;
     }
+    // [LOGIC A: burning] before the balls, so a fire lit this step ticks exactly BURN_TICK_S later.
+    if (this.burn.count > 0) this.burn.step(this.board, this, STEP_S);
+    this.classStats.tick = this.steps;
     stepBalls(this.balls, this.board, this.classStats, this);
+    if (this.splitCount > 0) this.spawnMinis(); // [LOGIC A: splitter]
     const bomb = this.bomb;
     if (bomb.active) {
       const d = this.derived;
@@ -699,6 +823,7 @@ export class Game implements HitSink {
     // only while playing, after the run's first ball, and with at least one living ball (phase 4: never with no ball in play).
     if (this.runPhase === 'playing' && this.run.launched && this.balls.count > 0 && this.bombState === 'ready') this.launchBomb();
     if (this.board.collapsing) this.collapseStep();
+    if (this.spawns.count > 0) this.spawnSpecialBalls(); // [LOGIC B: specials]
     // The clear (set inside the hits above) wins over the out-of-balls check.
     if (this.runPhase === 'playing') {
       this.checkOutOfBalls();
@@ -708,10 +833,18 @@ export class Game implements HitSink {
     }
   }
 
-  /** HitSink / BombSink: pixel cell i takes `damage`. kind: 0 basic ball, 1 heavy ball, 2 bomb. */
+  /** HitSink / BombSink: pixel cell i takes `damage`. kind: a ball class id (direct ball hit) or physics.ts HIT_KIND_BOMB / _BURN / _SPLASH. */
   hitCell(i: number, damage: number, kind = 0): number {
     const board = this.board;
-    const r = resolveHit(board.hp[i]!, board.maxHp[i]!, damage, this.derived.coinMult, this.hit);
+    // [LOGIC B: crit] direct ball hits only; no roll at all without Crit Chance.
+    if (this.critChance > 0 && isBallKind(kind) && this.rng.next() < this.critChance) {
+      damage *= this.critMult;
+      const w = board.width;
+      writeCritFx(this.critFx, (i % w) + 0.5, ((i / w) | 0) + 0.5, this.gameTime);
+    }
+    // [LOGIC A: midas] coins from pixels a Midas ball damages directly × midasCoinMult.
+    const coinMult = kind === CLS_MIDAS ? this.cellCoinMult(i) * this.derived.midasCoinMult : this.cellCoinMult(i);
+    const r = resolveHit(board.hp[i]!, board.maxHp[i]!, damage, coinMult, this.hit);
     board.hp[i] = r.hpAfter;
     board.lastHit[i] = this.gameTime;
     board.markDirty(i);
@@ -720,12 +853,40 @@ export class Game implements HitSink {
     if (r.broke) {
       flags |= HIT_BROKE;
       this.writeCoinFx(i);
-      this.pixelBroke(i);
-    } else if (flags !== 0 && kind < 2) {
+      this.pixelBroke(i, damage);
+    } else if (flags !== 0 && isBallKind(kind)) {
       this.events.hits++;
       if (kind === CLS_HEAVY) this.events.heavyHits++;
     }
     return flags;
+  }
+
+  /** HitSink ([LOGIC A: burning]): a Burning ball hit live pixel i: it burns (BurnField). */
+  ignite(i: number, tickDamage: number): void {
+    this.burn.ignite(i, tickDamage);
+  }
+
+  /** HitSink ([LOGIC A: splitter]): queue a mini ball at (x, y); spawned after the physics step. */
+  onSplit(_b: number, x: number, y: number): void {
+    if (this.splitCount >= SPLIT_QUEUE) return;
+    this.splitX[this.splitCount] = x;
+    this.splitY[this.splitCount] = y;
+    this.splitCount++;
+  }
+
+  /** [LOGIC A: splitter] Spawns the queued mini balls (free, own HP, summon-direction rule), up to MAX_BALLS, while playing. */
+  private spawnMinis(): void {
+    const hp = this.newBallHpFor(CLS_MINI);
+    for (let k = 0; k < this.splitCount; k++) {
+      if (this.runPhase !== 'playing' || this.balls.count >= MAX_BALLS) break;
+      summonDirection(this.minisSpawned, this.board.sectorCount, this.dir);
+      if (this.balls.add(CLS_MINI, this.splitX[k]!, this.splitY[k]!, this.dir, hp) < 0) break;
+      this.owned[CLS_MINI] = this.owned[CLS_MINI]! + 1;
+      this.minisSpawned++;
+      this.events.splits++;
+    }
+    this.splitCount = 0;
+    this.syncAlive();
   }
 
   /** HitSink: safety rescue happened. */
@@ -753,10 +914,9 @@ export class Game implements HitSink {
     const hp = board.hp;
     const maxHp = board.maxHp;
     const rate = COLLAPSE_RATE * STEP_S;
-    const mult = this.derived.coinMult;
     for (let i = 0; i < hp.length; i++) {
       if (!(hp[i]! > 0)) continue;
-      const r = resolveHit(hp[i]!, maxHp[i]!, maxHp[i]! * rate, mult, this.hit);
+      const r = resolveHit(hp[i]!, maxHp[i]!, maxHp[i]! * rate, this.cellCoinMult(i), this.hit);
       hp[i] = r.hpAfter;
       board.markDirty(i);
       this.earn(r.coins);
@@ -771,7 +931,7 @@ export class Game implements HitSink {
     const k = fx.head % COIN_FX_CAPACITY;
     fx.x[k] = (i % w) + 0.5;
     fx.y[k] = ((i / w) | 0) + 0.5;
-    fx.amount[k] = pixelCoins(this.board.maxHp[i]!, this.derived.coinMult);
+    fx.amount[k] = pixelCoins(this.board.maxHp[i]!, this.cellCoinMult(i));
     fx.time[k] = this.gameTime;
     fx.head++;
   }
@@ -782,13 +942,84 @@ export class Game implements HitSink {
     this.stats.coinsEarned += coins;
   }
 
-  private pixelBroke(i: number): void {
+  /** Pixel i broke; `damage` = the breaking hit's damage (0 for the collapse: no bomb-pixel blast). */
+  private pixelBroke(i: number, damage = 0): void {
     const board = this.board;
     board.pixelsLeft--;
     board.noteBroken(i);
     this.stats.pixelsBroken++;
     this.events.breaks++;
     if (board.pixelsLeft === 0) this.onClear();
+    if (board.special[i] !== SPECIAL_NONE) this.specialBroke(i, damage); // [LOGIC B: specials]
+  }
+
+  // ------------------------------------------------------------ [LOGIC B: specials] special pixels (phase 4 §2)
+
+  /** Coin multiplier of cell i: the tree's coinMult, × GOLD_COIN_MULT on a gold pixel. */
+  cellCoinMult(i: number): number {
+    const m = this.derived.coinMult;
+    return this.board.special[i] === SPECIAL_GOLD ? m * GOLD_COIN_MULT : m;
+  }
+
+  /** A special pixel broke: effect + its action (ball spawn after the physics, or a bomb-pixel blast). */
+  private specialBroke(i: number, damage: number): void {
+    const board = this.board;
+    const kind = board.special[i]!;
+    board.special[i] = SPECIAL_NONE;
+    const w = board.width;
+    const x = (i % w) + 0.5;
+    const y = ((i / w) | 0) + 0.5;
+    writeSpecialFx(this.specialFx, x, y, kind, this.gameTime);
+    if (kind === SPECIAL_BALL) {
+      this.spawns.push(x, y);
+    } else if (kind === SPECIAL_BOMB && damage > 0) {
+      const q = this.blasts;
+      q.push(i, damage);
+      if (!q.draining) this.drainBlasts();
+    }
+  }
+
+  /** Bomb-pixel blasts: each deals its damage to the 8 neighbours; chained bomb pixels enqueue (no recursion). */
+  private drainBlasts(): void {
+    const q = this.blasts;
+    const board = this.board;
+    const hp = board.hp;
+    const w = board.width;
+    const h = board.height;
+    q.draining = true;
+    while (q.size > 0) {
+      const i = q.peekCell();
+      const d = q.peekDamage();
+      q.pop();
+      const c = i % w;
+      const r = (i / w) | 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        const rr = r + dr;
+        if (rr < 0 || rr >= h) continue;
+        for (let dc = -1; dc <= 1; dc++) {
+          const cc = c + dc;
+          if ((dr === 0 && dc === 0) || cc < 0 || cc >= w) continue;
+          const j = rr * w + cc;
+          if (hp[j]! > 0) this.hitCell(j, d, HIT_KIND_BOMB); // [LOGIC A] kind 2 is now the Explosive class id
+        }
+      }
+    }
+    q.draining = false;
+  }
+
+  /** Ball pixels broken this step: one free Basic ball each at the cell (summon-direction rule), up to MAX_BALLS. */
+  private spawnSpecialBalls(): void {
+    const s = this.spawns;
+    const board = this.board;
+    for (let k = 0; k < s.count; k++) {
+      if (this.runPhase !== 'playing' || this.balls.count >= MAX_BALLS) break;
+      summonDirection(this.specialBallsSpawned, board.sectorCount, this.dir);
+      if (this.balls.add(CLS_BASIC, s.x[k]!, s.y[k]!, this.dir, this.newBallHp) < 0) break;
+      this.owned[CLS_BASIC] = this.owned[CLS_BASIC]! + 1;
+      this.specialBallsSpawned++;
+    }
+    s.count = 0;
+    this.syncAlive();
   }
 
   /** The last pixel broke: → 'won-banner'. No coin bonus (phase 3b): the clear pays skill points at the run end. */
@@ -822,10 +1053,10 @@ export class Game implements HitSink {
    */
   nextPrice(cls: BallClass): number | null {
     const c = classId(cls);
-    if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return null;
+    if (c < 0 || this.derived.classUnlocked[c] !== 1) return null;
     if (this.balls.count >= MAX_BALLS) return -1;
     if (c === CLS_BASIC && this.run.freeLeft > 0) return 0;
-    return ballPrice(c, c === CLS_BASIC ? this.run.boughtBasic : this.run.boughtHeavy, this.ballPriceMult);
+    return ballPrice(c, this.run.bought[c]!, this.ballPriceMult);
   }
 
   /**
@@ -841,7 +1072,7 @@ export class Game implements HitSink {
   buyBall(cls: BallClass): SummonResult {
     const c = classId(cls);
     if (this.runPhase !== 'playing') return 'locked';
-    if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return 'locked';
+    if (c < 0 || this.derived.classUnlocked[c] !== 1) return 'locked';
     if (this.balls.count >= MAX_BALLS) return 'max';
     const price = this.nextPrice(cls)!;
     if (this.coins < price) return 'too-poor';
@@ -850,13 +1081,12 @@ export class Game implements HitSink {
       r.freeLeft--;
     } else {
       this.coins -= price;
-      if (c === CLS_BASIC) r.boughtBasic++;
-      else r.boughtHeavy++;
+      r.bought[c] = r.bought[c]! + 1;
     }
     const board = this.board;
     summonDirection(this.stats.ballsBought, board.sectorCount, this.dir);
     this.lastSummonAngleDeg = directionScreenAngle(this.dir);
-    this.balls.add(c, board.startX, board.startY, this.dir, this.newBallHp);
+    this.balls.add(c, board.startX, board.startY, this.dir, this.newBallHpFor(c));
     this.owned[c] = this.owned[c]! + 1;
     this.syncAlive();
     this.stats.ballsBought++;
@@ -892,7 +1122,7 @@ export class Game implements HitSink {
 
   /** Selects the class that Summon buys. Heavy only once unlocked; selecting it clears "NEW". */
   select(cls: BallClass): boolean {
-    if (cls === 'heavy' && !this.derived.heavyUnlocked) return false;
+    if (!this.isClassUnlocked(cls)) return false;
     this.selected = cls;
     if (cls === 'heavy') this.seenHeavy = true;
     return true;
@@ -927,6 +1157,7 @@ export class Game implements HitSink {
     this.startRun();
     this.useMap(mapId);
     this.board.setTier(this.tier);
+    placeSpecials(this.board, this.tier); // [LOGIC B: specials] recomputed, not saved
     this.board.loadHp(hp);
   }
 
@@ -936,12 +1167,25 @@ export class Game implements HitSink {
   refreshDerived(): void {
     const d = computeDerived(this.tree, this.derived);
     const cs = this.classStats;
-    cs.speed[CLS_BASIC] = d.speedBasic;
-    cs.speed[CLS_HEAVY] = d.speedHeavy;
-    cs.damage[CLS_BASIC] = d.damageBasic;
-    cs.damage[CLS_HEAVY] = d.damageHeavy;
-    if (!d.heavyUnlocked && this.selected === 'heavy') this.selected = 'basic';
+    cs.speed.set(d.classSpeed);
+    cs.damage.set(d.classDamage);
+    cs.splash[CLS_EXPLOSIVE] = d.explosiveSplash;
+    cs.splashRadius = d.explosiveRadius;
+    cs.bounceBoost[CLS_BOUNCY] = BOUNCY_SPEED_PER_BOUNCE;
+    cs.bounceCap = d.bouncyCap;
+    cs.burnFrac[CLS_BURNING] = d.burnFrac;
+    cs.splitEvery[CLS_SPLITTER] = d.splitEvery;
+    cs.drillDepth[CLS_DRILL] = d.drillDepth;
+    cs.seekerTurn[CLS_SEEKER] = d.seekerTurnDeg * (Math.PI / 180);
+    if (!this.isClassUnlocked(this.selected)) this.selected = 'basic';
     if (!d.bombUnlocked) this.bomb.clear();
+    this.critChance = critChance(this.nodeLevel('critChance')); // [LOGIC B: crit]
+    this.critMult = critMult(this.nodeLevel('critDamage'));
+  }
+
+  /** [LOGIC B: crit] Reseeds the game Rng (UI: URL `seed`; sim: per-seed runs). */
+  setSeed(seed: number): void {
+    this.rng = new Rng(seed);
   }
 
   nodeLevel(id: string): number {
@@ -958,13 +1202,13 @@ export class Game implements HitSink {
   /** Node state against `skillPoints`. */
   nodeState(id: string): NodeState {
     const i = nodeIndex(id);
-    return i < 0 ? 'locked' : nodeState(this.tree, i, this.skillPoints);
+    return i < 0 ? 'locked' : nodeState(this.tree, i, this.skillPoints, this.levelNumber);
   }
 
   /** True when some available, non-maxed node is affordable from `skillPoints`. */
   anyNodeAffordable(): boolean {
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i !== NODE_ROOT && nodeState(this.tree, i, this.skillPoints) === 'affordable') return true;
+      if (i !== NODE_ROOT && nodeState(this.tree, i, this.skillPoints, this.levelNumber) === 'affordable') return true;
     }
     return false;
   }
@@ -973,7 +1217,7 @@ export class Game implements HitSink {
   buyNode(id: string): boolean {
     if (this.runPhase !== 'summary') return false;
     const i = nodeIndex(id);
-    if (i < 0 || i === NODE_ROOT || !isNodeUnlocked(this.tree, i) || isNodeMaxed(this.tree, i)) return false;
+    if (i < 0 || i === NODE_ROOT || !isNodeUnlocked(this.tree, i, this.levelNumber) || isNodeMaxed(this.tree, i)) return false;
     const cost = nextNodeCost(this.tree, i);
     if (this.skillPoints < cost) return false;
     this.skillPoints -= cost;

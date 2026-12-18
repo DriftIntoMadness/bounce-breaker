@@ -1,3 +1,4 @@
+import { BUYABLE_CLASSES, CLASS_NAMES, type BallClass } from './economy';
 import type { Game } from './game';
 import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
 
@@ -21,10 +22,10 @@ export function makeBotAction(): BotAction {
 }
 
 /**
- * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run): launch the
- * Bomb if ready and pixels are left; then summon while affordable (free balls
- * first), at most BOT_MAX_SUMMONS, choosing the class with the cheaper next
- * price (Basic on ties). Only during 'playing' (never in the win banner) and,
+ * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run): summon while
+ * affordable (free balls first), at most BOT_MAX_SUMMONS, choosing the unlocked class with the
+ * cheapest next price (BALL_CLASSES order on ties: Basic first); then launch the Bomb
+ * if ready, a ball is alive and pixels are left. Only during 'playing' (never in the win banner) and,
  * with balls alive, not while the picture collapses.
  *
  * Phase 3b: coins reset at every run start and only buy balls, so the bot
@@ -37,20 +38,27 @@ export function runBotTurn(game: Game, out: BotAction): BotAction {
   out.bombLaunched = false;
   // Never buy during the win banner.
   if (game.runPhase !== 'playing') return out;
-  out.bombLaunched = game.bombState === 'ready' && game.pixelsLeft > 0 && game.launchBomb() === 'launched';
   for (let k = 0; k < BOT_MAX_SUMMONS; k++) {
-    const pb = game.nextPrice('basic');
-    const ph = game.nextPrice('heavy');
-    if (pb === null || pb < 0) break;
-    let cls: 'basic' | 'heavy' = 'basic';
-    if (ph !== null && ph >= 0 && ph < pb) cls = 'heavy';
-    const price = cls === 'basic' ? pb : ph!;
+    // Cheapest next price among the unlocked classes (table order on ties, so Basic first).
+    let cls: BallClass | null = null;
+    let price = Infinity;
+    for (let j = 0; j < BUYABLE_CLASSES.length; j++) {
+      const name = CLASS_NAMES[BUYABLE_CLASSES[j]!]!;
+      const p = game.nextPrice(name);
+      if (p !== null && p >= 0 && p < price) {
+        cls = name;
+        price = p;
+      }
+    }
+    if (cls === null) break;
     if (game.coins < price) break;
     if (price > 0 && game.totalBalls > 0 && game.collapsing) break;
     game.select(cls);
     if (game.summon() !== 'bought') break;
     out.summons++;
   }
+  // Phase 4: the Bomb only fires with a ball in play (the game also auto-fires it in step()).
+  out.bombLaunched = game.totalBalls > 0 && game.bombState === 'ready' && game.pixelsLeft > 0 && game.launchBomb() === 'launched';
   return out;
 }
 
@@ -62,7 +70,7 @@ export function cheapestNode(game: Game): number {
   let best = -1;
   let cost = Infinity;
   for (let i = 0; i < NODE_COUNT; i++) {
-    if (i === NODE_ROOT || !isNodeUnlocked(game.tree, i) || isNodeMaxed(game.tree, i)) continue;
+    if (i === NODE_ROOT || !isNodeUnlocked(game.tree, i, game.levelNumber) || isNodeMaxed(game.tree, i)) continue;
     const c = nextNodeCost(game.tree, i);
     if (c <= game.skillPoints && c < cost) {
       best = i;

@@ -3,7 +3,10 @@ import {
   BASIC_FREE_BALLS,
   BLAST_POWER_PER_LEVEL,
   BOMB_DAMAGE_MULT,
+  BALL_CLASSES,
+  type BallClassKey,
   BULK_DISCOUNT_PER_LEVEL,
+  BURN_TICKS,
   COIN_VALUE_MULT_PER_LEVEL,
   EXTRA_BALL_PER_LEVEL,
   HEAVY_DAMAGE_MULT,
@@ -15,7 +18,9 @@ import {
   type TreeNodeId,
 } from '../config/balance';
 import { formatNumber } from '../game/format';
-import { bombCooldown, bombRadius } from '../game/tree';
+import { critChance, critMult } from '../game/crit';
+import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_MIDAS, CLS_SEEKER } from '../game/economy';
+import { bombCooldown, bombRadius, computeDerived, makeDerived, type DerivedStats } from '../game/tree';
 import { STR } from '../text/strings';
 
 /** What the effect lines read from the game. */
@@ -47,7 +52,77 @@ const bombAt = (power: number, blast: number): number => damageAt(power) * BOMB_
 export const ballHpAt = (toughness: number): number => Math.round(BALL_HP * (1 + TOUGHNESS_PER_LEVEL * toughness));
 const freeBallsAt = (extra: number): number => BASIC_FREE_BALLS + EXTRA_BALL_PER_LEVEL * extra;
 
-/** Effect line "now → next" for the tree panel (spec phase 2c "Panel effect lines"). */
+/** "0.1", "0.55", "1": up to 2 decimals, trailing zeros dropped. */
+function trim2(x: number): string {
+  return String(Math.round(x * 100) / 100);
+}
+
+/** One phase 4 stat: its value from the derived stats and its unit. */
+interface Stat {
+  value(d: DerivedStats, level: number): number;
+  show(v: number): string;
+}
+
+const e4 = STR.effects;
+const pctOf = (v: number): string => e4.pct(trim2(v * 100));
+const dmg = (v: number): string => formatDamage(v);
+
+/**
+ * Phase 4 upgrade nodes: the shown value is read from the game's own formulas
+ * (computeDerived / crit.ts) at the current and the next level.
+ */
+const STATS: Partial<Record<TreeNodeId, Stat>> = {
+  critChance: { value: (_d, l) => critChance(l), show: pctOf },
+  critDamage: { value: (_d, l) => critMult(l), show: (v) => e4.times(trim2(v)) },
+  explosivePower: { value: (d) => d.explosiveSplash, show: (v) => e4.pctOfHit(trim2(v * 100)) },
+  explosiveSize: { value: (d) => d.explosiveRadius, show: (v) => e4.cells(trim2(v)) },
+  bouncySpeed: { value: (d) => d.bouncyCap, show: (v) => e4.times(trim2(v)) },
+  bouncyDamage: { value: (d) => d.classDamage[CLS_BOUNCY]!, show: dmg },
+  burnDamage: { value: (d) => d.burnFrac, show: (v) => e4.pctOfHit(trim2(v * 100)) },
+  burningToughness: { value: (d) => d.classBallHp[CLS_BURNING]!, show: (v) => String(Math.round(v)) },
+  splitRate: { value: (d) => d.splitEvery, show: (v) => e4.breaks(String(v)) },
+  miniLifespan: { value: (d) => d.miniHp, show: (v) => String(v) },
+  drillDepth: { value: (d) => d.drillDepth, show: (v) => e4.pixels(String(v)) },
+  drillToughness: { value: (d) => d.classBallHp[CLS_DRILL]!, show: (v) => String(Math.round(v)) },
+  seekerTurn: { value: (d) => d.seekerTurnDeg, show: (v) => e4.degPerSec(String(Math.round(v))) },
+  seekerDamage: { value: (d) => d.classDamage[CLS_SEEKER]!, show: dmg },
+  midasTouch: { value: (d) => d.midasCoinMult, show: (v) => e4.times(trim2(v)) },
+  midasDamage: { value: (d) => d.classDamage[CLS_MIDAS]!, show: dmg },
+};
+
+/** Class whose Unlock node this is (from BALL_CLASSES), or null. */
+function unlockedClass(id: TreeNodeId): BallClassKey | null {
+  for (const c of BALL_CLASSES) if (c.unlockNode === id) return c.key;
+  return null;
+}
+
+/** Tree levels as the game has them (allocates: only when the panel text changes). */
+function levelsOf(game: TreeTextView): Int32Array {
+  const a = new Int32Array(TREE_NODES.length);
+  for (let i = 0; i < TREE_NODES.length; i++) a[i] = game.nodeLevel(TREE_NODES[i]!.id);
+  return a;
+}
+
+function phase4Effect(game: TreeTextView, id: TreeNodeId, lv: number, maxed: boolean): string {
+  const cls = unlockedClass(id);
+  if (cls !== null) {
+    const name = STR.classNames[cls];
+    if (maxed) return e4.classUnlocked(name);
+    if (cls === 'burning') return e4.burningUnlock(BURN_TICKS);
+    return (e4.classUnlock as Partial<Record<BallClassKey, string>>)[cls] ?? e4.classUnlocked(name);
+  }
+  const st = STATS[id];
+  const label = (e4.stat as Partial<Record<TreeNodeId, string>>)[id];
+  if (!st || label === undefined) return '';
+  const levels = levelsOf(game);
+  const i = TREE_NODES.findIndex((n) => n.id === id);
+  const now = st.show(st.value(computeDerived(levels, makeDerived()), lv));
+  if (maxed) return e4.statMax(label, now);
+  levels[i] = lv + 1;
+  return e4.statLine(label, now, st.show(st.value(computeDerived(levels, makeDerived()), lv + 1)));
+}
+
+/** Effect line "now → next" for the tree panel (spec phase 2c "Panel effect lines"; phase 4 nodes from the game's formulas). */
 export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
   const e = STR.effects;
   const lv = game.nodeLevel(id);
@@ -96,5 +171,7 @@ export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
       const c = (l: number): string => bombCooldown(l).toFixed(1);
       return maxed ? e.rechargeMax(c(lv)) : e.recharge(c(lv), c(lv + 1));
     }
+    default:
+      return phase4Effect(game, id, lv, maxed);
   }
 }

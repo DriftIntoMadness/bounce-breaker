@@ -60,7 +60,7 @@ describe('save v5 format (phase 3b)', () => {
     const g = playedGame();
     expect(g.runPhase).toBe('playing');
     const s = serializeSave(g, 1234);
-    expect(s.v).toBe(5);
+    expect(s.v).toBe(6);
     expect(s.savedAt).toBe(1234);
     expect(s.coins).toBe(g.coins);
     expect(s.skillPoints).toBe(g.skillPoints);
@@ -88,7 +88,7 @@ describe('save v5 format (phase 3b)', () => {
     expect(s.stats.runsFailed).toBe(1);
     expect(s.hintWearDone).toBe(false);
     expect(s.settings).toEqual({ sound: true, shake: true, haptics: true });
-    expect(JSON.parse(saveToJson(g, 5)).v).toBe(5);
+    expect(JSON.parse(saveToJson(g, 5)).v).toBe(6);
   });
 
   it('a save made between runs has run null', () => {
@@ -321,7 +321,7 @@ describe('migration v1/v2 → v3 → v4 → v5 (criterion 28)', () => {
     const v1 = { ...v2, v: 1, level: undefined };
     const p = parseSave(JSON.stringify(v1));
     expect(p.status).toBe('ok');
-    expect(p.data!.v).toBe(5);
+    expect(p.data!.v).toBe(6);
     const h = new Game(all);
     applySave(h, p.data!);
     expect(h.nodeLevel('power')).toBe(200);
@@ -330,11 +330,11 @@ describe('migration v1/v2 → v3 → v4 → v5 (criterion 28)', () => {
     expect(h.skillPoints).toBe(0);
   });
 
-  it('migration helpers: a future v6, a missing migration, a non-increasing one', () => {
-    const v6: Migrations = { 5: (o) => ({ ...o, v: 6, renamedCoins: o.coins }) };
+  it('migration helpers: a future v7, a missing migration, a non-increasing one', () => {
+    const v7: Migrations = { 6: (o) => ({ ...o, v: 7, renamedCoins: o.coins }) };
     const g = playedGame();
     const raw = saveToJson(g, 0);
-    const p = parseSave(raw, v6, 6);
+    const p = parseSave(raw, v7, 7);
     expect(p.status).toBe('ok');
     expect(p.data!.renamedCoins).toBe(g.coins);
     expect(parseSave('{"v":1}', {}, 2).status).toBe('corrupt');
@@ -505,7 +505,7 @@ describe('migration v4 → v5 (phase 3b)', () => {
     levels[nodeIndex('power')] = 7;
     levels[nodeIndex('toughness')] = 2;
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i !== NODE_ROOT && nodeState(levels, i, Infinity) === 'affordable') cheapest = Math.min(cheapest, nextNodeCost(levels, i));
+      if (i !== NODE_ROOT && nodeState(levels, i, Infinity, Infinity) === 'affordable') cheapest = Math.min(cheapest, nextNodeCost(levels, i));
     }
     expect(few.skillPoints).toBe(cheapest);
     // No coins: no points.
@@ -521,7 +521,7 @@ describe('migration v4 → v5 (phase 3b)', () => {
     o.coins = 4321;
     const p = parseSave(JSON.stringify(o));
     expect(p.status).toBe('ok');
-    expect(p.data!.v).toBe(5);
+    expect(p.data!.v).toBe(6);
     const h = new Game(all);
     applySave(h, p.data!);
     expect(h.runPhase).toBe('playing');

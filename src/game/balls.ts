@@ -1,6 +1,9 @@
 import { MAX_BALLS } from '../config/balance';
 import { DEG, type Direction } from './direction';
 
+/** Drill memory slots per ball (a box overlaps at most 4 cells; 8 covers cells left behind on a straight line). */
+export const DRILL_MEM = 8;
+
 /**
  * All balls, stored in preallocated typed arrays (structure of arrays) so the
  * physics step never allocates. Index = purchase order (0-based).
@@ -12,7 +15,7 @@ import { DEG, type Direction } from './direction';
 export class BallPool {
   readonly capacity: number;
   count = 0;
-  /** Class id (CLS_BASIC / CLS_HEAVY). */
+  /** Class id (economy.ts CLS_*, index into BALL_CLASSES). */
   readonly cls: Uint8Array;
   readonly x: Float64Array;
   readonly y: Float64Array;
@@ -32,6 +35,19 @@ export class BallPool {
   readonly nudges: Int32Array;
   /** Ball HP left (bounces); the ball breaks at 0 (phase 2c wear). */
   readonly hp: Float32Array;
+  /** Per-ball speed factor on top of the class speed (Bouncy: grows per bounce up to its cap; 1 otherwise). */
+  readonly speedMult: Float32Array;
+  /** Splitter: pixel breaks since its last mini. */
+  readonly splitCount: Int32Array;
+  /** Drill: pixels it may still pass through; mode 0 normal, 1 drilling (inside pixels), 2 backing out (ghost until free). */
+  readonly drillLeft: Int32Array;
+  readonly drillMode: Uint8Array;
+  /** Drill: the last DRILL_MEM cells it damaged while drilling (ring, −1 = empty), so each is hit once per pass. */
+  readonly drillMem: Int32Array;
+  readonly drillHead: Uint8Array;
+  /** Seeker: current target point (grid units; NaN = none). */
+  readonly tx: Float32Array;
+  readonly ty: Float32Array;
   /** 1 = broken this step, removed by removeBroken(). */
   readonly broken: Uint8Array;
   /** How many balls are marked broken. */
@@ -53,6 +69,20 @@ export class BallPool {
     this.nudges = new Int32Array(capacity);
     this.hp = new Float32Array(capacity);
     this.broken = new Uint8Array(capacity);
+    this.speedMult = new Float32Array(capacity);
+    this.splitCount = new Int32Array(capacity);
+    this.drillLeft = new Int32Array(capacity);
+    this.drillMode = new Uint8Array(capacity);
+    this.drillMem = new Int32Array(capacity * DRILL_MEM);
+    this.drillHead = new Uint8Array(capacity);
+    this.tx = new Float32Array(capacity);
+    this.ty = new Float32Array(capacity);
+  }
+
+  /** Forgets the drill memory of ball i. */
+  clearDrillMem(i: number): void {
+    this.drillMem.fill(-1, i * DRILL_MEM, i * DRILL_MEM + DRILL_MEM);
+    this.drillHead[i] = 0;
   }
 
   clear(): void {
@@ -68,6 +98,13 @@ export class BallPool {
     this.place(i, x, y, d);
     this.nudges[i] = 0;
     this.hp[i] = hp;
+    this.speedMult[i] = 1;
+    this.splitCount[i] = 0;
+    this.drillLeft[i] = 0;
+    this.drillMode[i] = 0;
+    this.clearDrillMem(i);
+    this.tx[i] = NaN;
+    this.ty[i] = NaN;
     this.broken[i] = 0;
     return i;
   }
@@ -103,6 +140,14 @@ export class BallPool {
         this.stall[w] = this.stall[r]!;
         this.nudges[w] = this.nudges[r]!;
         this.hp[w] = this.hp[r]!;
+        this.speedMult[w] = this.speedMult[r]!;
+        this.splitCount[w] = this.splitCount[r]!;
+        this.drillLeft[w] = this.drillLeft[r]!;
+        this.drillMode[w] = this.drillMode[r]!;
+        this.drillMem.copyWithin(w * DRILL_MEM, r * DRILL_MEM, r * DRILL_MEM + DRILL_MEM);
+        this.drillHead[w] = this.drillHead[r]!;
+        this.tx[w] = this.tx[r]!;
+        this.ty[w] = this.ty[r]!;
       }
       w++;
     }
@@ -120,6 +165,7 @@ export class BallPool {
     this.sy[i] = d.sy;
     this.setAngle(i, d.angleDeg);
     this.stall[i] = 0;
+    this.drillMode[i] = 0;
   }
 
   setAngle(i: number, angleDeg: number): void {

@@ -64,7 +64,7 @@ describe('fresh state (phase 2c criterion 3)', () => {
     expect(g.coins).toBe(0);
     expect(g.skillPoints).toBe(0);
     expect(g.totalBalls).toBe(0);
-    expect(g.ballsAlive).toEqual({ basic: 0, heavy: 0 });
+    expect(g.ballsAlive).toMatchObject({ basic: 0, heavy: 0, explosive: 0, bouncy: 0, burning: 0 });
     expect(g.nextPrice('basic')).toBe(0);
     expect(g.nextPrice('heavy')).toBeNull();
     expect(g.run.freeLeft).toBe(1);
@@ -154,7 +154,7 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     expect(g.summon()).toBe('bought');
     expect(g.coins).toBe(0);
     expect(g.run.freeLeft).toBe(1);
-    expect(g.ballsAlive).toEqual({ basic: 0, heavy: 1 });
+    expect(g.ballsAlive).toMatchObject({ basic: 0, heavy: 1 });
     expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 1, 1));
   });
 

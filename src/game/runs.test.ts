@@ -91,6 +91,7 @@ describe('ball wear (criteria 4, 5)', () => {
   it('a heavy ball plowing through 3 pixels it breaks loses 3 × HEAVY_WEAR_MULT', () => {
     const g = makeGame(20, 12, 1, 1, [[8, 5], [9, 5], [10, 5]], 1);
     g.setTier(1);
+    g.board.special.fill(0); // phase 4: no special pixels (a ball pixel would spawn a second ball)
     g.tree[NODE_POWER] = 20;
     g.refreshDerived();
     // HP 1 base scaled to the tier budget: make sure heavy damage breaks each in one hit.
@@ -420,7 +421,7 @@ describe('maps for tiers (criterion 24)', () => {
 });
 
 describe('bots', () => {
-  it('run bot: bomb first, then up to 10 summons per tick, free balls first, cheaper class', () => {
+  it('run bot: up to 10 summons per tick, free balls first, cheaper class, then the bomb (balls alive)', () => {
     const g = blockGame(1);
     g.tree[NODE_POWER] = 5;
     g.tree[NODE_BOMB_UNLOCK] = 1;
@@ -444,7 +445,7 @@ describe('bots', () => {
     g.coins = 0;
     let want = -1;
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i === NODE_ROOT || nodeState(g.tree, i, g.skillPoints) !== 'affordable') continue;
+      if (i === NODE_ROOT || nodeState(g.tree, i, g.skillPoints, g.levelNumber) !== 'affordable') continue;
       if (want < 0 || nextNodeCost(g.tree, i) < nextNodeCost(g.tree, want)) want = i;
     }
     expect(want).toBeGreaterThanOrEqual(0);

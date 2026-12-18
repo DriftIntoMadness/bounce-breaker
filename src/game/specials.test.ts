@@ -1,0 +1,337 @@
+// [LOGIC B] Special pixels (phase 4 §2).
+import { describe, expect, it } from 'vitest';
+import {
+  GOLD_COIN_MULT,
+  MAX_BALLS,
+  SPECIAL_BALL_MAX,
+  SPECIAL_BALL_MIN,
+  SPECIAL_BOMB_FRACTION,
+  SPECIAL_GOLD_FRACTION,
+  SPECIAL_GOLD_MIN,
+  SPECIAL_START_CLEAR,
+  TUTORIAL_SPECIAL_BALLS,
+  TUTORIAL_SPECIAL_GOLD,
+} from '../config/balance';
+import { Board } from './board';
+import { botTurn, makeBotAction } from './bot';
+import { CLS_BASIC, pixelCoins } from './economy';
+import { Game } from './game';
+import { loadLevelPictures } from './levels';
+import { applySave, parseSave, saveToJson } from './save';
+import {
+  BlastQueue,
+  placeSpecials,
+  SPECIAL_BALL,
+  SPECIAL_BOMB,
+  SPECIAL_FX_CAPACITY,
+  SPECIAL_GOLD,
+  SPECIAL_NONE,
+  specialCandidate,
+} from './specials';
+import { makeGame } from './testing';
+
+const all = loadLevelPictures();
+
+function countKinds(b: Board): [number, number, number] {
+  let ball = 0;
+  let gold = 0;
+  let bomb = 0;
+  for (let i = 0; i < b.special.length; i++) {
+    const k = b.special[i];
+    if (k === SPECIAL_BALL) ball++;
+    else if (k === SPECIAL_GOLD) gold++;
+    else if (k === SPECIAL_BOMB) bomb++;
+  }
+  return [ball, gold, bomb];
+}
+
+/** Tier-1 game on a 20 × 20 frame with a solid block (no specials placed by hand yet). */
+function blockGame(hp = 10): Game {
+  const px: Array<[number, number]> = [];
+  for (let r = 1; r < 18; r++) for (let c = 10; c < 19; c++) px.push([c, r]);
+  const g = makeGame(20, 20, 3, 10, px, hp);
+  g.setTier(1);
+  g.setWear(false);
+  g.board.special.fill(SPECIAL_NONE);
+  return g;
+}
+
+describe('placement', () => {
+  it('is deterministic per (mapId, tier) and independent of the game state', () => {
+    for (const pic of all) {
+      const a = new Board(pic);
+      const b = new Board(pic);
+      for (const tier of [0, 1, 4, 7, 30]) {
+        placeSpecials(a, tier);
+        placeSpecials(b, tier);
+        expect(Array.from(a.special)).toEqual(Array.from(b.special));
+      }
+    }
+    const b = new Board(all[1]!);
+    placeSpecials(b, 1);
+    const t1 = Array.from(b.special);
+    placeSpecials(b, 2);
+    expect(Array.from(b.special)).not.toEqual(t1);
+  });
+
+  it('counts: tutorial 1 ball + 1 gold; tier ≥ 1 ball 3–5, gold ≈ 0.5% (≥ 1), bomb pixels only from Level 2', () => {
+    const tut = new Board(all.find((p) => p.id === 'p0')!);
+    placeSpecials(tut, 0);
+    expect(countKinds(tut)).toEqual([TUTORIAL_SPECIAL_BALLS, TUTORIAL_SPECIAL_GOLD, 0]);
+    for (const pic of all) {
+      if (pic.id === 'p0') continue;
+      const b = new Board(pic);
+      placeSpecials(b, 1);
+      const [ball, gold, bomb] = countKinds(b);
+      expect(ball).toBeGreaterThanOrEqual(SPECIAL_BALL_MIN);
+      expect(ball).toBeLessThanOrEqual(SPECIAL_BALL_MAX);
+      expect(gold).toBe(Math.max(SPECIAL_GOLD_MIN, Math.round(SPECIAL_GOLD_FRACTION * pic.pixelCount)));
+      expect(bomb).toBe(0);
+      placeSpecials(b, 4); // Level 2
+      expect(countKinds(b)[2]).toBe(Math.round(SPECIAL_BOMB_FRACTION * pic.pixelCount));
+    }
+  });
+
+  it('only on pixels, never on the outer ring, never near the start cell', () => {
+    for (const pic of all) {
+      const b = new Board(pic);
+      for (const tier of [0, 4, 31]) {
+        placeSpecials(b, tier);
+        for (let i = 0; i < b.special.length; i++) {
+          if (b.special[i] === SPECIAL_NONE) continue;
+          const c = i % b.width;
+          const r = (i / b.width) | 0;
+          expect(specialCandidate(b, c, r)).toBe(true);
+          expect(b.maxHp[i]).toBeGreaterThan(0);
+          expect(Math.max(Math.abs(c - pic.startCol), Math.abs(r - pic.startRow))).toBeGreaterThan(SPECIAL_START_CLEAR);
+        }
+      }
+    }
+  });
+
+  it('every run start places them; a reload of a run in progress recomputes them (broken ones stay gone)', () => {
+    const g = new Game(all);
+    g.setTier(4);
+    const placed = Array.from(g.board.special);
+    expect(placed.some((k) => k !== SPECIAL_NONE)).toBe(true);
+    const i = placed.findIndex((k) => k === SPECIAL_GOLD);
+    g.summon();
+    g.hitCell(i, 1e15);
+    expect(g.board.special[i]).toBe(SPECIAL_NONE);
+    const h = new Game(all);
+    applySave(h, parseSave(saveToJson(g, 0)).data!);
+    expect(h.runPhase).toBe('playing');
+    expect(h.board.hp[i]).toBe(0);
+    for (let k = 0; k < placed.length; k++) if (k !== i && h.board.hp[k]! > 0) expect(h.board.special[k]).toBe(placed[k]);
+  });
+
+  it('the bots and sim stay deterministic with specials (same seed, same result)', () => {
+    const run = (): number[] => {
+      const g = new Game(all);
+      g.setTier(4);
+      const a = makeBotAction();
+      let t = 0;
+      while (g.tier < 6 && t < 120 * 60 * 15) {
+        if (t % 60 === 0 || g.runPhase === 'summary') botTurn(g, a);
+        g.step();
+        t++;
+      }
+      return [g.tier, g.skillPoints, g.stats.runs, g.steps, g.specialFx.head, g.stats.coinsEarned];
+    };
+    const r = run();
+    expect(r[4]).toBeGreaterThan(0);
+    expect(run()).toEqual(r);
+  });
+});
+
+describe('gold pixel', () => {
+  it('pays GOLD_COIN_MULT × its coins; the "+X" pop-up shows that; special effect written', () => {
+    const g = blockGame();
+    const i = 5 * 20 + 14;
+    g.board.special[i] = SPECIAL_GOLD;
+    const c0 = g.coins;
+    g.hitCell(i, 1e9);
+    const expected = pixelCoins(g.board.maxHp[i]!, g.derived.coinMult) * GOLD_COIN_MULT;
+    expect(g.coins - c0).toBeCloseTo(expected, 6);
+    expect(g.coinFx.amount[(g.coinFx.head - 1) % 128]).toBeCloseTo(expected, 6);
+    expect(g.specialFx.head).toBe(1);
+    expect(g.specialFx.kind[0]).toBe(SPECIAL_GOLD);
+    expect(g.specialFx.x[0]).toBe(14.5);
+    expect(g.specialFx.y[0]).toBe(5.5);
+    expect(g.board.special[i]).toBe(SPECIAL_NONE);
+  });
+
+  it('partial hits also pay × GOLD_COIN_MULT', () => {
+    const g = blockGame(10);
+    const i = 5 * 20 + 14;
+    const j = 6 * 20 + 14;
+    g.board.special[i] = SPECIAL_GOLD;
+    const c0 = g.coins;
+    g.hitCell(i, 1);
+    const gold = g.coins - c0;
+    g.hitCell(j, 1);
+    const plain = g.coins - c0 - gold;
+    expect(gold).toBeCloseTo(plain * GOLD_COIN_MULT, 9);
+  });
+});
+
+describe('ball pixel', () => {
+  it('spawns one free Basic ball at the cell after the physics; no price, no coins spent', () => {
+    const g = blockGame();
+    g.summon();
+    const i = 5 * 20 + 10;
+    g.board.special[i] = SPECIAL_BALL;
+    const bought = g.stats.ballsBought;
+    const coins = g.coins;
+    g.hitCell(i, 1e9);
+    expect(g.totalBalls).toBe(1); // queued, not inside the physics loop
+    g.step();
+    expect(g.totalBalls).toBe(2);
+    expect(g.ballsAlive.basic).toBe(2);
+    expect(g.balls.cls[1]).toBe(CLS_BASIC);
+    expect(g.balls.hp[1]).toBe(g.newBallHp);
+    expect(Math.abs(g.balls.x[1]! - 10.5)).toBeLessThan(0.2);
+    expect(Math.abs(g.balls.y[1]! - 5.5)).toBeLessThan(0.2);
+    expect(g.stats.ballsBought).toBe(bought);
+    expect(g.run.boughtBasic).toBe(0);
+    expect(g.coins).toBeGreaterThanOrEqual(coins);
+    expect(g.specialBallsSpawned).toBe(1);
+    expect(g.specialFx.kind[0]).toBe(SPECIAL_BALL);
+  });
+
+  it('counts toward MAX_BALLS: no spawn when full', () => {
+    const g = blockGame();
+    g.setBallCounts(MAX_BALLS, 0);
+    const i = 5 * 20 + 10;
+    g.board.special[i] = SPECIAL_BALL;
+    g.hitCell(i, 1e9);
+    g.step();
+    expect(g.totalBalls).toBeLessThanOrEqual(MAX_BALLS);
+    expect(g.specialBallsSpawned).toBe(0);
+  });
+
+  it('a ball pixel broken by the collapse also spawns (while playing)', () => {
+    const g = blockGame(1);
+    g.summon();
+    const hp = g.board.hp;
+    let kept = 0;
+    let last = -1;
+    for (let i = 0; i < hp.length; i++) {
+      if (!(hp[i]! > 0)) continue;
+      if (kept < g.board.collapseAt && i % 20 >= 10 && i % 20 < 19 && i < 18 * 20) {
+        kept++;
+        last = i;
+      } else hp[i] = 0;
+    }
+    g.board.loadHp(Float64Array.from(hp));
+    g.board.special[last] = SPECIAL_BALL;
+    expect(g.collapsing).toBe(true);
+    let n = 0;
+    while (g.board.hp[last]! > 0 && n < 10000) {
+      g.step();
+      n++;
+    }
+    if (g.runPhase === 'playing') expect(g.specialBallsSpawned).toBe(1);
+    expect(g.specialFx.head).toBe(1);
+  });
+});
+
+describe('bomb pixel', () => {
+  it("deals the breaking hit's damage to its 8 neighbours", () => {
+    const g = blockGame(100);
+    const c = 14;
+    const r = 8;
+    const i = r * 20 + c;
+    g.board.special[i] = SPECIAL_BOMB;
+    const max = g.board.maxHp[i]!;
+    const d = 0.3 * max;
+    g.board.hp[i] = d / 2;
+    g.hitCell(i, d);
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const j = (r + dr) * 20 + c + dc;
+        if (j === i) expect(g.board.hp[j]).toBe(0);
+        else expect(g.board.hp[j]).toBeCloseTo(max - d, 9);
+      }
+    }
+    expect(g.board.hp[(r + 2) * 20 + c]).toBe(max);
+    expect(g.specialFx.kind[0]).toBe(SPECIAL_BOMB);
+  });
+
+  it('chains into other bomb pixels it breaks', () => {
+    const g = blockGame(5);
+    const a = 8 * 20 + 12;
+    const b = 8 * 20 + 13;
+    g.board.special[a] = SPECIAL_BOMB;
+    g.board.special[b] = SPECIAL_BOMB;
+    const max = g.board.maxHp[a]!;
+    g.hitCell(a, max); // breaks a; a's blast breaks b; b's blast breaks b's neighbours
+    expect(g.board.hp[b]).toBe(0);
+    expect(g.board.hp[8 * 20 + 14]).toBe(0); // only a neighbour of b
+    expect(g.board.hp[8 * 20 + 15]).toBe(max);
+    expect(g.specialFx.head).toBe(2);
+  });
+
+  it('a whole board of bomb pixels chains to the end without recursion or overflow', () => {
+    const g = blockGame(1);
+    g.summon();
+    for (let i = 0; i < g.board.special.length; i++) if (g.board.hp[i]! > 0) g.board.special[i] = SPECIAL_BOMB;
+    const start = 8 * 20 + 14;
+    g.hitCell(start, g.board.maxHp[start]!);
+    expect(g.pixelsLeft).toBe(20); // only the separate filler row (row 19) is left
+    expect(g.specialFx.head).toBe(17 * 9);
+    expect(g.specialFx.head).toBeGreaterThan(SPECIAL_FX_CAPACITY);
+  });
+
+  it('BlastQueue is a bounded FIFO', () => {
+    const q = new BlastQueue(2);
+    expect(q.push(1, 1)).toBe(true);
+    expect(q.push(2, 1)).toBe(true);
+    expect(q.push(3, 1)).toBe(false);
+    expect(q.peekCell()).toBe(1);
+    q.pop();
+    expect(q.peekCell()).toBe(2);
+    q.pop();
+    expect(q.size).toBe(0);
+  });
+});
+
+describe('ball pixel on the clearing step (edge case)', () => {
+  it('spawns nothing, does not crash, and no queued spawn leaks into the next run', () => {
+    const g = blockGame();
+    g.summon();
+    const live: number[] = [];
+    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) live.push(i);
+    const last = live.pop()!;
+    for (const i of live) g.hitCell(i, 1e15);
+    g.board.special[last] = SPECIAL_BALL;
+    const balls = g.totalBalls;
+    g.hitCell(last, 1e15); // clears the picture: won-banner, spawn queued
+    expect(g.runPhase).toBe('won-banner');
+    let n = 0;
+    while (g.runPhase !== 'summary' && n < 10000) {
+      g.step();
+      n++;
+    }
+    expect(g.specialBallsSpawned).toBe(0);
+    expect(g.totalBalls).toBe(0);
+    expect(balls).toBe(1);
+    g.startRun();
+    for (let k = 0; k < 10; k++) g.step();
+    expect(g.totalBalls).toBe(0);
+    expect(g.specialBallsSpawned).toBe(0);
+  });
+
+  it('queued then a fresh run starts before the next step: nothing leaks', () => {
+    const g = blockGame();
+    g.summon();
+    const i = 5 * 20 + 10;
+    g.board.special[i] = SPECIAL_BALL;
+    g.hitCell(i, 1e15);
+    g.endRunNow();
+    g.startRun();
+    g.step();
+    expect(g.totalBalls).toBe(0);
+    expect(g.specialBallsSpawned).toBe(0);
+  });
+});

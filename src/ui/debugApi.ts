@@ -185,6 +185,8 @@ export interface DebugApi {
   // fx (effects engineer) – begin
   /** Effect counters (particles, breaks/hits seen, shake, cracks); the renderer updates this object in place. */
   fx: FxStats;
+  /** Adds n living balls of class id `cls` at the start cell with full HP, then regroups (e2e of the class looks). */
+  fxAddBalls(cls: number, n: number): void;
   // fx – end
   ballsSnapshot(): BallSnapshot[];
   /** HP left of every living ball (allocates; tests only). */
@@ -297,6 +299,10 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     // phase 3 UI – end
     // fx (effects engineer) – begin
     fx: fxStats,
+    fxAddBalls: (cls, n) => {
+      for (let i = 0; i < n; i++) game.addLoadedBall(cls, game.newBallHpFor(cls));
+      game.regroup();
+    },
     // fx – end
     ballsSnapshot: () => game.ballsSnapshot(),
     ballHpLeft: () => Array.from(game.balls.hp.subarray(0, game.balls.count)),

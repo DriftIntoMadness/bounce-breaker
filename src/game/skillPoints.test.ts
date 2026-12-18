@@ -54,7 +54,7 @@ describe('runPoints (points formula)', () => {
     const levels = freshTreeLevels();
     let cheapest = Infinity;
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i !== NODE_ROOT && nodeState(levels, i, Infinity) === 'affordable') cheapest = Math.min(cheapest, nextNodeCost(levels, i));
+      if (i !== NODE_ROOT && nodeState(levels, i, Infinity, Infinity) === 'affordable') cheapest = Math.min(cheapest, nextNodeCost(levels, i));
     }
     expect(TUTORIAL_POINTS).toBeGreaterThanOrEqual(cheapest);
   });

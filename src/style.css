@@ -1096,3 +1096,69 @@ button {
 .node.unaffordable .node-cost {
   color: #3f8ea3;
 }
+
+/* Phase 4: the skill tree in branches (core, coins, Bomb, Crit, one per ball class), scrolled vertically. */
+.tree-section {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: rgba(58, 46, 88, 0.28);
+  border: 1px solid #2f2647;
+}
+.tree-section-title {
+  height: 24px;
+  line-height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.tree-area {
+  margin: 0;
+  align-self: flex-start;
+}
+/* "Reach Level N": the lock stands out a little more than "Needs …". */
+.node.level-lock .node-needs {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+/* Phase 4: class picker above Summon: one chip per unlocked ball class, scrolled sideways. */
+.class-picker {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  gap: 8px;
+  padding-top: 10px; /* NEW_BADGE_ROOM in hud.ts: the "NEW" badge pokes above its chip */
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.class-picker::-webkit-scrollbar {
+  display: none;
+}
+.class-picker .chip {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+}
+.class-picker .chip-new {
+  top: -9px;
+  right: 4px;
+}
+.chip-dot {
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25);
+}

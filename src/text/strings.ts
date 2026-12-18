@@ -4,7 +4,7 @@
  * (docs/text/strings-draft.md). Numbers come in already formatted by
  * formatNumber() where they are coins or prices.
  */
-import type { TreeNodeId } from '../config/balance';
+import type { BallClassKey, TreeNodeId } from '../config/balance';
 
 /** Map display names keyed by picture id (src/levels). Max 14 characters. */
 const MAP_NAMES: Readonly<Record<string, string>> = {
@@ -52,7 +52,21 @@ export const STR = {
   free: 'FREE',
   max: 'MAX',
   newLabel: 'NEW',
-  classNames: { basic: 'Basic', heavy: 'Heavy' } as const,
+  /** Ball class names (phase 4), keyed by BALL_CLASSES key; also the skill tree branch names of the classes. */
+  classNames: {
+    basic: 'Basic',
+    heavy: 'Heavy',
+    explosive: 'Explosive',
+    bouncy: 'Bouncy',
+    burning: 'Burning',
+    splitter: 'Splitter',
+    drill: 'Drill',
+    seeker: 'Seeker',
+    midas: 'Midas',
+    mini: 'Mini',
+  } satisfies Record<BallClassKey, string>,
+  /** Aria label of the class picker row above Summon (phase 4). */
+  classPicker: 'Ball type',
 
   /** Display name of a map by picture id (falls back to the id). */
   mapName: (id: string): string => MAP_NAMES[id] ?? id,
@@ -116,6 +130,10 @@ export const STR = {
   close: 'Close',
   level: (n: number): string => `Lv ${n}`,
   needs: (parentName: string): string => `Needs ${parentName}`,
+  /** Lock label of a node that needs a higher level reached (phase 4): "Reach Level 5". */
+  reachLevel: (level: number): string => `Reach Level ${level}`,
+  /** Skill tree branch headers (phase 4); ball class branches use classNames. */
+  branchNames: { core: 'Ball', economy: 'Coins', bomb: 'Bomb', crit: 'Crit' } as const,
   owned: 'Owned',
   buy: 'Buy',
   cost: (cost: string): string => `Cost ${cost}`,
@@ -135,6 +153,29 @@ export const STR = {
     blastPower: 'Blast Power',
     blastRadius: 'Blast Radius',
     recharge: 'Recharge',
+    critChance: 'Crit Chance',
+    critDamage: 'Crit Damage',
+    explosiveUnlock: 'Explosive Balls',
+    explosivePower: 'Explosive Power',
+    explosiveSize: 'Explosive Size',
+    bouncyUnlock: 'Bouncy Balls',
+    bouncySpeed: 'Top Speed',
+    bouncyDamage: 'Bouncy Damage',
+    burningUnlock: 'Burning Balls',
+    burnDamage: 'Burn Damage',
+    burningToughness: 'Burning Toughness',
+    splitterUnlock: 'Splitter Balls',
+    splitRate: 'Split Rate',
+    miniLifespan: 'Mini Lifespan',
+    drillUnlock: 'Drill Balls',
+    drillDepth: 'Drill Depth',
+    drillToughness: 'Drill Toughness',
+    seekerUnlock: 'Seeker Balls',
+    seekerTurn: 'Seeker Turning',
+    seekerDamage: 'Seeker Damage',
+    midasUnlock: 'Midas Balls',
+    midasTouch: 'Midas Touch',
+    midasDamage: 'Midas Damage',
   } satisfies Record<TreeNodeId, string>,
 
   /** Effect lines; numbers come in formatted (treeText.ts). */
@@ -165,5 +206,45 @@ export const STR = {
     blastRadiusMax: (now: string): string => `Blast radius ${now}`,
     recharge: (now: string, next: string): string => `Recharge ${now}s → ${next}s`,
     rechargeMax: (now: string): string => `Recharge ${now}s`,
+    /** Phase 4 upgrade lines: "<label> <now> → <next>", at max "<label> <now>"; labels in `stat`. */
+    statLine: (label: string, now: string, next: string): string => `${label} ${now} → ${next}`,
+    statMax: (label: string, now: string): string => `${label} ${now}`,
+    stat: {
+      critChance: 'Crit chance',
+      critDamage: 'Crit damage',
+      explosivePower: 'Splash damage',
+      explosiveSize: 'Splash radius',
+      bouncySpeed: 'Top speed',
+      bouncyDamage: 'Bouncy damage',
+      burnDamage: 'Burn per tick',
+      burningToughness: 'Burning ball HP',
+      splitRate: 'Mini ball every',
+      miniLifespan: 'Mini ball HP',
+      drillDepth: 'Drills through',
+      drillToughness: 'Drill ball HP',
+      seekerTurn: 'Turning',
+      seekerDamage: 'Seeker damage',
+      midasTouch: 'Midas coins',
+      midasDamage: 'Midas damage',
+    } satisfies Partial<Record<TreeNodeId, string>>,
+    /** Units of the phase 4 stats (numbers come in formatted). */
+    pct: (n: string): string => `${n}%`,
+    times: (n: string): string => `×${n}`,
+    pctOfHit: (n: string): string => `${n}% of hit`,
+    cells: (n: string): string => `${n} cells`,
+    breaks: (n: string): string => `${n} breaks`,
+    pixels: (n: string): string => `${n} pixels`,
+    degPerSec: (n: string): string => `${n}°/s`,
+    /** Unlock node lines of the ball classes (phase 4). */
+    classUnlock: {
+      explosive: 'Unlocks Explosive balls: every hit splashes the pixels around it',
+      bouncy: "Unlocks Bouncy balls: speed up with every bounce, the frame doesn't wear them",
+      splitter: 'Unlocks Splitter balls: breaking pixels spawns mini balls',
+      drill: 'Unlocks Drill balls: after a wall bounce they drill straight through pixels',
+      seeker: 'Unlocks Seeker balls: they steer toward the nearest pixels',
+      midas: 'Unlocks Midas balls: less damage, but pixels they hit pay more coins',
+    } satisfies Partial<Record<BallClassKey, string>>,
+    burningUnlock: (ticks: number): string => `Unlocks Burning balls: less HP, but every pixel they hit burns ${ticks} times`,
+    classUnlocked: (name: string): string => `${name} balls unlocked`,
   },
 } as const;

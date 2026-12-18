@@ -1,14 +1,14 @@
 import { HP_EPSILON, MAX_BALLS, MAX_TIER, TIERS_PER_MAP, TREE_NODES, V4_COINS_PER_CLEAR_BUDGETS } from '../config/balance';
-import { runPoints } from './economy';
+import { BUYABLE_CLASSES, CLASS_COUNT, classId, CLS_MINI, runPoints } from './economy';
 import type { BallClass } from './economy';
 import type { BetweenRunsScreen, Game, GameStats, LastRunResult } from './game';
-import { budget } from './tiers';
+import { budget, levelNumber } from './tiers';
 import { freshTreeLevels, isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeIndex } from './tree';
 
 /** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** Where the save JSON lives. Phase 2: localStorage; phase 5: Capacitor Preferences; phase 6: cloud. */
 export interface SaveStore {
@@ -74,7 +74,7 @@ export class MemorySaveStore implements SaveStore {
   }
 }
 
-/** The run in progress (save v4/v5), or null between runs. */
+/** The run in progress (save v4–v6), or null between runs. */
 export interface SavedRun {
   mapId: string;
   tier: number;
@@ -83,7 +83,9 @@ export interface SavedRun {
   freeLeft: number;
   boughtBasic: number;
   boughtHeavy: number;
-  /** [class id, ball HP left] per living ball. */
+  /** v6: paid balls bought this run per class id (index = id); missing (v5) = from boughtBasic / boughtHeavy. */
+  bought?: number[];
+  /** [class id, ball HP left] per living ball (v6: any class id; a locked or unknown class loads as Basic). */
   balls: Array<[number, number]>;
   bombCooldown: number;
   /** The run's first ball was launched (auto speed-up clock running). */
@@ -93,11 +95,14 @@ export interface SavedRun {
 }
 
 /**
- * Save format version 5 (docs/specs/phase3b-skill-points.md): per-run coins
- * (only meaningful with a run in progress) and persistent skill points.
+ * Save format version 6 (phase 4, docs/specs/phase4-content.md §5): v5
+ * (docs/specs/phase3b-skill-points.md: per-run coins, persistent skill points)
+ * + new class tree nodes (missing = 0), `selected` may be any buyable class,
+ * `run.bought` per class, run balls of any class, `lastRun.endedByPlayer`,
+ * `screen` hint. Burns, special pixels and fx are not saved.
  */
-export interface SaveDataV5 {
-  v: 5;
+export interface SaveDataV6 {
+  v: 6;
   savedAt: number;
   /** Coins of the run in progress (a fresh run starts at RUN_START_COINS anyway). */
   coins: number;
@@ -109,6 +114,7 @@ export interface SaveDataV5 {
   best: number;
   tree: Record<string, number>;
   run: SavedRun | null;
+  /** Any buyable class key; unknown or locked = basic. */
   selected: BallClass;
   seenHeavy: boolean;
   hintDone: boolean;
@@ -152,7 +158,7 @@ function parseLastRun(o: unknown): LastRunResult | null {
  * applied, run null, its skill points credited), so loading it shows the
  * summary. Coins already hold everything earned.
  */
-export function serializeSave(game: Game, now: number): SaveDataV5 {
+export function serializeSave(game: Game, now: number): SaveDataV6 {
   const tree: Record<string, number> = {};
   for (let i = 0; i < TREE_NODES.length; i++) if (i !== NODE_ROOT) tree[TREE_NODES[i]!.id] = game.tree[i]!;
   const coins = game.coins;
@@ -187,7 +193,8 @@ export function serializeSave(game: Game, now: number): SaveDataV5 {
   } else if (phase === 'playing') {
     const b = game.balls;
     const balls: Array<[number, number]> = [];
-    for (let i = 0; i < b.count; i++) balls.push([b.cls[i]!, b.hp[i]!]);
+    // Mini balls (splitter children) are not saved: they are short-lived bonus balls.
+    for (let i = 0; i < b.count; i++) if (b.cls[i] !== CLS_MINI) balls.push([b.cls[i]!, b.hp[i]!]);
     const r = game.run;
     run = {
       mapId: game.mapId,
@@ -197,6 +204,7 @@ export function serializeSave(game: Game, now: number): SaveDataV5 {
       freeLeft: r.freeLeft,
       boughtBasic: r.boughtBasic,
       boughtHeavy: r.boughtHeavy,
+      bought: Array.from(r.bought),
       balls,
       bombCooldown: game.bomb.active ? 0 : game.bomb.cooldown,
       launched: r.launched,
@@ -209,7 +217,7 @@ export function serializeSave(game: Game, now: number): SaveDataV5 {
     if (phase === 'fail-banner') stats.runsFailed++;
   }
   return {
-    v: 5,
+    v: 6,
     savedAt: now,
     coins,
     skillPoints,
@@ -271,6 +279,9 @@ const MIGRATIONS: Migrations = {
   3: (o) => migrateV3(o),
   // v4 → v5 (phase 3b): skill points = a fair conversion of the v4 coins (see migrateV4).
   4: (o) => migrateV4(o),
+  // v5 → v6 (phase 4): lossless. New tree nodes default to 0, run.bought is rebuilt from boughtBasic/boughtHeavy,
+  // lastRun.endedByPlayer missing = false, screen missing = 'summary' (applySave handles every default).
+  5: (o) => ({ ...o, v: 6 }),
 };
 
 /**
@@ -288,14 +299,14 @@ export function migrateV4(o: Obj): Obj {
   if (coins > 0) {
     const clears = coins / (V4_COINS_PER_CLEAR_BUDGETS * budget(tier));
     points = Math.round(runPoints(tier, 100, true) * clears);
-    points = Math.max(points, cheapestNodeCost(o.tree));
+    points = Math.max(points, cheapestNodeCost(o.tree, levelNumber(tier)));
   }
   const lastRun = isObj(o.lastRun) ? { ...o.lastRun, pointsEarned: 0, pointsAfter: points } : null;
   return { ...o, v: 5, coins, skillPoints: points, lastRun };
 }
 
-/** Cheapest next level among the buyable nodes of a saved tree record (levels clamped); 0 if none. */
-function cheapestNodeCost(tree: unknown): number {
+/** Cheapest next level among the buyable nodes of a saved tree record (levels clamped) at a level reached; 0 if none. */
+function cheapestNodeCost(tree: unknown, reachedLevel: number): number {
   const levels = freshTreeLevels();
   const rec = isObj(tree) ? tree : {};
   for (const id of Object.keys(rec)) {
@@ -305,7 +316,7 @@ function cheapestNodeCost(tree: unknown): number {
   }
   let best = 0;
   for (let i = 0; i < NODE_COUNT; i++) {
-    if (i === NODE_ROOT || !isNodeUnlocked(levels, i) || isNodeMaxed(levels, i)) continue;
+    if (i === NODE_ROOT || !isNodeUnlocked(levels, i, reachedLevel) || isNodeMaxed(levels, i)) continue;
     const c = nextNodeCost(levels, i);
     if (best === 0 || c < best) best = c;
   }
@@ -404,7 +415,7 @@ function bool(x: unknown): boolean {
 }
 
 /**
- * Second half of the loading rules (save v5): puts a parsed save into
+ * Second half of the loading rules (save v6): puts a parsed save into
  * `game`, field by field. Missing or bad fields take fresh defaults; unknown
  * tree ids are ignored; levels clamped to 0..max; a run whose tier, map or
  * hp length does not match is dropped with its coins (skill points kept). Run null: tier 0 starts
@@ -432,7 +443,11 @@ export function applySave(game: Game, data: Obj): void {
   game.bestProgress = Math.min(100, nonNeg(data.best));
 
   game.selected = 'basic';
-  if (data.selected === 'heavy') game.select('heavy');
+  // v6: any unlocked buyable class (select() refuses locked ones; unknown keys stay basic).
+  if (typeof data.selected === 'string') {
+    const c = classId(data.selected);
+    if (c >= 0 && BUYABLE_CLASSES.includes(c)) game.select(data.selected as BallClass);
+  }
   game.seenHeavy = bool(data.seenHeavy);
   game.hintWearDone = bool(data.hintWearDone);
   game.hint90Done = bool(data.hint90Done);
@@ -499,15 +514,22 @@ export function applySave(game: Game, data: Obj): void {
   const r = game.run;
   r.earned = Math.max(nonNeg(run.earned), 0);
   r.freeLeft = Math.min(game.derived.freeBalls, Math.floor(nonNeg(run.freeLeft)));
-  r.boughtBasic = Math.floor(nonNeg(run.boughtBasic));
-  r.boughtHeavy = Math.floor(nonNeg(run.boughtHeavy));
+  const bought = Array.isArray(run.bought) ? run.bought : [];
+  for (let c = 0; c < CLASS_COUNT; c++) r.bought[c] = Math.floor(nonNeg(bought[c]));
+  if (!Array.isArray(run.bought)) {
+    // v5 run: only Basic / Heavy existed.
+    r.boughtBasic = Math.floor(nonNeg(run.boughtBasic));
+    r.boughtHeavy = Math.floor(nonNeg(run.boughtHeavy));
+  }
   const balls = Array.isArray(run.balls) ? run.balls : [];
-  const maxHp = game.newBallHp;
   let added = 0;
   for (const b of balls) {
     if (added >= MAX_BALLS) break;
     if (!Array.isArray(b)) continue;
-    const cls = b[0] === 1 && game.derived.heavyUnlocked ? 1 : 0;
+    // A class that is unknown, not sold (mini) or locked loads as Basic.
+    const raw = b[0];
+    const cls = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < CLASS_COUNT && game.derived.classUnlocked[raw] === 1 ? raw : 0;
+    const maxHp = game.newBallHpFor(cls);
     const left = Math.max(1, Math.min(maxHp, Math.round(num(b[1], maxHp))));
     game.addLoadedBall(cls, left);
     added++;

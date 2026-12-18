@@ -1,4 +1,4 @@
-import { TREE_NODES, type TreeNodeId } from '../config/balance';
+import { BALL_CLASSES, type BallClassKey, TREE_NODES, type TreeNodeDef, type TreeNodeId } from '../config/balance';
 import { formatNumber } from '../game/format';
 import type { NodeState } from '../game/tree';
 import { STR } from '../text/strings';
@@ -11,44 +11,172 @@ export interface TreeScreenView extends TreeTextView {
   /** Skill points: pay the tree (phase 3b). */
   readonly skillPoints: number;
   readonly tier: number;
+  /** Highest level reached (phase 4 "Reach Level N" locks). */
+  readonly levelNumber: number;
   nodeState(id: string): NodeState;
   nodeCost(id: string): number;
 }
 
+// ------------------------------------------------------------ layout (pure, phase 4)
+
+/** Grid columns of the tree area (fits 360 CSS px). */
+export const TREE_COLS = 4;
+export const COL_W = 84;
+export const NODE_W = 80;
+export const NODE_H = 78;
+export const ROW_H = 90;
+/** Branch header strip above a branch's nodes. */
+export const HEADER_H = 24;
+/** Gap between branches on one shelf, and between shelves. */
+export const SECTION_GAP = 4;
+export const SHELF_GAP = 12;
+const PAD = 6;
+
+/** Branch key: 'core' | 'economy' | 'bomb' | 'crit' | a ball class key (Heavy, Explosive, ...). */
+export type BranchKey = keyof typeof STR.branchNames | BallClassKey;
+
+export interface TreeSectionLayout {
+  key: BranchKey;
+  title: string;
+  /** Panel rect in tree-area px. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Width in grid columns and height in node rows. */
+  cols: number;
+  rows: number;
+}
+
+export interface TreeLayout {
+  width: number;
+  height: number;
+  /** Centre of each node in tree-area px. */
+  nodes: Map<TreeNodeId, { x: number; y: number }>;
+  /** Section of each node. */
+  sectionOf: Map<TreeNodeId, BranchKey>;
+  sections: TreeSectionLayout[];
+}
+
+const BY_ID = new Map<TreeNodeId, TreeNodeDef>(TREE_NODES.map((n) => [n.id, n]));
+
+/** Ball class whose Unlock node this is, or null. */
+function classOfUnlock(id: TreeNodeId): BallClassKey | null {
+  for (const c of BALL_CLASSES) if (c.unlockNode === id) return c.key;
+  return null;
+}
+
+/** A node that starts its own branch (the root, Coin Value, Bomb, Crit Chance, every class Unlock node). */
+function branchStart(id: TreeNodeId): BranchKey | null {
+  if (id === 'root') return 'core';
+  if (id === 'coinValue') return 'economy';
+  if (id === 'bombUnlock') return 'bomb';
+  if (id === 'critChance') return 'crit';
+  return classOfUnlock(id);
+}
+
+function branchOf(id: TreeNodeId): BranchKey {
+  let cur: TreeNodeDef | undefined = BY_ID.get(id);
+  while (cur) {
+    const b = branchStart(cur.id);
+    if (b !== null) return b;
+    cur = cur.parent === null ? undefined : BY_ID.get(cur.parent);
+  }
+  return 'core';
+}
+
+/** Display order of the branches: core, coins, bomb, crit, then the classes by the level that unlocks them. */
+function branchOrder(key: BranchKey): number {
+  const fixed = ['core', 'economy', 'bomb', 'crit'].indexOf(key);
+  if (fixed >= 0) return fixed;
+  const c = BALL_CLASSES.find((d) => d.key === key);
+  const min = c?.unlockNode ? (BY_ID.get(c.unlockNode)?.minLevel ?? 0) : 0;
+  return 10 + min * 100 + (c?.id ?? 0);
+}
+
+function branchTitle(key: BranchKey): string {
+  return key in STR.branchNames ? STR.branchNames[key as keyof typeof STR.branchNames] : STR.classNames[key as BallClassKey];
+}
+
 /**
- * Grid position of each node: column 0–3 (left to right), row 0–4 (bottom to
- * top). Spec phase 2c "Tree layout" (its columns 1–4 are 0–3 here; the root
- * sits at the bottom centre, between columns 1 and 2).
+ * Skill tree layout (phase 4, data-driven from TREE_NODES): every node belongs to a branch
+ * (core stats, coins, Bomb, Crit, one per ball class). A branch is drawn top-down as a small tidy
+ * tree (leaves take one column each, a parent sits over the middle of its children). Branches are
+ * packed left to right on "shelves" of at most TREE_COLS columns, in branch order.
  */
-export const NODE_POS: Record<TreeNodeId, { col: number; row: number }> = {
-  root: { col: 1.5, row: 0 },
-  power: { col: 0, row: 1 },
-  toughness: { col: 1, row: 1 },
-  speed: { col: 2, row: 1 },
-  coinValue: { col: 3, row: 1 },
-  heavyUnlock: { col: 0, row: 2 },
-  bombUnlock: { col: 1, row: 2 },
-  bulk: { col: 3, row: 2 },
-  heavyImpact: { col: 0, row: 3 },
-  blastPower: { col: 1, row: 3 },
-  recharge: { col: 2, row: 3 },
-  extraBall: { col: 3, row: 3 },
-  blastRadius: { col: 1, row: 4 },
-};
-
-const COLS = 4;
-const COL_W = 86;
-const ROW_H = 100;
-const NODE_W = 80;
-const NODE_H = 80;
-const PAD = 12;
-const ROWS = 5;
-const AREA_W = COL_W * COLS;
-const AREA_H = PAD * 2 + (ROWS - 1) * ROW_H + NODE_H;
-
-function nodeCenter(id: TreeNodeId): { x: number; y: number } {
-  const p = NODE_POS[id];
-  return { x: COL_W * p.col + COL_W / 2, y: AREA_H - PAD - NODE_H / 2 - p.row * ROW_H };
+export function computeTreeLayout(): TreeLayout {
+  const sectionOf = new Map<TreeNodeId, BranchKey>();
+  const members = new Map<BranchKey, TreeNodeId[]>();
+  for (const n of TREE_NODES) {
+    const b = branchOf(n.id);
+    sectionOf.set(n.id, b);
+    let list = members.get(b);
+    if (!list) members.set(b, (list = []));
+    list.push(n.id);
+  }
+  // Local tidy layout per branch: column (in columns) and row of each node.
+  const local = new Map<TreeNodeId, { col: number; row: number }>();
+  const dims = new Map<BranchKey, { cols: number; rows: number }>();
+  for (const [key, ids] of members) {
+    const inside = new Set(ids);
+    const kids = (id: TreeNodeId): TreeNodeId[] => ids.filter((c) => BY_ID.get(c)!.parent === id);
+    let next = 0;
+    let rows = 0;
+    const place = (id: TreeNodeId, row: number): number => {
+      rows = Math.max(rows, row + 1);
+      const ch = kids(id);
+      let col: number;
+      if (ch.length === 0) col = next++;
+      else {
+        const cols = ch.map((c) => place(c, row + 1));
+        col = (cols[0]! + cols[cols.length - 1]!) / 2;
+      }
+      local.set(id, { col, row });
+      return col;
+    };
+    for (const id of ids) {
+      const p = BY_ID.get(id)!.parent;
+      if (p === null || !inside.has(p)) place(id, 0);
+    }
+    dims.set(key, { cols: Math.max(1, next), rows });
+  }
+  // Shelves.
+  const order = [...members.keys()].sort((a, b) => branchOrder(a) - branchOrder(b));
+  const width = TREE_COLS * COL_W + (TREE_COLS - 1) * SECTION_GAP + 2 * PAD;
+  const sections: TreeSectionLayout[] = [];
+  const nodes = new Map<TreeNodeId, { x: number; y: number }>();
+  let y = PAD;
+  let shelf: BranchKey[] = [];
+  let shelfCols = 0;
+  const flush = (): void => {
+    if (shelf.length === 0) return;
+    const w = shelfCols * COL_W + (shelf.length - 1) * SECTION_GAP;
+    let x = (width - w) / 2;
+    let h = 0;
+    for (const key of shelf) {
+      const d = dims.get(key)!;
+      const sw = d.cols * COL_W;
+      const sh = HEADER_H + d.rows * ROW_H;
+      sections.push({ key, title: branchTitle(key), x, y, w: sw, h: sh, cols: d.cols, rows: d.rows });
+      for (const id of members.get(key)!) {
+        const l = local.get(id)!;
+        nodes.set(id, { x: x + (l.col + 0.5) * COL_W, y: y + HEADER_H + l.row * ROW_H + ROW_H / 2 });
+      }
+      x += sw + SECTION_GAP;
+      h = Math.max(h, sh);
+    }
+    y += h + SHELF_GAP;
+    shelf = [];
+    shelfCols = 0;
+  };
+  for (const key of order) {
+    const c = dims.get(key)!.cols;
+    if (shelfCols + c > TREE_COLS) flush();
+    shelf.push(key);
+    shelfCols += c;
+  }
+  flush();
+  return { width, height: y - SHELF_GAP + PAD, nodes, sectionOf, sections };
 }
 
 interface NodeView {
@@ -58,6 +186,10 @@ interface NodeView {
   cost: HTMLElement;
   needs: HTMLElement;
   line: SVGLineElement | null;
+  /** "Reach Level N" lock (0 = none) and the parent's name ("Needs …"). */
+  minLevel: number;
+  parentName: string;
+  lastNeeds: string;
   lastState: NodeState | null;
   lastLevel: number;
   lastCost: number;
@@ -78,6 +210,7 @@ export class TreeScreen {
   /** "Play Level L - Tier T" (starts the next run). */
   readonly playBtn: HTMLButtonElement;
   private readonly nodes: NodeView[] = [];
+  private readonly scroller: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly panelName: HTMLElement;
   private readonly panelEffect: HTMLElement;
@@ -117,38 +250,52 @@ export class TreeScreen {
 
     const scroller = el('div', 'tree-scroll', this.root);
     scroller.id = 'tree-scroll';
+    this.scroller = scroller;
+    const L = computeTreeLayout();
     const area = el('div', 'tree-area', scroller);
-    area.style.width = `${AREA_W}px`;
-    area.style.height = `${AREA_H}px`;
+    area.style.width = `${L.width}px`;
+    area.style.height = `${L.height}px`;
+
+    for (const sec of L.sections) {
+      const panel = el('div', 'tree-section', area);
+      panel.dataset.branch = sec.key;
+      panel.style.left = `${sec.x}px`;
+      panel.style.top = `${sec.y}px`;
+      panel.style.width = `${sec.w}px`;
+      panel.style.height = `${sec.h}px`;
+      el('div', 'tree-section-title', panel, sec.title);
+    }
 
     const svgNs = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNs, 'svg');
     svg.setAttribute('class', 'tree-lines');
-    svg.setAttribute('width', String(AREA_W));
-    svg.setAttribute('height', String(AREA_H));
+    svg.setAttribute('width', String(L.width));
+    svg.setAttribute('height', String(L.height));
     area.appendChild(svg);
 
     for (const def of TREE_NODES) {
       const id = def.id;
+      const c = L.nodes.get(id)!;
       let line: SVGLineElement | null = null;
-      if (def.parent !== null) {
-        const a = nodeCenter(def.parent);
-        const b = nodeCenter(id);
+      // Lines join a parent and its child inside one branch (top-down); a branch that grows from another
+      // branch's node shows "Needs <parent>" on its locked first node instead.
+      if (def.parent !== null && L.sectionOf.get(def.parent) === L.sectionOf.get(id)) {
+        const a = L.nodes.get(def.parent)!;
         line = document.createElementNS(svgNs, 'line');
-        // Edge to edge (parent's top to child's bottom), so lines never show through translucent locked nodes.
+        // Edge to edge (parent's bottom to child's top), so lines never show through translucent locked nodes.
         line.setAttribute('x1', String(a.x));
-        line.setAttribute('y1', String(a.y - NODE_H / 2));
-        line.setAttribute('x2', String(b.x));
-        line.setAttribute('y2', String(b.y + NODE_H / 2));
+        line.setAttribute('y1', String(a.y + NODE_H / 2));
+        line.setAttribute('x2', String(c.x));
+        line.setAttribute('y2', String(c.y - NODE_H / 2));
         line.dataset.line = id;
         svg.appendChild(line);
       }
-      const c = nodeCenter(id);
       const b = button('node', area, '', () => {
         this.handlers.onNode?.();
         this.select(view);
       });
       b.dataset.node = id;
+      b.dataset.branch = L.sectionOf.get(id)!;
       b.addEventListener('animationend', (e) => {
         if (e.animationName.startsWith('node-bought')) b.classList.remove('bought-a', 'bought-b');
       });
@@ -159,9 +306,23 @@ export class TreeScreen {
       el('span', 'node-name', b, STR.nodeNames[id]);
       const level = el('span', 'node-level', b);
       const cost = el('span', 'node-cost', b);
-      const needs = el('span', 'node-needs', b, def.parent ? STR.needs(STR.nodeNames[def.parent]) : '');
+      const needs = el('span', 'node-needs', b);
       el('span', 'node-lock', b);
-      const view: NodeView = { id, root: b, level, cost, needs, line, lastState: null, lastLevel: -1, lastCost: -2 };
+      const parentName = def.parent ? STR.nodeNames[def.parent] : '';
+      const view: NodeView = {
+        id,
+        root: b,
+        level,
+        cost,
+        needs,
+        line,
+        minLevel: def.minLevel ?? 0,
+        parentName,
+        lastNeeds: '',
+        lastState: null,
+        lastLevel: -1,
+        lastCost: -2,
+      };
       this.nodes.push(view);
     }
 
@@ -200,6 +361,11 @@ export class TreeScreen {
   open(): void {
     this.root.hidden = false;
     this.update();
+  }
+
+  /** Scrolls the tree back to the top (after Reset progress). */
+  scrollToTop(): void {
+    this.scroller.scrollTop = 0;
   }
 
   close(): void {
@@ -245,6 +411,15 @@ export class TreeScreen {
         show(v.needs, state === 'locked');
         if (v.line) v.line.classList.toggle('open', state !== 'locked');
         v.lastState = state;
+      }
+      if (state === 'locked') {
+        // "Reach Level N" while the level is not reached (phase 4), else "Needs <parent>".
+        const needs = v.minLevel > game.levelNumber ? STR.reachLevel(v.minLevel) : v.parentName ? STR.needs(v.parentName) : '';
+        if (needs !== v.lastNeeds) {
+          v.lastNeeds = needs;
+          setText(v.needs, needs);
+          v.root.classList.toggle('level-lock', v.minLevel > game.levelNumber);
+        }
       }
       if (level !== v.lastLevel || cost !== v.lastCost) {
         const maxed = state === 'maxed';
@@ -306,10 +481,12 @@ export class TreeScreen {
     for (const v of this.nodes) {
       v.root.classList.remove('bought-a', 'bought-b');
       v.lastState = null;
+      v.lastNeeds = '';
       v.lastLevel = -1;
       v.lastCost = -2;
     }
     this.lastBank = -1;
     this.lastTier = -1;
+    this.scrollToTop();
   }
 }

@@ -12,8 +12,8 @@
  * (tutorial; the player taps Summon once only when no ball is alive, checked
  * once per real second). Exit code 1 if any target fails.
  *
- * The game itself has no randomness. The seed drives an Rng (src/core/rng.ts)
- * that varies the bot's timing: the first tick of every run is offset by a
+ * The seed seeds the game's own Rng (game.setSeed: crit rolls) and an Rng
+ * (src/core/rng.ts) that varies the bot's timing: the first tick of every run is offset by a
  * random 0–0.5 s, and every tick interval is jittered by up to ±0.1 s (like a
  * human tapping), so the five seeds are five different games.
  */
@@ -103,6 +103,7 @@ function runLazy(): number | null {
 function runSeed(seed: number): SeedResult {
   const t0 = performance.now();
   const g = new Game(pictures);
+  g.setSeed(seed); // the game Rng (crit rolls) follows the sim seed
   const action = makeBotAction();
   const runs: RunRecord[] = [];
   /** Real seconds of play (Σ STEP_S / autoSpeed) so far, without overhead. */

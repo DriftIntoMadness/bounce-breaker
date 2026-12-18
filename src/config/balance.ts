@@ -259,6 +259,162 @@ export const SUMMON_STREAK_S = 0.5;
 /** Max semitones of the streak. */
 export const SUMMON_STREAK_MAX = 12;
 
+// ---------------------------------------------------------------- [LOGIC B] special pixels (phase 4, docs/specs/phase4-content.md §2)
+// Provisional numbers from the contract; the game designer tunes them with `npm run sim`.
+
+/** Ball pixels per picture (tier ≥ 1): a hash picks a count in [MIN, MAX]. */
+export const SPECIAL_BALL_MIN = 3;
+export const SPECIAL_BALL_MAX = 5;
+/** Share of a picture's pixels that are gold (at least SPECIAL_GOLD_MIN from tier 1). */
+export const SPECIAL_GOLD_FRACTION = 0.005;
+export const SPECIAL_GOLD_MIN = 1;
+/** Coins of a gold pixel × this. */
+export const GOLD_COIN_MULT = 10;
+/** Share of a picture's pixels that are bomb pixels, from level SPECIAL_BOMB_FROM_LEVEL. */
+export const SPECIAL_BOMB_FRACTION = 0.01;
+export const SPECIAL_BOMB_FROM_LEVEL = 2;
+/** Tutorial (tier 0): ball pixels, gold pixels (no bomb pixels). */
+export const TUTORIAL_SPECIAL_BALLS = 1;
+export const TUTORIAL_SPECIAL_GOLD = 1;
+/** Special pixels keep at least this many cells (Chebyshev) between them and the start cell. */
+export const SPECIAL_START_CLEAR = 2;
+
+// ---------------------------------------------------------------- [LOGIC B] critical hits (phase 4 §3)
+
+/** Crit chance per direct ball hit: 0 at Crit Chance 0, CRIT_CHANCE_MIN at level 1, linear to CRIT_CHANCE_MAX at max. */
+export const CRIT_CHANCE_MIN = 0.001;
+export const CRIT_CHANCE_MAX = 0.01;
+export const CRIT_CHANCE_MAX_LEVEL = 10;
+/** Crit damage multiplier: CRIT_DAMAGE_BASE with Crit Damage 0, linear to CRIT_DAMAGE_MAX at max. */
+export const CRIT_DAMAGE_BASE = 1.5;
+export const CRIT_DAMAGE_MAX = 4.0;
+export const CRIT_DAMAGE_MAX_LEVEL = 10;
+/** Default seed of the game Rng (the UI passes the URL `seed`). */
+export const GAME_RNG_SEED = 1;
+
+// ---------------------------------------------------------------- [LOGIC A] ball classes (phase 4, docs/specs/phase4-content.md §4)
+// Provisional numbers from the contract; the game designer tunes them with `npm run sim`.
+// An upgrade value that goes "a → b" is linear in the node level: a at level 0, exactly b at the node's max level.
+
+/** Level (levelNumber) that unlocks each class's Unlock node ("Reach Level N"). */
+export const BOUNCY_UNLOCK_LEVEL = 2;
+export const EXPLOSIVE_UNLOCK_LEVEL = 3;
+export const BURNING_UNLOCK_LEVEL = 4;
+export const SPLITTER_UNLOCK_LEVEL = 5;
+export const DRILL_UNLOCK_LEVEL = 6;
+export const SEEKER_UNLOCK_LEVEL = 8;
+export const MIDAS_UNLOCK_LEVEL = 10;
+
+/** Explosive: speed and wear factors (slow, wears fast). */
+export const EXPLOSIVE_SPEED_MULT = 0.8;
+export const EXPLOSIVE_WEAR_MULT = 1.5;
+/** Explosive: every pixel hit also deals splash × the hit's damage to the cells around it (Explosive Power: base → max). */
+export const EXPLOSIVE_SPLASH_BASE = 0.4;
+export const EXPLOSIVE_SPLASH_MAX = 1.0;
+/**
+ * Explosive splash radius in cells at Explosive Size 0, + this per Explosive Size level. Cells with
+ * dx² + dy² ≤ r² + r around the hit cell are splashed (r = 1: the 8 neighbours; r = 2: a 5 × 5 square minus its corners).
+ */
+export const EXPLOSIVE_RADIUS_BASE = 1;
+export const EXPLOSIVE_RADIUS_PER_LEVEL = 1;
+
+/** Bouncy: damage factor; frame bounces (only the frame blocked) do not wear it. */
+export const BOUNCY_DAMAGE_MULT = 0.6;
+/** Bouncy Damage: damage factor gained per level (additive on BOUNCY_DAMAGE_MULT). */
+export const BOUNCY_DAMAGE_PER_LEVEL = 0.1;
+/** Bouncy: speed factor gained per bounce (additive, per ball), up to the cap (Bouncy Top Speed: base → max). */
+export const BOUNCY_SPEED_PER_BOUNCE = 0.08;
+export const BOUNCY_SPEED_CAP_BASE = 1.5;
+export const BOUNCY_SPEED_CAP_MAX = 2.5;
+
+/** Burning: ball HP factor (Burning Toughness: base → max). */
+export const BURNING_HP_MULT_BASE = 0.35;
+export const BURNING_HP_MULT_MAX = 0.8;
+/** Burning: a hit pixel burns for this many ticks, one every BURN_TICK_S game seconds; a re-hit refreshes the ticks (no stacking). */
+export const BURN_TICKS = 5;
+export const BURN_TICK_S = 0.5;
+/** Burn tick damage = this × the hit's damage (Burn Damage: base → max). */
+export const BURN_FRAC_BASE = 0.3;
+export const BURN_FRAC_MAX = 1.0;
+
+/** Splitter: every N pixel breaks by a splitter ball spawn one mini ball (Split Rate: base → max, rounded). */
+export const SPLIT_EVERY_BASE = 6;
+export const SPLIT_EVERY_MAX = 3;
+/** Mini ball (splitter child): ball HP (Mini Lifespan: base → max, rounded); damage factor in BALL_CLASSES. No price; counts toward MAX_BALLS. */
+export const MINI_HP_BASE = 15;
+export const MINI_HP_MAX = 40;
+
+/**
+ * Drill: after each frame bounce it passes straight through the next P pixels it touches (Drill Depth: base → max,
+ * rounded), damaging each once without bouncing. If it runs out while inside pixels it turns back along its path
+ * and passes out untouched (then normal again).
+ */
+export const DRILL_DEPTH_BASE = 3;
+export const DRILL_DEPTH_MAX = 10;
+/** Drill: ball HP factor (Drill Toughness: base → max). */
+export const DRILL_HP_MULT_BASE = 0.6;
+export const DRILL_HP_MULT_MAX = 1.2;
+
+/** Seeker: turn rate toward the nearest live pixel, degrees per game second (Seeker Turning: base → max). */
+export const SEEKER_TURN_BASE_DEG = 30;
+export const SEEKER_TURN_MAX_DEG = 120;
+/** Seeker: target search radius (cells, square) and retarget interval (game seconds, staggered per ball). */
+export const SEEKER_SEARCH_RADIUS = 12;
+export const SEEKER_RETARGET_S = 0.25;
+/** Seeker: steering runs every this many fixed steps (staggered per ball) with this × the per-step turn (cheaper; same turn rate). */
+export const SEEKER_STEER_EVERY_STEPS = 4;
+/** Seeker Damage: damage factor gained per level (additive on the class damage factor). */
+export const SEEKER_DAMAGE_PER_LEVEL = 0.1;
+
+/** Midas: coins from pixels it damages directly × this (Midas Touch: base → max). */
+export const MIDAS_COIN_MULT_BASE = 3;
+export const MIDAS_COIN_MULT_MAX = 6;
+/** Midas Damage: damage factor gained per level (additive on the class damage factor 0.5). */
+export const MIDAS_DAMAGE_PER_LEVEL = 0.1;
+
+/** Class key; its index in BALL_CLASSES is the numeric id. Ids 0 and 1 are fixed by old saves. */
+export type BallClassKey = 'basic' | 'heavy' | 'explosive' | 'bouncy' | 'burning' | 'splitter' | 'drill' | 'seeker' | 'midas' | 'mini';
+
+export interface BallClassDef {
+  id: number;
+  key: BallClassKey;
+  /** False: never sold (the splitter's mini). */
+  buyable: boolean;
+  /** Collision box half-size, cells. */
+  halfSize: number;
+  /** × basic speed (with Speed upgrades). */
+  speedMult: number;
+  /** × basic damage (Power); Heavy also × (1 + Heavy Impact), Bouncy + Bouncy Damage. */
+  damageMult: number;
+  /** × ball HP (Toughness); Burning uses Burning Toughness instead. */
+  hpMult: number;
+  /** Ball HP lost per blocked sub-step (Basic 1). */
+  wearMult: number;
+  /** Plows through pixels it breaks (Heavy). */
+  plows: boolean;
+  /** Next price this run = max(1, round(priceBase × priceGrowth^(bought this run) × discount × tierPriceScale)). */
+  priceBase: number;
+  priceGrowth: number;
+  /** Ball colour for the renderer (CSS hex). */
+  color: string;
+  /** Tree node that unlocks the class (null: always unlocked if buyable). */
+  unlockNode: TreeNodeId | null;
+}
+
+/** Every ball class, indexed by id. */
+export const BALL_CLASSES: readonly BallClassDef[] = [
+  { id: 0, key: 'basic', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: BASIC_BALL_BASE, priceGrowth: BASIC_BALL_GROWTH, color: '#f4f4f4', unlockNode: null },
+  { id: 1, key: 'heavy', buyable: true, halfSize: HEAVY_HALF_SIZE, speedMult: HEAVY_SPEED_MULT, damageMult: HEAVY_DAMAGE_MULT, hpMult: 1, wearMult: HEAVY_WEAR_MULT, plows: true, priceBase: HEAVY_BALL_BASE, priceGrowth: HEAVY_BALL_GROWTH, color: '#8c939e', unlockNode: 'heavyUnlock' },
+  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: 1, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#ff6a2a', unlockNode: 'explosiveUnlock' },
+  { id: 3, key: 'bouncy', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: BOUNCY_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, priceBase: 25, priceGrowth: 1.7, color: '#38d0ff', unlockNode: 'bouncyUnlock' },
+  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, priceBase: 30, priceGrowth: 1.7, color: '#ffae1f', unlockNode: 'burningUnlock' },
+  { id: 5, key: 'splitter', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#b46cff', unlockNode: 'splitterUnlock' },
+  { id: 6, key: 'drill', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: DRILL_HP_MULT_BASE, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#c89a5a', unlockNode: 'drillUnlock' },
+  { id: 7, key: 'seeker', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceBase: 60, priceGrowth: 1.8, color: '#4cff8a', unlockNode: 'seekerUnlock' },
+  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceBase: 50, priceGrowth: 1.8, color: '#ffd23a', unlockNode: 'midasUnlock' },
+  { id: 9, key: 'mini', buyable: false, halfSize: 0.18, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceBase: 1, priceGrowth: 1, color: '#d9b3ff', unlockNode: null },
+];
+
 // ---------------------------------------------------------------- skill tree
 
 /** Speed bonus per Speed level (additive: 1 + this × level). */
@@ -285,7 +441,32 @@ export type TreeNodeId =
   | 'bombUnlock'
   | 'blastPower'
   | 'blastRadius'
-  | 'recharge';
+  | 'recharge'
+  // [LOGIC A: class nodes] phase 4 ball class branches (see BALL_CLASSES).
+  | 'explosiveUnlock'
+  | 'explosivePower'
+  | 'explosiveSize'
+  | 'bouncyUnlock'
+  | 'bouncySpeed'
+  | 'bouncyDamage'
+  | 'burningUnlock'
+  | 'burnDamage'
+  | 'burningToughness'
+  | 'splitterUnlock'
+  | 'splitRate'
+  | 'miniLifespan'
+  | 'drillUnlock'
+  | 'drillDepth'
+  | 'drillToughness'
+  | 'seekerUnlock'
+  | 'seekerTurn'
+  | 'seekerDamage'
+  | 'midasUnlock'
+  | 'midasTouch'
+  | 'midasDamage'
+  // [LOGIC B: crit nodes] phase 4 §3
+  | 'critChance'
+  | 'critDamage';
 
 export interface TreeNodeDef {
   id: TreeNodeId;
@@ -298,6 +479,8 @@ export interface TreeNodeDef {
   parent: TreeNodeId | null;
   /** Parent level needed before this node can be bought. */
   parentLevel: number;
+  /** [LOGIC A] Level reached (levelNumber(tier)) needed before this node can be bought ("Reach Level N"); missing = 0. */
+  minLevel?: number;
 }
 
 /**
@@ -319,4 +502,29 @@ export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'recharge', base: 40, growth: 1.84, max: 8, parent: 'bombUnlock', parentLevel: 1 },
   { id: 'heavyUnlock', base: 32, growth: 1, max: 1, parent: 'power', parentLevel: 3 },
   { id: 'heavyImpact', base: 120, growth: 1.23, max: 20, parent: 'heavyUnlock', parentLevel: 1 },
+  // [LOGIC A: class nodes] one branch per ball class: Unlock (needs its Level) + 2 upgrades. Provisional costs.
+  { id: 'bouncyUnlock', base: 40, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: BOUNCY_UNLOCK_LEVEL },
+  { id: 'bouncySpeed', base: 30, growth: 1.5, max: 5, parent: 'bouncyUnlock', parentLevel: 1 },
+  { id: 'bouncyDamage', base: 30, growth: 1.35, max: 10, parent: 'bouncyUnlock', parentLevel: 1 },
+  { id: 'explosiveUnlock', base: 60, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: EXPLOSIVE_UNLOCK_LEVEL },
+  { id: 'explosivePower', base: 40, growth: 1.45, max: 6, parent: 'explosiveUnlock', parentLevel: 1 },
+  { id: 'explosiveSize', base: 250, growth: 1, max: 1, parent: 'explosiveUnlock', parentLevel: 1 },
+  { id: 'burningUnlock', base: 80, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: BURNING_UNLOCK_LEVEL },
+  { id: 'burnDamage', base: 50, growth: 1.4, max: 7, parent: 'burningUnlock', parentLevel: 1 },
+  { id: 'burningToughness', base: 50, growth: 1.4, max: 6, parent: 'burningUnlock', parentLevel: 1 },
+  { id: 'splitterUnlock', base: 100, growth: 1, max: 1, parent: 'coinValue', parentLevel: 1, minLevel: SPLITTER_UNLOCK_LEVEL },
+  { id: 'splitRate', base: 80, growth: 1.8, max: 3, parent: 'splitterUnlock', parentLevel: 1 },
+  { id: 'miniLifespan', base: 60, growth: 1.45, max: 5, parent: 'splitterUnlock', parentLevel: 1 },
+  { id: 'drillUnlock', base: 120, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: DRILL_UNLOCK_LEVEL },
+  { id: 'drillDepth', base: 70, growth: 1.4, max: 7, parent: 'drillUnlock', parentLevel: 1 },
+  { id: 'drillToughness', base: 70, growth: 1.4, max: 6, parent: 'drillUnlock', parentLevel: 1 },
+  { id: 'seekerUnlock', base: 160, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: SEEKER_UNLOCK_LEVEL },
+  { id: 'seekerTurn', base: 90, growth: 1.45, max: 6, parent: 'seekerUnlock', parentLevel: 1 },
+  { id: 'seekerDamage', base: 90, growth: 1.35, max: 10, parent: 'seekerUnlock', parentLevel: 1 },
+  { id: 'midasUnlock', base: 200, growth: 1, max: 1, parent: 'coinValue', parentLevel: 1, minLevel: MIDAS_UNLOCK_LEVEL },
+  { id: 'midasTouch', base: 120, growth: 1.5, max: 6, parent: 'midasUnlock', parentLevel: 1 },
+  { id: 'midasDamage', base: 120, growth: 1.35, max: 10, parent: 'midasUnlock', parentLevel: 1 },
+  // [LOGIC B: crit nodes] Crit Chance (from Power) → Crit Damage (needs Crit Chance 1). Provisional costs.
+  { id: 'critChance', base: 25, growth: 1.5, max: CRIT_CHANCE_MAX_LEVEL, parent: 'power', parentLevel: 1 },
+  { id: 'critDamage', base: 30, growth: 1.45, max: CRIT_DAMAGE_MAX_LEVEL, parent: 'critChance', parentLevel: 1 },
 ];

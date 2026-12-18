@@ -210,11 +210,12 @@ test('taps on the play area, bars and buttons never buy (criterion 9)', async ({
 test('@smoke autoplay x16 plays the run loop: tutorial, summary, tier 1, reaching tier 2 within 60 s', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, '?autoplay=1&speed=16&seed=1&nosave=1');
-  type Snap = { tier: number; runState: string; coins: number; rescues: number; fps: number; balls: number };
+  type Snap = { tier: number; runState: string; coins: number; rescues: number; fps: number; balls: number; runs: number; bought: number };
   const read = (): Promise<Snap> =>
     page.evaluate(() => {
-      const g = (window as unknown as { __game: Snap }).__game;
-      return { tier: g.tier, runState: g.runState, coins: g.coins, rescues: g.rescues, fps: g.fps, balls: g.balls };
+      const g = (window as unknown as { __game: Snap & { stats: { runs: number }; tree: Record<string, number> } }).__game;
+      const bought = Object.values(g.tree).reduce((a, b) => a + b, 0);
+      return { tier: g.tier, runState: g.runState, coins: g.coins, rescues: g.rescues, fps: g.fps, balls: g.balls, runs: g.stats.runs, bought };
     });
   const t0 = Date.now();
   const states = new Set<string>();
@@ -233,7 +234,9 @@ test('@smoke autoplay x16 plays the run loop: tutorial, summary, tier 1, reachin
   }
   console.log(`Autoplay x16: tier ${g.tier} after ${((Date.now() - t0) / 1000).toFixed(1)} s real, coins ${g.coins}, FPS ${g.fps}`);
   expect(states.has('playing')).toBe(true);
-  expect(g.coins).toBeGreaterThan(0);
+  // Coins reset at every run start (phase 3b): check the run loop instead (runs ended, skill points spent on the tree).
+  expect(g.runs).toBeGreaterThanOrEqual(2);
+  expect(g.bought).toBeGreaterThan(0);
   await frames(page, 10);
   await page.screenshot({ path: `${SHOTS}/run-tier2.png` });
 });

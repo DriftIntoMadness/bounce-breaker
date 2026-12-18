@@ -5,10 +5,13 @@
 //           npm run skins:check -- basic   (one or more classes)
 import { RARITIES } from '../src/config/balance';
 import { RARITY_RANK, SKIN_COUNT_TARGET } from '../src/skins/catalog';
-import { ALL_SKINS, EXAMPLE_SKINS } from '../src/skins/index';
-import { SKIN_CLASSES, type SkinClass } from '../src/skins/types';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { DEFAULT_SKINS } from '../src/skins/defaults';
+import { EXAMPLE_SKINS } from '../src/skins/examples';
+import { SKIN_CLASSES, type SkinClass, type SkinDef, type SkinText } from '../src/skins/types';
 import { errorCount, validateSet, warningCount, type Issue, type SkinReport } from '../src/skins/validate';
-import { EXAMPLE_SKIN_TEXT, SKIN_TEXT } from '../src/text/skins/index';
+import { DEFAULT_SKIN_TEXT, EXAMPLE_SKIN_TEXT } from '../src/text/skins/defaults';
 
 const args = process.argv.slice(2).map((a) => a.toLowerCase());
 const unknown = args.filter((a) => !SKIN_CLASSES.includes(a as SkinClass));
@@ -18,6 +21,34 @@ if (unknown.length > 0) {
 }
 const classes: readonly SkinClass[] = args.length > 0 ? (args as SkinClass[]) : SKIN_CLASSES;
 
+// Each class file is loaded on its own: several people edit different class
+// files at the same time, and a half-saved file of another class must not
+// stop this check. A file that cannot be loaded is an error only when its
+// class was asked for; otherwise it is skipped with a note (its ids and names
+// then miss the global duplicate check until it loads again).
+const ALL_FILES = [...SKIN_CLASSES, 'achievements'] as const;
+const skipped: string[] = [];
+const loaded: SkinDef[] = [];
+const text: Record<string, SkinText> = { ...DEFAULT_SKIN_TEXT };
+let loadErrors = 0;
+for (const f of ALL_FILES) {
+  try {
+    const defs = await import(pathToFileURL(resolve(`src/skins/${f}.ts`)).href) as Record<string, unknown>;
+    const txt = await import(pathToFileURL(resolve(`src/text/skins/${f}.ts`)).href) as Record<string, unknown>;
+    for (const v of Object.values(defs)) if (Array.isArray(v)) loaded.push(...(v as SkinDef[]));
+    for (const v of Object.values(txt)) if (v && typeof v === 'object' && !Array.isArray(v)) Object.assign(text, v as Record<string, SkinText>);
+  } catch (e) {
+    if (args.length === 0 || args.includes(f)) {
+      loadErrors++;
+      console.error(`ERROR: cannot load the ${f} skin files: ${(e as Error).message.split('\n')[0]}`);
+    } else {
+      skipped.push(f);
+    }
+  }
+}
+const ALL_SKINS = [...DEFAULT_SKINS, ...loaded];
+const SKIN_TEXT = text;
+
 // Validate the whole set (unique ids and names are global), report the chosen classes.
 const all = [...ALL_SKINS, ...EXAMPLE_SKINS];
 const report = validateSet(all, { ...SKIN_TEXT, ...EXAMPLE_SKIN_TEXT });
@@ -26,8 +57,9 @@ const byId = new Map(all.map((s) => [s.id, s]));
 const mark = (i: Issue): string => (i.severity === 'error' ? 'ERROR' : i.severity === 'warning' ? 'warn ' : 'info ');
 const pct = (x: number): string => `${Math.round(x * 100)}%`.padStart(4);
 
-let errors = 0;
+let errors = loadErrors;
 let warnings = 0;
+if (skipped.length > 0) console.log(`(skipped, file not loadable right now: ${skipped.join(', ')})`);
 for (const cls of classes) {
   const reps = report.skins.filter((r) => r.cls === cls).sort((a, b) => order(a) - order(b));
   const box = report.counts[cls];

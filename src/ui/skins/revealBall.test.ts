@@ -93,9 +93,10 @@ describe('box reveal ball (revealBall.ts)', () => {
     }
   });
 
-  it('every skin: ball, glow, aura, orbit and trail stay inside the frame while it floats (all QA frame sizes)', () => {
-    const { make } = fakeFactory();
-    for (const [w, h] of FRAMES) {
+  // One test per frame size (each renders all skins for a full float cycle; slow under a loaded machine).
+  for (const [w, h] of FRAMES) {
+    it(`every skin at ${w}x${h}: ball, glow, aura, orbit and trail stay inside the frame while it floats`, { timeout: 20_000 }, () => {
+      const { make } = fakeFactory();
       for (const def of ALL_SKINS) {
         const rec = recorder(w, h);
         const ball = new RevealBall(canvasOf(w, h, rec.ctx), steady(def), MARGIN, 3, make);
@@ -108,8 +109,8 @@ describe('box reveal ball (revealBall.ts)', () => {
         expect(b.x1, msg).toBeLessThanOrEqual(w);
         expect(b.y1, msg).toBeLessThanOrEqual(h);
       }
-    }
-  });
+    });
+  }
 
   it('the ball floats gently around the centre (never drifts to the edge)', () => {
     const { make } = fakeFactory();

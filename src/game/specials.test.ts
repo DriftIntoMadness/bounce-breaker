@@ -116,7 +116,7 @@ describe('placement', () => {
     expect(placed.some((k) => k !== SPECIAL_NONE)).toBe(true);
     const i = placed.findIndex((k) => k === SPECIAL_GOLD);
     g.summon();
-    g.hitCell(i, 1e15);
+    g.hitCell(i, 1e15, 0);
     expect(g.board.special[i]).toBe(SPECIAL_NONE);
     const h = new Game(all);
     applySave(h, parseSave(saveToJson(g, 0)).data!);
@@ -150,7 +150,7 @@ describe('gold pixel', () => {
     const i = 5 * 20 + 14;
     g.board.special[i] = SPECIAL_GOLD;
     const c0 = g.coins;
-    g.hitCell(i, 1e9);
+    g.hitCell(i, 1e9, 0);
     const expected = pixelCoins(g.board.maxHp[i]!, g.derived.coinMult) * GOLD_COIN_MULT;
     expect(g.coins - c0).toBeCloseTo(expected, 6);
     expect(g.coinFx.amount[(g.coinFx.head - 1) % 128]).toBeCloseTo(expected, 6);
@@ -167,9 +167,9 @@ describe('gold pixel', () => {
     const j = 6 * 20 + 14;
     g.board.special[i] = SPECIAL_GOLD;
     const c0 = g.coins;
-    g.hitCell(i, 1);
+    g.hitCell(i, 1, 0);
     const gold = g.coins - c0;
-    g.hitCell(j, 1);
+    g.hitCell(j, 1, 0);
     const plain = g.coins - c0 - gold;
     expect(gold).toBeCloseTo(plain * GOLD_COIN_MULT, 9);
   });
@@ -183,7 +183,7 @@ describe('ball pixel', () => {
     g.board.special[i] = SPECIAL_BALL;
     const bought = g.stats.ballsBought;
     const coins = g.coins;
-    g.hitCell(i, 1e9);
+    g.hitCell(i, 1e9, 0);
     expect(g.totalBalls).toBe(1); // queued, not inside the physics loop
     g.step();
     expect(g.totalBalls).toBe(2);
@@ -204,7 +204,7 @@ describe('ball pixel', () => {
     g.setBallCounts(MAX_BALLS, 0);
     const i = 5 * 20 + 10;
     g.board.special[i] = SPECIAL_BALL;
-    g.hitCell(i, 1e9);
+    g.hitCell(i, 1e9, 0);
     g.step();
     expect(g.totalBalls).toBeLessThanOrEqual(MAX_BALLS);
     expect(g.specialBallsSpawned).toBe(0);
@@ -246,7 +246,7 @@ describe('bomb pixel', () => {
     const max = g.board.maxHp[i]!;
     const d = 0.3 * max;
     g.board.hp[i] = d / 2;
-    g.hitCell(i, d);
+    g.hitCell(i, d, 0);
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
         const j = (r + dr) * 20 + c + dc;
@@ -265,7 +265,7 @@ describe('bomb pixel', () => {
     g.board.special[a] = SPECIAL_BOMB;
     g.board.special[b] = SPECIAL_BOMB;
     const max = g.board.maxHp[a]!;
-    g.hitCell(a, max); // breaks a; a's blast breaks b; b's blast breaks b's neighbours
+    g.hitCell(a, max, 0); // breaks a; a's blast breaks b; b's blast breaks b's neighbours
     expect(g.board.hp[b]).toBe(0);
     expect(g.board.hp[8 * 20 + 14]).toBe(0); // only a neighbour of b
     expect(g.board.hp[8 * 20 + 15]).toBe(max);
@@ -277,7 +277,7 @@ describe('bomb pixel', () => {
     g.summon();
     for (let i = 0; i < g.board.special.length; i++) if (g.board.hp[i]! > 0) g.board.special[i] = SPECIAL_BOMB;
     const start = 8 * 20 + 14;
-    g.hitCell(start, g.board.maxHp[start]!);
+    g.hitCell(start, g.board.maxHp[start]!, 0);
     expect(g.pixelsLeft).toBe(20); // only the separate filler row (row 19) is left
     expect(g.specialFx.head).toBe(17 * 9);
     expect(g.specialFx.head).toBeGreaterThan(SPECIAL_FX_CAPACITY);
@@ -303,10 +303,10 @@ describe('ball pixel on the clearing step (edge case)', () => {
     const live: number[] = [];
     for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) live.push(i);
     const last = live.pop()!;
-    for (const i of live) g.hitCell(i, 1e15);
+    for (const i of live) g.hitCell(i, 1e15, 0);
     g.board.special[last] = SPECIAL_BALL;
     const balls = g.totalBalls;
-    g.hitCell(last, 1e15); // clears the picture: won-banner, spawn queued
+    g.hitCell(last, 1e15, 0); // clears the picture: won-banner, spawn queued
     expect(g.runPhase).toBe('won-banner');
     let n = 0;
     while (g.runPhase !== 'summary' && n < 10000) {
@@ -327,7 +327,7 @@ describe('ball pixel on the clearing step (edge case)', () => {
     g.summon();
     const i = 5 * 20 + 10;
     g.board.special[i] = SPECIAL_BALL;
-    g.hitCell(i, 1e15);
+    g.hitCell(i, 1e15, 0);
     g.endRunNow();
     g.startRun();
     g.step();

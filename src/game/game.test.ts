@@ -103,16 +103,18 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
   it('too poor: nothing changes; coins exactly equal to the price buy', () => {
     const g = fresh();
     g.summon();
-    g.coins = 2.9;
+    const price = ballPrice(CLS_BASIC, 0, g.ballPriceMult);
+    expect(g.nextPrice('basic')).toBe(price);
+    g.coins = price - 0.1;
     expect(g.summon()).toBe('too-poor');
-    expect(g.coins).toBe(2.9);
+    expect(g.coins).toBe(price - 0.1);
     expect(g.totalBalls).toBe(1);
-    g.coins = 3;
+    g.coins = price;
     expect(g.summon()).toBe('bought');
     expect(g.coins).toBe(0);
   });
 
-  it('Extra Ball 2: the first 3 summons of every run are free, the 4th costs 3; Cheaper Balls 2 → first paid costs 2', () => {
+  it('Extra Ball 2: the first 3 summons of every run are free, the 4th costs the first ladder price; Cheaper Balls 2 discounts it', () => {
     const g = fresh();
     g.tree[NODE_EXTRA_BALL] = 2;
     g.refreshDerived();
@@ -121,10 +123,11 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
       expect(g.nextPrice('basic')).toBe(0);
       expect(g.summon()).toBe('bought');
     }
-    expect(g.nextPrice('basic')).toBe(3);
+    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 0, g.ballPriceMult));
     g.tree[NODE_BULK] = 2;
     g.refreshDerived();
-    expect(g.nextPrice('basic')).toBe(2);
+    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 0, g.ballPriceMult));
+    expect(g.ballPriceMult).toBeLessThan(1);
     // A new run: free again, then the first paid price.
     g.startRun();
     expect(g.run.freeLeft).toBe(3);
@@ -275,7 +278,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     g.bestProgress = 40;
     const [last] = leavePixels(g, 1);
     g.board.hp[last!] = 0.5;
-    const flags = g.hitCell(last!, 1);
+    const flags = g.hitCell(last!, 1, 0);
     expect(flags & 2).toBe(2);
     const hitCoins = (0.5 * COINS_PER_DAMAGE + g.board.maxHp[last!]! * BREAK_BONUS_MULT) * g.derived.coinMult;
     expect(g.run.earned).toBeCloseTo(hitCoins, 6);
@@ -311,7 +314,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     const before = g.run.earned;
     const left = g.board.hp[i!]!;
     const max = g.board.maxHp[i!]!;
-    g.hitCell(i!, 1e9);
+    g.hitCell(i!, 1e9, 0);
     expect(g.runPhase).toBe('won-banner');
     expect(g.run.earned - before).toBeCloseTo((left * COINS_PER_DAMAGE + max * BREAK_BONUS_MULT) * g.derived.coinMult, 6);
   });
@@ -320,7 +323,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     const g = makeGame(10, 10, 5, 5, [[1, 1]], 1);
     g.setTier(1);
     g.summon();
-    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12);
+    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12, 0);
     expect(g.runPhase).toBe('won-banner');
     g.coins = 1e6;
     expect(g.summon()).toBe('locked');

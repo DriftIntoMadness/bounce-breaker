@@ -102,7 +102,7 @@ describe('save v5 format (phase 3b)', () => {
     g.setTier(5);
     g.coins = 10;
     g.skillPoints = 7;
-    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e15);
+    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e15, 0);
     expect(g.runPhase).toBe('won-banner');
     const s = serializeSave(g, 0);
     expect(s.run).toBeNull();
@@ -362,7 +362,7 @@ describe('gate fixes (save)', () => {
 
     const w = new Game(all);
     w.setTier(2);
-    for (let i = 0; i < w.board.hp.length; i++) if (w.board.hp[i]! > 0) w.hitCell(i, 1e15);
+    for (let i = 0; i < w.board.hp.length; i++) if (w.board.hp[i]! > 0) w.hitCell(i, 1e15, 0);
     const s = serializeSave(w, 0);
     expect(s.lastRun).toMatchObject({ tier: 2, won: true, pointsEarned: runPoints(2, 100, true), pointsAfter: s.skillPoints });
     const o = new Game(all);

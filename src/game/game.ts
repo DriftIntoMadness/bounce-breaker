@@ -10,6 +10,7 @@ import {
   COLLAPSE_RATE,
   HP_EPSILON,
   MAX_BALLS,
+  MAX_MINIS,
   MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
   RUN_START_COINS,
@@ -106,10 +107,10 @@ export interface RunState {
   pointsEarned: number;
   /** Free basic balls left this run. */
   freeLeft: number;
-  /** Paid basic / heavy balls bought this run (prices depend on these). */
+  /** Paid basic / heavy balls bought this run (stats; views of bought[0] / bought[1]). */
   boughtBasic: number;
   boughtHeavy: number;
-  /** [LOGIC A] Paid balls bought this run per class id (prices depend on these); boughtBasic / boughtHeavy are views of bought[0] / bought[1]. */
+  /** [LOGIC A] Paid balls bought this run per class id (stats / summary; their sum `paidBalls` is the shared price ladder step). */
   bought: Int32Array;
   /** Valid in won-banner / summary. */
   won: boolean;
@@ -642,12 +643,13 @@ export class Game implements HitSink {
   private cheapestPrice(): number {
     if (this.run.freeLeft > 0) return 0;
     const pm = this.ballPriceMult;
+    const paid = this.paidBalls;
     const unlocked = this.derived.classUnlocked;
     let p = Infinity;
     for (let k = 0; k < BUYABLE_CLASSES.length; k++) {
       const c = BUYABLE_CLASSES[k]!;
       if (unlocked[c] !== 1) continue;
-      const q = ballPrice(c, this.run.bought[c]!, pm);
+      const q = ballPrice(c, paid, pm);
       if (q < p) p = q;
     }
     return p;
@@ -694,7 +696,8 @@ export class Game implements HitSink {
     }
     // [LOGIC B: fail check] Phase 4: no living balls, no free balls, coins < cheapest, no bomb flying → fail.
     // A ready bomb no longer matters (it never fires with no ball in play).
-    if (noBalls && !affordable && !this.bomb.active) this.startFail();
+    // [LOGIC A: burning] burning pixels may still earn the coins for a ball: no fail while any burn is left.
+    if (noBalls && !affordable && !this.bomb.active && this.burn.count === 0) this.startFail();
   }
 
   // ------------------------------------------------------------ read-only views
@@ -724,6 +727,13 @@ export class Game implements HitSink {
   /** Tier within the level, 1..3; 0 on the tutorial. */
   get tierInLevel(): number {
     return tierInLevel(this.tier);
+  }
+  /** [LOGIC A] Paid balls of every class this run (the shared price ladder's step; free balls and minis do not count). */
+  get paidBalls(): number {
+    const b = this.run.bought;
+    let n = 0;
+    for (let c = 0; c < b.length; c++) n += b[c]!;
+    return n;
   }
   /** Price multiplier of every ball this tier: Cheaper Balls discount × tierPriceScale(tier). */
   get ballPriceMult(): number {
@@ -834,7 +844,7 @@ export class Game implements HitSink {
   }
 
   /** HitSink / BombSink: pixel cell i takes `damage`. kind: a ball class id (direct ball hit) or physics.ts HIT_KIND_BOMB / _BURN / _SPLASH. */
-  hitCell(i: number, damage: number, kind = 0): number {
+  hitCell(i: number, damage: number, kind: number): number {
     const board = this.board;
     // [LOGIC B: crit] direct ball hits only; no roll at all without Crit Chance.
     if (this.critChance > 0 && isBallKind(kind) && this.rng.next() < this.critChance) {
@@ -874,11 +884,11 @@ export class Game implements HitSink {
     this.splitCount++;
   }
 
-  /** [LOGIC A: splitter] Spawns the queued mini balls (free, own HP, summon-direction rule), up to MAX_BALLS, while playing. */
+  /** [LOGIC A: splitter] Spawns the queued mini balls (free, own HP, summon-direction rule), up to MAX_BALLS and MAX_MINIS alive, while playing. */
   private spawnMinis(): void {
     const hp = this.newBallHpFor(CLS_MINI);
     for (let k = 0; k < this.splitCount; k++) {
-      if (this.runPhase !== 'playing' || this.balls.count >= MAX_BALLS) break;
+      if (this.runPhase !== 'playing' || this.balls.count >= MAX_BALLS || this.owned[CLS_MINI]! >= MAX_MINIS) break;
       summonDirection(this.minisSpawned, this.board.sectorCount, this.dir);
       if (this.balls.add(CLS_MINI, this.splitX[k]!, this.splitY[k]!, this.dir, hp) < 0) break;
       this.owned[CLS_MINI] = this.owned[CLS_MINI]! + 1;
@@ -1056,7 +1066,7 @@ export class Game implements HitSink {
     if (c < 0 || this.derived.classUnlocked[c] !== 1) return null;
     if (this.balls.count >= MAX_BALLS) return -1;
     if (c === CLS_BASIC && this.run.freeLeft > 0) return 0;
-    return ballPrice(c, this.run.bought[c]!, this.ballPriceMult);
+    return ballPrice(c, this.paidBalls, this.ballPriceMult);
   }
 
   /**

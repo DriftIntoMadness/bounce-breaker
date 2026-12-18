@@ -234,9 +234,10 @@ function drillSub(pool: BallPool, b: number, board: Board, sink: HitSink, x: num
   outFrame = false;
   if (fx || fy) {
     if (mode === 0) return false;
-    // Inside pixels or backing out: bounce off the frame on the blocked axes, stay in the mode.
-    outX = fx ? x : nx;
-    outY = fy ? y : ny;
+    // Inside pixels or backing out: bounce off the frame on the blocked axes, stay in the mode. Stay put on both
+    // axes (only flip), so the free-axis move cannot skip cells without hitting them.
+    outX = x;
+    outY = y;
     outFlipX = fx;
     outFlipY = fy;
     outFrame = true;

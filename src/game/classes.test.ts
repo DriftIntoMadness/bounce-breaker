@@ -17,6 +17,8 @@ import {
   DRILL_UNLOCK_LEVEL,
   MIDAS_COIN_MULT_BASE,
   MIDAS_COIN_MULT_MAX,
+  MAX_BALLS,
+  MAX_MINIS,
   MIN_AXIS_ANGLE_DEG,
   MIDAS_UNLOCK_LEVEL,
   MINI_HP_BASE,
@@ -38,7 +40,7 @@ import {
 } from '../config/balance';
 import type { Board } from './board';
 import { BurnField } from './burn';
-import { makeBotAction, runBotTurn } from './bot';
+import { BOT_CLASS_PREFERENCE, makeBotAction, runBotTurn } from './bot';
 import {
   ballPrice,
   BUYABLE_CLASSES,
@@ -55,11 +57,13 @@ import {
   CLS_SEEKER,
   CLS_SPLITTER,
 } from './economy';
+import type { BallClass } from './economy';
 import { DEG } from './direction';
 import { Game } from './game';
 import { HIT_BROKE, HIT_DAMAGED, HIT_KIND_BOMB, HIT_KIND_BURN, HIT_KIND_SPLASH, findSeekerTarget, stepBalls, type HitSink } from './physics';
 import { applySave, parseSave, saveToJson } from './save';
 import { makeGame } from './testing';
+import { loadLevelPictures } from './levels';
 import { levelNumber } from './tiers';
 import {
   NODE_BOUNCY_SPEED,
@@ -156,7 +160,7 @@ describe('class table and unlocks', () => {
     expect(TREE_NODES[NODE_BURNING_UNLOCK]!.minLevel).toBe(BURNING_UNLOCK_LEVEL);
   });
 
-  it('prices grow per class and per run with that class\'s own count; select accepts any unlocked class', () => {
+  it('one shared price ladder: every paid ball of any class raises every class\'s next price; select accepts any unlocked class', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
@@ -167,9 +171,14 @@ describe('class table and unlocks', () => {
     expect(g.summon()).toBe('bought');
     expect(g.ballsAlive.bouncy).toBe(1);
     expect(g.run.bought[CLS_BOUNCY]).toBe(1);
+    expect(g.paidBalls).toBe(1);
     expect(g.nextPrice('bouncy')).toBe(ballPrice(CLS_BOUNCY, 1, g.ballPriceMult));
     expect(g.nextPrice('bouncy')!).toBeGreaterThan(p0);
-    expect(g.nextPrice('burning')).toBe(ballPrice(CLS_BURNING, 0, g.ballPriceMult));
+    expect(g.nextPrice('burning')).toBe(ballPrice(CLS_BURNING, 1, g.ballPriceMult));
+    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 1, g.ballPriceMult));
+    g.select('basic');
+    g.summon();
+    expect(g.nextPrice('bouncy')).toBe(ballPrice(CLS_BOUNCY, 2, g.ballPriceMult));
     expect(g.select('mini')).toBe(false);
     // Locking a class again (tree reset) falls back to Basic.
     g.tree[NODE_BOUNCY_UNLOCK] = 0;
@@ -201,17 +210,27 @@ describe('class table and unlocks', () => {
     expect(g.derived.burnFrac).toBe(BURN_FRAC_BASE);
   });
 
-  it('cheapest-price fail check counts every unlocked class', () => {
+  it('no balls, selected class unaffordable: the cheapest affordable class is selected; prices restart each run', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
     g.run.freeLeft = 0;
-    g.run.boughtBasic = 200; // basic far too dear
-    g.coins = g.nextPrice('bouncy')!;
+    g.run.bought[CLS_BOUNCY] = 3;
+    expect(g.paidBalls).toBe(3);
+    g.select('explosive');
+    // The cheapest unlocked class by price factor (tuning decides which one).
+    let cheapest: BallClass = 'basic';
+    for (const c of BUYABLE_CLASSES) {
+      const p = g.nextPrice(CLASS_NAMES[c]!);
+      if (p !== null && p < g.nextPrice(cheapest)!) cheapest = CLASS_NAMES[c]!;
+    }
+    g.coins = g.nextPrice(cheapest)!;
     g.step();
     expect(g.runPhase).toBe('playing');
-    expect(g.selected).toBe('bouncy'); // the cheapest affordable class is selected for Summon
+    expect(g.selected).toBe(cheapest);
     expect(g.summon()).toBe('bought');
+    g.startRun();
+    expect(g.paidBalls).toBe(0);
   });
 });
 
@@ -415,22 +434,20 @@ describe('save v6 (classes)', () => {
 });
 
 describe('bot (classes)', () => {
-  it('buys the unlocked class with the cheapest next price', () => {
+  it('takes a free Basic first, then the first affordable class of BOT_CLASS_PREFERENCE', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
-    g.run.freeLeft = 0;
-    g.coins = 1e12;
+    expect(g.run.freeLeft).toBeGreaterThan(0);
+    g.coins = 0;
     runBotTurn(g, makeBotAction());
-    // 10 summons spread over the classes by price; the cheap Basic gets most, and more than one class is bought.
-    const kinds = BUYABLE_CLASSES.filter((c) => g.owned[c]! > 0);
-    expect(g.totalBalls).toBe(10);
-    expect(kinds).toContain(CLS_BASIC);
-    for (const c of BUYABLE_CLASSES) {
-      if (g.owned[c] === 0 || g.derived.classUnlocked[c] !== 1) continue;
-      // Every class bought had, at its purchase, a price ≤ every other class's: so the last prices are close.
-      expect(ballPrice(c, g.run.bought[c]! - 1, g.ballPriceMult)).toBeLessThanOrEqual(g.nextPrice(CLASS_NAMES[CLS_BASIC]!)!);
-    }
+    expect(g.ballsAlive.basic).toBe(g.derived.freeBalls);
+    // Coins for exactly one Explosive (the best unlocked class in the list here): it buys that, not Basics.
+    g.coins = g.nextPrice('explosive')!;
+    const a = runBotTurn(g, makeBotAction());
+    expect(BOT_CLASS_PREFERENCE.indexOf('explosive')).toBeLessThan(BOT_CLASS_PREFERENCE.indexOf('basic'));
+    expect(g.ballsAlive.explosive).toBe(1);
+    expect(a.summons).toBeGreaterThanOrEqual(1);
     expect(NODE_EXPLOSIVE_UNLOCK).toBeGreaterThan(0);
   });
 });
@@ -470,7 +487,7 @@ describe('piece B unlocks', () => {
     expect(g.nextPrice('splitter')).toBe(ballPrice(CLS_SPLITTER, 0, g.ballPriceMult));
   });
 
-  it('upgrade values: split every 6 → 3, mini HP 15 → 40, drill depth 3 → 10, seeker turn 30 → 120, Midas 3 → 6', () => {
+  it('upgrade values base → max: split every, mini HP, drill depth, seeker turn, Midas coin mult', () => {
     const g = blockGame(1);
     const d = g.derived;
     expect([d.splitEvery, d.miniHp, d.drillDepth, d.seekerTurnDeg, d.midasCoinMult]).toEqual([
@@ -637,5 +654,106 @@ describe('Midas', () => {
     const c1 = g.coins;
     g.hitCell(i, 1, CLS_MIDAS);
     expect(g.coins - c1).toBeCloseTo(basic * MIDAS_COIN_MULT_BASE, 9);
+  });
+});
+
+// ------------------------------------------------------------------ gate fixes
+
+describe('gate fixes (classes)', () => {
+  it('minis never exceed MAX_MINIS alive, so paid Summons stay possible', () => {
+    const g = blockGame(tierOfLevel(5));
+    g.tree[nodeIndex('splitterUnlock')] = 1;
+    g.refreshDerived();
+    g.startRun();
+    g.owned[CLS_MINI] = MAX_MINIS; // as if MAX_MINIS minis were alive
+    g.onSplit(0, 3.5, 10.5);
+    g.step();
+    expect(g.events.splits).toBe(0);
+    g.owned[CLS_MINI] = MAX_MINIS - 1;
+    g.onSplit(0, 3.5, 10.5);
+    g.onSplit(0, 3.5, 10.5);
+    g.step();
+    expect(g.events.splits).toBe(1);
+    expect(MAX_MINIS).toBeLessThan(MAX_BALLS);
+  });
+
+  it('no fail while a pixel still burns (it may earn a ball); fail once the burns are out', () => {
+    const g = blockGame(tierOfLevel(5), 1e9);
+    g.run.freeLeft = 0;
+    g.coins = 0;
+    g.burn.ignite(10 * 20 + 12, 1);
+    g.step();
+    expect(g.runPhase).toBe('playing');
+    for (let s = 0; s < BURN_TICKS * BURN_TICK_S * STEP_HZ + 2; s++) g.step();
+    expect(g.burn.count).toBe(0);
+    expect(g.runPhase).toBe('fail-banner');
+  });
+
+  it('a drilling ball that meets the frame inside pixels only flips: it stays put that sub-step, nothing skipped', () => {
+    const cells: Array<[number, number]> = [];
+    for (let r = 0; r < 20; r++) for (let c = 14; c < 20; c++) cells.push([c, r]);
+    const g = openGame(20, 20, cells);
+    g.tree[nodeIndex('drillDepth')] = TREE_NODES[nodeIndex('drillDepth')]!.max;
+    g.refreshDerived();
+    g.balls.add(CLS_DRILL, 13.5, 10.5, { sx: 1, sy: 1, angleDeg: 10 }, 100);
+    g.balls.drillLeft[0] = g.derived.drillDepth;
+    const sink = new RecSink(g.board);
+    let flipped = false;
+    for (let s = 0; s < 400 && !flipped; s++) {
+      const x0 = g.balls.x[0]!;
+      const y0 = g.balls.y[0]!;
+      stepBalls(g.balls, g.board, g.classStats, sink);
+      if (g.balls.sx[0] === -1 && g.balls.drillMode[0] === 1) {
+        flipped = true;
+        // The frame flip happened inside pixels: x did not pass the frame, and the ball is still in the board.
+        expect(g.balls.x[0]! + g.classStats.half[CLS_DRILL]!).toBeLessThanOrEqual(20);
+        expect(Math.abs(g.balls.y[0]! - y0)).toBeLessThan(0.5);
+        expect(g.balls.x[0]).toBeGreaterThan(x0 - 0.5);
+      }
+    }
+    expect(flipped).toBe(true);
+    expect(sink.rescues).toBe(0);
+  });
+});
+
+describe('physics soak (every class, minis, max speeds, specials, splash, burns)', () => {
+  it('10k steps: every ball stays inside the board, no rescues, never more than MAX_BALLS', () => {
+    const g = new Game(loadLevelPictures());
+    g.setSeed(7);
+    g.setTier(tierOfLevel(10) + 1); // bomb pixels exist from level 2
+    for (let i = 0; i < TREE_NODES.length; i++) if (TREE_NODES[i]!.id !== 'root') g.tree[i] = TREE_NODES[i]!.max;
+    g.refreshDerived();
+    g.startRun();
+    g.setWear(false);
+    // Breakable pixels: low HP so pixels (incl. bomb pixels) keep breaking and chaining.
+    const hp = g.board.hp;
+    for (let i = 0; i < hp.length; i++) if (hp[i]! > 0) hp[i] = g.derived.damage * (1 + (i % 7));
+    g.coins = 1e300;
+    for (let k = 0; k < 280; k++) {
+      const c = BUYABLE_CLASSES[k % BUYABLE_CLASSES.length]!;
+      g.buyBall(CLASS_NAMES[c]!);
+    }
+    for (let b = 0; b < g.balls.count; b++) if (g.balls.cls[b] === CLS_BOUNCY) g.balls.speedMult[b] = g.derived.bouncyCap;
+    const w = g.board.width;
+    const h = g.board.height;
+    let minisSeen = 0;
+    let burnsSeen = 0;
+    for (let s = 0; s < 10000 && g.runPhase === 'playing'; s++) {
+      g.step();
+      expect(g.balls.count).toBeLessThanOrEqual(MAX_BALLS);
+      if (s % 50 === 0) {
+        for (let b = 0; b < g.balls.count; b++) {
+          const x = g.balls.x[b]!;
+          const y = g.balls.y[b]!;
+          expect(x > 0 && x < w && y > 0 && y < h, `ball ${b} cls ${g.balls.cls[b]} at ${x},${y}`).toBe(true);
+        }
+        minisSeen = Math.max(minisSeen, g.ballsAlive.mini);
+        burnsSeen = Math.max(burnsSeen, g.burn.count);
+      }
+    }
+    expect(g.events.rescues).toBe(0);
+    expect(g.events.splits).toBeGreaterThan(0);
+    expect(minisSeen).toBeGreaterThan(0);
+    expect(burnsSeen).toBeGreaterThan(0);
   });
 });

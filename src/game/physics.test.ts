@@ -273,9 +273,9 @@ describe('heavy plow diagonal fallback', () => {
     unlockHeavy(g);
     const hitsPerStep: number[][] = [];
     const real = g.hitCell.bind(g);
-    vi.spyOn(g, 'hitCell').mockImplementation((i, dmg) => {
+    vi.spyOn(g, 'hitCell').mockImplementation((i, dmg, kind) => {
       hitsPerStep[hitsPerStep.length - 1]!.push(i);
-      return real(i, dmg);
+      return real(i, dmg, kind);
     });
     g.balls.add(CLS_HEAVY, X0, Y0, dir(1, 1, 45));
     return { g, hitsPerStep };
@@ -377,11 +377,11 @@ describe('heavy plow diagonal fallback', () => {
     let doubles = 0;
     let hits = 0;
     const real = g.hitCell.bind(g);
-    vi.spyOn(g, 'hitCell').mockImplementation((i, dmg) => {
+    vi.spyOn(g, 'hitCell').mockImplementation((i, dmg, kind) => {
       if (stepHits.includes(i)) doubles++;
       stepHits.push(i);
       hits++;
-      return real(i, dmg);
+      return real(i, dmg, kind);
     });
     for (let s = 0; s < 30000; s++) {
       stepHits = [];

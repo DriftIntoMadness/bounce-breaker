@@ -24,7 +24,7 @@ describe('coins per run (phase 3b overrides section 1)', () => {
   it('earned coins go straight into coins; every run start resets them to RUN_START_COINS; reset zeroes them', () => {
     const g = blockGame(1);
     g.coins = 100;
-    g.hitCell(firstLive(g), 1);
+    g.hitCell(firstLive(g), 1, 0);
     const afterHit = g.coins;
     expect(afterHit).toBeCloseTo(100 + g.run.earned, 9);
     g.endRunNow();
@@ -46,7 +46,7 @@ describe('coins per run (phase 3b overrides section 1)', () => {
     g.board.pixelsLeft = 1;
     g.board.recount();
     const before = g.coins;
-    g.hitCell(last, 1e12);
+    g.hitCell(last, 1e12, 0);
     expect(g.runPhase).toBe('won-banner');
     const pixel = pixelCoins(g.board.maxHp[last]!, g.derived.coinMult);
     expect(g.coins).toBeCloseTo(before + pixel, 6);
@@ -95,10 +95,10 @@ describe('coin pop-ups (section 3)', () => {
     const w = g.board.width;
     const max = g.board.maxHp[i]!;
     const c0 = g.coins;
-    g.hitCell(i, max / 3);
-    g.hitCell(i, max / 3);
+    g.hitCell(i, max / 3, 0);
+    g.hitCell(i, max / 3, 0);
     expect(g.coinFx.head).toBe(0);
-    g.hitCell(i, max);
+    g.hitCell(i, max, 0);
     expect(g.coinFx.head).toBe(1);
     expect(g.coinFx.x[0]).toBe((i % w) + 0.5);
     expect(g.coinFx.y[0]).toBe(Math.floor(i / w) + 0.5);
@@ -113,7 +113,7 @@ describe('coin pop-ups (section 3)', () => {
     g.refreshDerived();
     const i = firstLive(g);
     const c0 = g.coins;
-    g.hitCell(i, 1e12);
+    g.hitCell(i, 1e12, 0);
     expect(g.derived.coinMult).toBeGreaterThan(1);
     expect(g.coinFx.amount[0]).toBeCloseTo(g.coins - c0, 6);
   });
@@ -137,7 +137,7 @@ describe('coin pop-ups (section 3)', () => {
 
     const h = blockGame(1, 1);
     h.board.special.fill(0); // phase 4: no ball pixel spawning a ball that breaks pixels by itself
-    for (let k = 0; k < COIN_FX_CAPACITY + 10; k++) h.hitCell(firstLive(h), 1e12);
+    for (let k = 0; k < COIN_FX_CAPACITY + 10; k++) h.hitCell(firstLive(h), 1e12, 0);
     expect(h.coinFx.head).toBe(COIN_FX_CAPACITY + 10);
     const head = h.coinFx.head;
     // Collapse: leave few pixels, no balls.
@@ -245,7 +245,7 @@ describe('ball price scales with the tier', () => {
     }
   });
 
-  it('nextPrice = ballPrice(cls, bought, discount × tierPriceScale(T)) on every tier, with Cheaper Balls', () => {
+  it('nextPrice = ballPrice(cls, paid balls, discount × tierPriceScale(T)) on every tier, with Cheaper Balls', () => {
     const g = blockGame(1);
     g.tree[NODE_HEAVY_UNLOCK] = 1;
     g.tree[NODE_BULK] = 3;
@@ -260,7 +260,7 @@ describe('ball price scales with the tier', () => {
         expect(g.nextPrice('basic'), `T${t} k${k}`).toBe(ballPrice(CLS_BASIC, k, pm));
         g.buyBall('basic');
       }
-      expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 0, pm));
+      expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 4, pm)); // shared ladder (phase 4): 4 paid balls so far
     }
   });
 

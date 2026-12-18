@@ -237,7 +237,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
 
   it('wallet ≥ next price with no living balls: no fail for 60 s; Summon pulses; a summon continues', () => {
     const g = outOfBalls('locked');
-    g.coins = 3;
+    g.coins = g.nextPrice('basic')!;
     stepN(g, 60 * STEP_HZ);
     expect(g.runPhase).toBe('playing');
     expect(g.run.summonPulse).toBe(true);
@@ -280,7 +280,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
 
   it('End run: fail at once (no banner), coins kept, best progress updated; no-op on tier 0 and in the summary', () => {
     const g = blockGame(3);
-    for (let i = 0; i < 20; i++) g.hitCell(g.board.hp.findIndex((v) => v > 0), 1e12);
+    for (let i = 0; i < 20; i++) g.hitCell(g.board.hp.findIndex((v) => v > 0), 1e12, 0);
     const p = g.progress;
     const coins = g.coins;
     expect(coins).toBeCloseTo(g.run.earned, 6);
@@ -535,19 +535,8 @@ describe('gate fixes', () => {
     expect(g.selected).toBe('basic');
     expect(g.seenHeavy).toBe(false);
     expect(g.summon()).toBe('bought');
-    // And the other way round: Basic unaffordable, Heavy affordable.
-    const h = blockGame(1);
-    h.tree[NODE_POWER] = 5;
-    h.tree[nodeIndex('heavyUnlock')] = 1;
-    h.refreshDerived();
-    h.startRun();
-    h.run.freeLeft = 0;
-    h.run.boughtBasic = 60; // basic now dearer than the first heavy
-    h.coins = h.nextPrice('heavy')!;
-    expect(h.coins).toBeLessThan(h.nextPrice('basic')!);
-    h.step();
-    expect(h.selected).toBe('heavy');
-    expect(h.summon()).toBe('bought');
+    // (Phase 4 shared price ladder: which class is cheapest depends only on the price factors; the general
+    // "cheapest affordable class is selected" case is in classes.test.ts.)
   });
 
   it('tier is clamped to MAX_TIER and max HP stays finite with empty cells exactly 0', () => {
@@ -575,7 +564,7 @@ describe('gate fixes', () => {
       expect(Number.isFinite(runPoints(t, 100, true))).toBe(true);
       const i = g.board.maxHp.findIndex((v) => v > 0);
       expect(Number.isFinite(pixelCoins(g.board.maxHp[i]!, g.derived.coinMult))).toBe(true);
-      g.hitCell(i, 1e300);
+      g.hitCell(i, 1e300, 0);
       expect(Number.isFinite(g.coinFx.amount[(g.coinFx.head - 1) % COIN_FX_CAPACITY]!)).toBe(true);
       expect(Number.isFinite(g.coins)).toBe(true);
     }

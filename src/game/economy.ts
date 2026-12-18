@@ -1,5 +1,7 @@
 import {
   BALL_CLASSES,
+  BALL_PRICE_BASE,
+  BALL_PRICE_GROWTH,
   type BallClassKey,
   BREAK_BONUS_MULT,
   COINS_PER_DAMAGE,
@@ -46,15 +48,15 @@ export function classId(cls: string): number {
 }
 
 /**
- * Price of the next paid ball of a class in this run, given how many of that
- * class were already bought (paid) this run and the price multiplier (the
- * Game passes Cheaper Balls discount × tierPriceScale(T)):
- * max(1, round(priceBase × priceGrowth^bought × priceMult)) from BALL_CLASSES.
+ * Price of the next paid ball of class `cls` on the run's shared price ladder
+ * (phase 4): max(1, round(BALL_PRICE_BASE × BALL_PRICE_GROWTH^paid × priceFactor
+ * × priceMult)), where `paid` = paid balls of every class bought this run and
+ * priceMult = Cheaper Balls discount × tierPriceScale(T) (the Game passes it).
  * Free balls are handled by the Game. Ignores MAX_BALLS and locks.
  */
-export function ballPrice(cls: number, bought: number, priceMult: number): number {
+export function ballPrice(cls: number, paid: number, priceMult: number): number {
   const d = BALL_CLASSES[cls] ?? BALL_CLASSES[CLS_BASIC]!;
-  return Math.max(1, Math.round(d.priceBase * d.priceGrowth ** bought * priceMult));
+  return Math.max(1, Math.round(BALL_PRICE_BASE * BALL_PRICE_GROWTH ** paid * d.priceFactor * priceMult));
 }
 
 /** Collapse starts when pixels left ≤ this. */

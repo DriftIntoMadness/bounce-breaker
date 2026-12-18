@@ -1,6 +1,13 @@
-import { BUYABLE_CLASSES, CLASS_NAMES, type BallClass } from './economy';
+import type { BallClass } from './economy';
 import type { Game } from './game';
 import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
+
+/**
+ * Run bot class preference (phase 4, shared price ladder): it buys the first
+ * affordable unlocked class of this list, strongest first, Basic as the
+ * cheap filler, like a player who sticks to the best ball they can afford.
+ */
+export const BOT_CLASS_PREFERENCE: readonly BallClass[] = ['heavy', 'explosive', 'splitter', 'seeker', 'drill', 'bouncy', 'burning', 'midas', 'basic'];
 
 /** Most summons per run-bot tick. */
 export const BOT_MAX_SUMMONS = 10;
@@ -23,8 +30,8 @@ export function makeBotAction(): BotAction {
 
 /**
  * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run): summon while
- * affordable (free balls first), at most BOT_MAX_SUMMONS, choosing the unlocked class with the
- * cheapest next price (BALL_CLASSES order on ties: Basic first); then launch the Bomb
+ * affordable (free balls first), at most BOT_MAX_SUMMONS, choosing a free Basic ball, else the
+ * first affordable unlocked class of BOT_CLASS_PREFERENCE; then launch the Bomb
  * if ready, a ball is alive and pixels are left. Only during 'playing' (never in the win banner) and,
  * with balls alive, not while the picture collapses.
  *
@@ -39,19 +46,23 @@ export function runBotTurn(game: Game, out: BotAction): BotAction {
   // Never buy during the win banner.
   if (game.runPhase !== 'playing') return out;
   for (let k = 0; k < BOT_MAX_SUMMONS; k++) {
-    // Cheapest next price among the unlocked classes (table order on ties, so Basic first).
+    // A free Basic ball first; otherwise the first affordable unlocked class in BOT_CLASS_PREFERENCE.
     let cls: BallClass | null = null;
-    let price = Infinity;
-    for (let j = 0; j < BUYABLE_CLASSES.length; j++) {
-      const name = CLASS_NAMES[BUYABLE_CLASSES[j]!]!;
-      const p = game.nextPrice(name);
-      if (p !== null && p >= 0 && p < price) {
-        cls = name;
-        price = p;
+    let price = 0;
+    if (game.nextPrice('basic') === 0) {
+      cls = 'basic';
+    } else {
+      for (let j = 0; j < BOT_CLASS_PREFERENCE.length; j++) {
+        const name = BOT_CLASS_PREFERENCE[j]!;
+        const p = game.nextPrice(name);
+        if (p !== null && p >= 0 && game.coins >= p) {
+          cls = name;
+          price = p;
+          break;
+        }
       }
     }
     if (cls === null) break;
-    if (game.coins < price) break;
     if (price > 0 && game.totalBalls > 0 && game.collapsing) break;
     game.select(cls);
     if (game.summon() !== 'bought') break;

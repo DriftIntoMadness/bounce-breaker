@@ -1,24 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { BASIC_BALL_BASE, BASIC_BALL_GROWTH, COLLAPSE_THRESHOLD, HEAVY_BALL_BASE, HEAVY_BALL_GROWTH } from '../config/balance';
+import { BALL_CLASSES, BALL_PRICE_BASE, BALL_PRICE_GROWTH, COLLAPSE_THRESHOLD } from '../config/balance';
 import { ballPrice, CLS_BASIC, CLS_HEAVY, collapseThreshold, makeHitResult, resolveHit } from './economy';
 
-describe('per-run ball prices (phase 2c criterion 7)', () => {
-  it('k-th paid basic ball = max(1, round(3 × 1.28^(k−1) × discount))', () => {
+describe('per-run ball prices (phase 4: one shared ladder)', () => {
+  const want = (cls: number, k: number, m: number) =>
+    Math.max(1, Math.round(BALL_PRICE_BASE * BALL_PRICE_GROWTH ** k * BALL_CLASSES[cls]!.priceFactor * m));
+
+  it('next ball of class c after k paid balls (any class) = max(1, round(BASE × GROWTH^k × priceFactor(c) × priceMult))', () => {
     for (const mult of [1, 0.9, 0.9 ** 7]) {
       for (let k = 0; k < 20; k++) {
-        expect(ballPrice(CLS_BASIC, k, mult)).toBe(Math.max(1, Math.round(BASIC_BALL_BASE * BASIC_BALL_GROWTH ** k * mult)));
+        for (const c of [CLS_BASIC, CLS_HEAVY]) expect(ballPrice(c, k, mult)).toBe(want(c, k, mult));
       }
     }
   });
 
-  it('basic price = round(base × growth^bought × discount), min 1', () => {
-    const want = (k: number, m: number) => Math.max(1, Math.round(BASIC_BALL_BASE * BASIC_BALL_GROWTH ** k * m));
-    expect([0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1))).toEqual([0, 1, 2, 3, 4].map((k) => want(k, 1)));
-    expect(ballPrice(CLS_BASIC, 0, 0.9 ** 2)).toBe(want(0, 0.9 ** 2));
-  });
-
-  it('heavy price = round(30 × 1.35^bought × discount)', () => {
-    for (let n = 0; n < 20; n++) expect(ballPrice(CLS_HEAVY, n, 1)).toBe(Math.max(1, Math.round(HEAVY_BALL_BASE * HEAVY_BALL_GROWTH ** n)));
+  it('Basic is factor 1 (BASE × GROWTH^k); every buyable class has a positive factor', () => {
+    expect([0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1))).toEqual([0, 1, 2, 3, 4].map((k) => Math.max(1, Math.round(BALL_PRICE_BASE * BALL_PRICE_GROWTH ** k))));
+    for (const d of BALL_CLASSES) if (d.buyable) expect(d.priceFactor).toBeGreaterThan(0);
   });
 
   it('prices are at least 1 and stay finite for 300 balls', () => {

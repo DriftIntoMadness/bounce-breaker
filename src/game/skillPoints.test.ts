@@ -64,7 +64,7 @@ describe('skill points in the game', () => {
   it('a tutorial clear credits TUTORIAL_POINTS once, and lastRun shows it', () => {
     const g = new Game(all);
     g.summon();
-    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12);
+    for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12, 0);
     expect(g.runPhase).toBe('won-banner');
     expect(g.skillPoints).toBe(0); // credited at the run end, after the banner
     while (g.runPhase !== 'summary') g.step();
@@ -81,7 +81,7 @@ describe('skill points in the game', () => {
     g.coins = 500;
     for (let i = 0, n = 0; i < g.board.hp.length && n < 40; i++) {
       if (g.board.hp[i]! > 0) {
-        g.hitCell(i, 1e15);
+        g.hitCell(i, 1e15, 0);
         n++;
       }
     }

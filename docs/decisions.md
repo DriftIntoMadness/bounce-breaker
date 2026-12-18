@@ -2,6 +2,11 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-18 – One shared ball-price ladder per run (all classes), each class with a price factor.** Previously each class had its own price counter.
+  Why: the designer found that per-class counters make "buy the cheapest of every class" far stronger than sticking to one or two classes, and force tedious chip switching on a phone; the sim bot overstated real progress.
+  Undo: restore per-class `ballPrice` counters in `src/game/economy.ts` / `game.ts` `nextPrice` and retune.
+- **2026-12-18 – Phase 4 details the lead filled in:** special pixels are placed procedurally per map+tier (no art changes); Drill passes through the next pixels after each wall bounce (distinct from Heavy's plow); crit damage is 1.5× from the first Crit Chance level; Splitter minis are not saved.
+
 - **2026-12-18 – The full e2e suite runs as a separate parallel job (`full-e2e`) in the deploy workflow; previews deploy right after `check` + smoke.** Builders run only `check:fast` + smoke + their own new spec per piece; the full suite runs at gates.
   Why: the owner asked why changes take so long; the full suite (~2.5 min on CI) was delaying every preview without being able to block it.
   Undo: move the e2e step back into the `build` job in `.github/workflows/deploy.yml`.

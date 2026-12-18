@@ -26,6 +26,22 @@ export interface FxStats {
   /** Piece 3/4: coin amounts merged into a live pop-up; clear fireworks launched. */
   popsMerged: number;
   fireworks: number;
+  /** Phase 4 piece 1: special pixel breaks seen (ball / gold / bomb), bomb-pixel shake kicks, crits seen, special overlays drawn last frame, live flashes / CRIT! pops. */
+  specialBall: number;
+  specialGold: number;
+  specialBomb: number;
+  kicksPixelBomb: number;
+  crits: number;
+  critPops: number;
+  specialsDrawn: number;
+  flashes: number;
+  /** Phase 4 piece 2: Bouncy streak strokes, burning pixels now / drawn last frame, explosive splash flashes, drill sparks, embers. */
+  streaks: number;
+  burning: number;
+  burnDrawn: number;
+  splashes: number;
+  sparks: number;
+  embers: number;
 }
 
 export const fxStats: FxStats = {
@@ -48,4 +64,18 @@ export const fxStats: FxStats = {
   trailStrokes: 0,
   popsMerged: 0,
   fireworks: 0,
+  specialBall: 0,
+  specialGold: 0,
+  specialBomb: 0,
+  kicksPixelBomb: 0,
+  crits: 0,
+  critPops: 0,
+  specialsDrawn: 0,
+  flashes: 0,
+  streaks: 0,
+  burning: 0,
+  burnDrawn: 0,
+  splashes: 0,
+  sparks: 0,
+  embers: 0,
 };

@@ -22,6 +22,20 @@ interface Fx {
   trailStrokes: number;
   popsMerged: number;
   fireworks: number;
+  specialBall: number;
+  specialGold: number;
+  specialBomb: number;
+  kicksPixelBomb: number;
+  crits: number;
+  critPops: number;
+  specialsDrawn: number;
+  flashes: number;
+  streaks: number;
+  burning: number;
+  burnDrawn: number;
+  splashes: number;
+  sparks: number;
+  embers: number;
 }
 
 function fx(page: Page): Promise<Fx> {
@@ -147,4 +161,56 @@ test('phase 3 piece 4: clear shows the whole picture with fireworks in its colou
   expect(f.kicksClear).toBe(1);
   await page.screenshot({ path: `${SHOTS}/p3-fx-clear.png` });
   await until(page, 'g.fx.fireworks >= 8 || g.runState !== "won-banner"', 5000);
+});
+
+test('phase 4 piece 1: special pixel looks (ball ring, gold shimmer, bomb mark) and their break effects @fx', async ({ page }) => {
+  test.setTimeout(90_000);
+  // Level 2 (tier 4) has all three kinds; zoomed to fit at the start of the intro, so overlays show.
+  await open(page, '?seed=3&tier=4&nosave=1');
+  await until(page, 'g.fx.specialsDrawn > 0', 10_000);
+  await page.screenshot({ path: `${SHOTS}/p4-fx-specials.png` });
+  await open(page, '?seed=3&tier=4&balls=60&wear=0&nosave=1');
+  await until(page, 'g.fx.specialGold > 0 && g.fx.specialBomb > 0 && g.fx.specialBall > 0', 60_000);
+  const f = await fx(page);
+  expect(f.kicksPixelBomb).toBeGreaterThan(0);
+  const m = await sampleMax(page, 500);
+  expect(m.particles).toBeLessThanOrEqual(600);
+  await page.screenshot({ path: `${SHOTS}/p4-fx-special-breaks.png` });
+});
+
+/** Adds n balls of each class id in `classes` (the effects engineer's debug hook). */
+function addBalls(page: Page, classes: number[], n: number): Promise<void> {
+  return page.evaluate(
+    ([classes, n]) => {
+      const g = (window as unknown as { __game: { fxAddBalls(c: number, n: number): void } }).__game;
+      for (const c of classes as number[]) g.fxAddBalls(c, n as number);
+    },
+    [classes, n] as const,
+  );
+}
+
+test('phase 4 piece 2: class sprites and trails, explosive splash, burning pixels + embers, drill sparks, bouncy streaks @fx', async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page, '?seed=5&tier=4&wear=0&nosave=1');
+  await addBalls(page, [2, 3, 4, 5, 6, 7, 8, 9], 6);
+  await until(page, 'g.balls >= 48', 3000);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${SHOTS}/p4-fx-classes.png` });
+  await until(page, 'g.fx.splashes > 0 && g.fx.burning > 0 && g.fx.embers > 0 && g.fx.sparks > 0 && g.fx.streaks > 0', 30_000);
+  const m = await sampleMax(page, 800);
+  expect(m.particles).toBeLessThanOrEqual(600);
+  await page.screenshot({ path: `${SHOTS}/p4-fx-classes-effects.png` });
+});
+
+test('phase 4: 300 balls of every class, frame time logged @fx', async ({ page }) => {
+  await open(page, '?seed=1&tier=5&wear=0&nosave=1');
+  await addBalls(page, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 30);
+  await page.waitForTimeout(1500);
+  const m = await sampleMax(page, 2000);
+  const perf = await measure(page, 3000);
+  const f = await fx(page);
+  console.log(`fx 300 mixed balls: max particles ${m.particles}, burning ${f.burning} (drawn ${f.burnDrawn}), flashes ${f.flashes}, FPS ${perf.fps.toFixed(1)}, frameMs ${perf.frameMs.toFixed(2)}`);
+  expect(m.particles).toBeLessThanOrEqual(600);
+  expect(perf.frameMs).toBeLessThanOrEqual(8);
+  await page.screenshot({ path: `${SHOTS}/p4-fx-300-mixed.png` });
 });

@@ -1,7 +1,8 @@
 import { BOMB_RING_S, HIT_FLASH_S } from '../config/balance';
 import type { Board } from '../game/board';
 import { cellColor } from '../game/cellColor';
-import { CLS_HEAVY } from '../game/economy';
+import { CLASS_COUNT, CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY } from '../game/economy';
+import { ballLook, BALL_LOOKS, type BallLook } from './fx/ballLooks';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
 import { CoinPops, drawPopText, popAlpha, popFly, popRise, popScale, type GridView } from './coinPops';
@@ -15,9 +16,25 @@ import { particleAlpha, Particles } from './fx/particles';
 import { FxRand } from './fx/rand';
 import { SHAKE_BOMB, SHAKE_CLEAR, Shake } from './fx/shake';
 import { BALL_BREAK_FX_CAPACITY, type RunView } from './runView';
+import { STR } from '../text/strings';
+import { critAlpha, critRise, critScale, CritPops } from './fx/critPops';
+import { FL_BOMB, FL_RING, FL_SPLASH, Flashes, flashT } from './fx/flashes';
+import { paintMask } from './fx/pixelArt';
+import { SpecialFxReader, type CritFxView, type SpecialFxView } from './fx/specialFx';
+import { SPECIAL_COLORS, SPECIAL_KEYS, SPECIAL_SPRITES, SpecialList, specialMask, specialSprite } from './fx/specials';
 
 /** What the renderer reads: the Game plus the phase 2c ball HP and break effects. */
-export type RenderGame = Game & Pick<RunView, 'ballBreakFx' | 'coinFx'> & { readonly balls: { readonly hp: Float32Array }; readonly derived: { readonly ballHp: number } };
+export type RenderGame = Game &
+  Pick<RunView, 'ballBreakFx' | 'coinFx'> & {
+    readonly balls: { readonly hp: Float32Array };
+    readonly derived: { readonly ballHp: number };
+    /** Phase 4 ring buffers (special pixel breaks, crits); optional until the game provides them. */
+    readonly specialFx?: SpecialFxView;
+    readonly critFx?: CritFxView;
+  };
+
+/** Board fields of phase 4 (optional until the game provides them): special kind per cell. */
+type SpecialBoard = Board & { readonly special?: ArrayLike<number> };
 
 export const BG = '#14101f';
 export const FRAME = '#3b3156';
@@ -27,6 +44,7 @@ const BG_B = 0x1f;
 const BASIC_COLOR = '#ffffff';
 const HEAVY_COLOR = '#5a5f6e';
 const HEAVY_RIM = '#c9cfdb';
+const SCLERA = '#ffffff';
 const BOMB_COLOR = '#ff8a2a';
 const BOMB_RIM = '#5a1e00';
 const RING_COLOR = '#ffd07a';
@@ -38,28 +56,49 @@ const POP_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-seri
 const POP_MIN_CSS = 12;
 const POP_MAX_CSS = 20;
 /** Drawn diameters in cells (spec "Visuals"). */
-const BASIC_DIAMETER = 0.5;
-const HEAVY_DIAMETER = 0.7;
 const BOMB_DIAMETER = 0.6;
 /** Wear stages (spec phase 2c "Readout"): brightness per stage; the last stage also gets a red rim. */
 const WEAR_BRIGHTNESS = [1, 0.85, 0.7, 0.55] as const;
 const WEAR_STAGES = WEAR_BRIGHTNESS.length;
 const WEAR_RIM = '#ff3b30';
 const WEAR_SHADE = ['', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.45)'] as const;
-/** Sprite index of the bomb (after 2 classes × 4 wear stages). */
-const BOMB_SPRITE = 2 * WEAR_STAGES;
+/** Ball sprites: class id × WEAR_STAGES + wear stage; then the bomb. */
+const BOMB_SPRITE = CLASS_COUNT * WEAR_STAGES;
 /** Extra particle colours after the picture's (palette index = picture colours + these offsets). */
-const EXTRA_COLORS = [BASIC_COLOR, HEAVY_COLOR, HEAVY_RIM, '#b9a88f', '#ffe9a8'] as const;
+const EXTRA_COLORS = [BASIC_COLOR, HEAVY_COLOR, HEAVY_RIM, '#b9a88f', '#ffe9a8', '#ffc93a', '#fff6c8', '#ff6a1a', '#3a2418'] as const;
 const PC_WHITE = 0;
 const PC_HEAVY = 1;
 const PC_HEAVY_RIM = 2;
 const PC_DUST = 3;
 const PC_GOLD = 4;
-/** Ball trail glow (two strokes: wide and faint, narrow and brighter). */
-const TRAIL_BASIC = 'rgba(255,255,255,0.22)';
-const TRAIL_BASIC_CORE = 'rgba(255,255,255,0.4)';
-const TRAIL_HEAVY = 'rgba(201,207,219,0.2)';
-const TRAIL_HEAVY_CORE = 'rgba(201,207,219,0.38)';
+const PC_GOLD_DEEP = 5;
+const PC_GOLD_LIGHT = 6;
+const PC_ORANGE = 7;
+const PC_SOOT = 8;
+/** Phase 4 flashes: ball-pixel ring, bomb-pixel flash, explosive splash. */
+const RING_FLASH = '#ffffff';
+const BOMB_FLASH = '#ffb347';
+const BOMB_FLASH_CORE = '#fff3d6';
+const SPLASH_FLASH = '#ff7a2a';
+/** "CRIT!" pops: red-orange with a dark outline, a bit bigger than "+X". */
+const CRIT_FILL = '#ff4a2e';
+const CRIT_OUTLINE = '#2a0606';
+const CRIT_FONT_K = 1.3;
+const CRIT_TEXT: string = (STR as { critPop?: string }).critPop ?? 'CRIT!';
+/** Bouncy speed streak: a thin bright line once a Bouncy ball is this much faster than its base speed. */
+const STREAK_FROM = 1.15;
+const STREAK_COLOR = 'rgba(225,255,232,0.6)';
+/** Burning pixels: two flicker groups of orange (strong / weak) and a yellow inner flame; at most this many drawn per frame. */
+const BURN_STRONG = '#ff5a14';
+const BURN_INNER = '#ffd23a';
+const MAX_BURN_DRAW = 2500;
+/** Embers rising from burning pixels and Burning balls; drill sparks; explosive splash (per frame / fill limits). */
+const EMBER_BUDGET = 14;
+const EMBER_CHANCE = 0.06;
+const EMBER_MAX_FILL = 0.55;
+const SPARK_BUDGET = 24;
+const SPARK_MAX_FILL = 0.6;
+const SPLASH_BUDGET = 16;
 /** Summon flash at the start cell: real seconds, and the size it grows to (cells). */
 const SUMMON_FLASH_S = 0.28;
 /** Pop-ups merge within this many font sizes of each other (no stacked "+X" when zoomed in). */
@@ -170,6 +209,20 @@ export class Renderer {
   private fireworks = 0;
   private pictureCanvas: HTMLCanvasElement | null = null;
   private brightColors: number[] = [];
+  // Phase 4 piece 2: per-class ball looks, burning pixels, class effects.
+  private readonly classMaxHp = new Float64Array(CLASS_COUNT);
+  private readonly classCount = new Uint16Array(CLASS_COUNT);
+  private classPalBase = 0;
+  private emberAt = 0;
+  // Phase 4 piece 1: special pixel overlays, their break effects, CRIT! pops.
+  private readonly specials = new SpecialList();
+  private readonly specialSprites: HTMLCanvasElement[] = [];
+  readonly flashes = new Flashes();
+  readonly crits = new CritPops();
+  private readonly specialReader: SpecialFxReader;
+  private readonly specialPal = { white: 0, gold: 0, goldLight: 0, orange: 0, dark: 0 };
+  private critFontPx = -1;
+  private critFont = '';
   /** This frame's view: the camera's, or the whole picture during the win banner. */
   private vCell = 1;
   private vgx = 0;
@@ -185,6 +238,8 @@ export class Renderer {
     this.boardCanvas = document.createElement('canvas');
     this.boardCtx = this.boardCanvas.getContext('2d')!;
     for (let k = 0; k <= BOMB_SPRITE; k++) this.sprites.push(document.createElement('canvas'));
+    for (let k = 0; k < SPECIAL_SPRITES; k++) this.specialSprites.push(document.createElement('canvas'));
+    this.specialReader = new SpecialFxReader(this.particles, this.flashes, this.crits, this.fxRand);
     this.pops = new CoinPops(game.coinFx);
     this.useBoard(game.board);
   }
@@ -211,6 +266,19 @@ export class Renderer {
     this.palette = this.rgb.map((c) => '#' + (c & 0xffffff).toString(16).padStart(6, '0'));
     this.paletteBase = this.palette.length;
     for (const c of EXTRA_COLORS) this.palette.push(c);
+    // Per class: fill, rim (shards).
+    this.classPalBase = this.palette.length;
+    for (const lk of BALL_LOOKS) this.palette.push(lk.fill, lk.rim ?? lk.fill);
+    const sp = this.specialPal;
+    sp.white = this.paletteBase + PC_WHITE;
+    sp.gold = this.paletteBase + PC_GOLD_DEEP;
+    sp.goldLight = this.paletteBase + PC_GOLD_LIGHT;
+    sp.orange = this.paletteBase + PC_ORANGE;
+    sp.dark = this.paletteBase + PC_SOOT;
+    this.specialReader.reset();
+    this.flashes.clear();
+    this.crits.clear();
+    this.specials.rebuild(null, -1);
     this.buildPicture(b);
   }
 
@@ -309,14 +377,17 @@ export class Renderer {
 
   private makeSprites(cell: number): void {
     this.spriteCell = cell;
-    for (let s = 0; s < WEAR_STAGES; s++) {
-      this.drawSprite(s, Math.max(2, BASIC_DIAMETER * cell), BASIC_COLOR, null, s);
-      this.drawSprite(WEAR_STAGES + s, Math.max(3, HEAVY_DIAMETER * cell), HEAVY_COLOR, HEAVY_RIM, s);
+    for (let c = 0; c < CLASS_COUNT; c++) {
+      const lk = ballLook(c);
+      const d = Math.max(lk.rim !== null ? 3 : 2, lk.diameter * cell);
+      for (let s = 0; s < WEAR_STAGES; s++) this.drawSprite(c * WEAR_STAGES + s, d, lk.fill, lk.rim, s, lk);
     }
-    this.drawSprite(BOMB_SPRITE, Math.max(3, BOMB_DIAMETER * cell), BOMB_COLOR, BOMB_RIM, 0);
+    this.drawSprite(BOMB_SPRITE, Math.max(3, BOMB_DIAMETER * cell), BOMB_COLOR, BOMB_RIM, 0, null);
+    // Special pixel overlays: one cell big; 2 × 2, 3 × 3 or 7 × 7 art by cell size.
+    for (let k = 0; k < SPECIAL_SPRITES; k++) paintMask(this.specialSprites[k]!, specialMask(k, cell), cell, SPECIAL_KEYS, SPECIAL_COLORS);
   }
 
-  private drawSprite(k: number, diameter: number, fill: string, rim: string | null, stage: number): void {
+  private drawSprite(k: number, diameter: number, fill: string, rim: string | null, stage: number, look: BallLook | null): void {
     const c = this.sprites[k]!;
     const size = Math.ceil(diameter) + 2;
     c.width = size;
@@ -334,6 +405,7 @@ export class Renderer {
       g.fillStyle = fill;
       g.fill();
     }
+    if (look !== null && r >= 2) this.drawDetail(g, look, size / 2, r);
     if (stage > 0) {
       // Darken the drawn ball only (85% / 70% / 55% brightness).
       g.globalCompositeOperation = 'source-atop';
@@ -350,6 +422,48 @@ export class Renderer {
       g.stroke();
     }
     this.spriteHalf[k] = size / 2;
+  }
+
+  /** Class detail on a ball sprite (centre c, radius r, device px): hot core, flame, split line, glint, eye, shine. */
+  private drawDetail(g: CanvasRenderingContext2D, lk: BallLook, c: number, r: number): void {
+    const u = Math.max(1, Math.round(r * 0.3));
+    g.fillStyle = lk.accent;
+    switch (lk.detail) {
+      case 'core':
+        g.beginPath();
+        g.arc(c, c, Math.max(1, r * 0.4), 0, Math.PI * 2);
+        g.fill();
+        break;
+      case 'flame':
+        // Yellow heart sitting low, with a tongue up to the top.
+        g.beginPath();
+        g.arc(c, c + r * 0.15, Math.max(1, r * 0.45), 0, Math.PI * 2);
+        g.fill();
+        g.fillRect(Math.round(c - u / 2), Math.round(c - r * 0.85), u, Math.max(1, Math.round(r * 0.9)));
+        break;
+      case 'split':
+        g.fillRect(Math.round(c - Math.max(1, r * 0.2) / 2), Math.round(c - r * 0.8), Math.max(1, Math.round(r * 0.2)), Math.max(1, Math.round(r * 1.6)));
+        break;
+      case 'steel':
+        g.fillRect(Math.round(c - r * 0.5), Math.round(c - r * 0.5), u, u);
+        g.fillRect(Math.round(c + r * 0.15), Math.round(c + r * 0.15), Math.max(1, u - 1), Math.max(1, u - 1));
+        break;
+      case 'eye':
+        g.fillStyle = SCLERA;
+        g.beginPath();
+        g.arc(c, c, Math.max(1, r * 0.52), 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = lk.accent;
+        g.beginPath();
+        g.arc(c + r * 0.16, c, Math.max(0.75, r * 0.26), 0, Math.PI * 2);
+        g.fill();
+        break;
+      case 'shine':
+        g.fillRect(Math.round(c - r * 0.5), Math.round(c - r * 0.5), u, u);
+        break;
+      case 'none':
+        break;
+    }
   }
 
   // ------------------------------------------------------------ board
@@ -482,6 +596,8 @@ export class Renderer {
       if (this.cracks.cracked > 0 && cell >= CRACK_RES) {
         ctx.drawImage(this.cracks.canvas, c0 * CRACK_RES, r0 * CRACK_RES, (c1 - c0) * CRACK_RES, (r1 - r0) * CRACK_RES, gx + c0 * cell, gy + r0 * cell, (c1 - c0) * cell, (r1 - r0) * cell);
       }
+      this.drawSpecials(gx, gy, cell, c0, r0, c1, r1, nowS);
+      this.drawBurning(gx, gy, cell, c0, r0, c1, r1, nowS);
       // Picture clear: the finished picture fades back in, whole.
       const revealAge = nowS - this.winAt - WIN_REVEAL_AT_S;
       if (this.game.runPhase === 'won-banner' && revealAge > 0 && this.pictureCanvas) {
@@ -504,13 +620,16 @@ export class Renderer {
     const x1 = this.px1;
     const y1 = this.py1;
     const hpLeft = balls.hp;
-    // Max HP of this run's balls (the tutorial has its own low ball HP).
-    const maxHp = this.game.newBallHp;
+    // Max HP of a new ball per class this run (the tutorial has its own low ball HP; Burning and minis have their own).
+    const maxHp = this.classMaxHp;
+    for (let c = 0; c < CLASS_COUNT; c++) maxHp[c] = this.game.newBallHpFor(c);
     this.drawTrails(gx, gy, cell, alpha);
     const bt = this.bounces;
     const now = this.now;
+    const clsArr = balls.cls;
     for (let i = 0; i < balls.count; i++) {
-      const c = (balls.cls[i] === CLS_HEAVY ? WEAR_STAGES : 0) + wearStage(hpLeft[i]!, maxHp);
+      const cl = clsArr[i]! < CLASS_COUNT ? clsArr[i]! : 0;
+      const c = cl * WEAR_STAGES + wearStage(hpLeft[i]!, maxHp[cl]!);
       const hs = half[c]!;
       const x = gx + (px[i]! + (bx[i]! - px[i]!) * alpha) * cell;
       const y = gy + (py[i]! + (by[i]! - py[i]!) * alpha) * cell;
@@ -549,8 +668,10 @@ export class Renderer {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    this.drawFlashes(gx, gy, cell, nowS);
     this.drawParticles(gx, gy, cell, l.dpr);
-    if (sx !== 0 || sy !== 0) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawCrits(gx, gy, cell, nowS, l.dpr);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Clear the tool row, so no ring, sprite or particle ever draws under its buttons.
     if (this.th > 0 && this.tw > 0) {
       ctx.globalAlpha = 1;
@@ -592,6 +713,11 @@ export class Renderer {
     if (phase === 'won-banner') this.launchFireworks(now);
     else this.winAt = -Infinity;
     this.lastPhase = phase;
+    this.specialReader.read(g.specialFx, g.critFx, g.specialFx ? g.specialFx.x.length : 1, g.critFx ? g.critFx.x.length : 1, this.fxView, now, sh, this.specialPal);
+    this.flashes.update(now);
+    this.crits.update(now);
+    st.flashes = this.flashes.count;
+    st.critPops = this.crits.count;
     sh.update(dt, dpr, this.fxRand, g.settings.shake);
     this.now = now;
     this.updateBallFx(now);
@@ -630,11 +756,13 @@ export class Renderer {
         const y = bf.y[k]!;
         st.ballBreaks++;
         if (x < v.minX - 1 || x > v.maxX + 1 || y < v.minY - 1 || y > v.maxY + 1) continue;
-        const heavy = bf.cls[k] === CLS_HEAVY;
+        const bc = bf.cls[k]!;
+        const heavy = bc === CLS_HEAVY;
+        const cp = this.classPalBase + 2 * (bc < CLASS_COUNT ? bc : 0);
         for (let j = 0; j < SHARDS; j++) {
           const a = r.next() * Math.PI * 2;
           const sp = r.range(3, 8);
-          const col = base + (heavy ? (j & 1 ? PC_HEAVY : PC_HEAVY_RIM) : PC_WHITE);
+          const col = heavy ? base + (j & 1 ? PC_HEAVY : PC_HEAVY_RIM) : cp + (j & 1);
           p.spawn(x, y, Math.cos(a) * sp, Math.sin(a) * sp - 2, r.range(0.3, 0.55), r.range(0.1, 0.2), 20, col);
         }
       }
@@ -684,6 +812,110 @@ export class Renderer {
         st.dust += 2;
       }
     }
+    if (since > -Infinity) this.updateClassFx(now, since);
+  }
+
+  /**
+   * Phase 4 class effects: explosive splash flash on a pixel hit, drill
+   * sparks while drilling, embers from burning pixels and Burning balls.
+   * Budgeted per frame and by pool fill; allocation-free.
+   */
+  private updateClassFx(now: number, since: number): void {
+    const g = this.game;
+    const balls = g.balls;
+    const board = this.board!;
+    const p = this.particles;
+    const r = this.fxRand;
+    const st = fxStats;
+    const bt = this.bounces;
+    const v = this.fxView;
+    const w = board.width;
+    const h = board.height;
+    const pal = this.specialPal;
+    const alive = g.ballsAlive;
+    // Explosive: a bounce off a pixel = a splash flash over the splash area.
+    if (alive.explosive > 0) {
+      let budget = SPLASH_BUDGET;
+      const rad = g.derived.explosiveRadius > 0 ? g.derived.explosiveRadius : 1;
+      for (let i = 0; i < balls.count && budget > 0; i++) {
+        if (balls.cls[i] !== CLS_EXPLOSIVE || bt.at[i] !== now) continue;
+        const ci = this.hitCellNear(board, balls.x[i]!, balls.y[i]!, since, w, h);
+        if (ci < 0) continue;
+        const x = (ci % w) + 0.5;
+        const y = ((ci / w) | 0) + 0.5;
+        if (x < v.minX - 2 || x > v.maxX + 2 || y < v.minY - 2 || y > v.maxY + 2) continue;
+        this.flashes.spawn(x, y, FL_SPLASH, rad + 0.5, now);
+        st.splashes++;
+        budget--;
+      }
+    }
+    // Drill: sparks from cells hit since the last frame under the ball (it passes through without bouncing).
+    if (alive.drill > 0 && p.count < p.capacity * SPARK_MAX_FILL) {
+      let budget = SPARK_BUDGET;
+      for (let i = 0; i < balls.count && budget > 0; i++) {
+        if (balls.cls[i] !== CLS_DRILL) continue;
+        const x = balls.x[i]!;
+        const y = balls.y[i]!;
+        if (x < v.minX || x > v.maxX || y < v.minY || y > v.maxY) continue;
+        if (this.hitCellNear(board, x, y, since, w, h) < 0) continue;
+        const dx = balls.sx[i]! * balls.cos[i]!;
+        const dy = balls.sy[i]! * balls.sin[i]!;
+        for (let j = 0; j < 2; j++) {
+          const a = Math.atan2(-dy, -dx) + r.range(-0.9, 0.9);
+          const sp = r.range(4, 9);
+          p.spawn(x + dx * 0.25, y + dy * 0.25, Math.cos(a) * sp, Math.sin(a) * sp, r.range(0.12, 0.25), r.range(0.08, 0.14), 12, j === 0 ? pal.white : pal.goldLight);
+        }
+        budget -= 2;
+        st.sparks += 2;
+      }
+    }
+    // Embers: rising from burning pixels (a few per frame, visible ones) and behind Burning balls.
+    if (p.count < p.capacity * EMBER_MAX_FILL) {
+      let budget = EMBER_BUDGET;
+      const burn = g.burn;
+      const n = board.hp.length;
+      if (burn.count > 0) {
+        // Walk from a rotating offset so every burning cell gets its turn.
+        const start = this.emberAt % burn.count;
+        const look = burn.count < 400 ? burn.count : 400;
+        for (let j = 0; j < look && budget > 0; j++) {
+          const i = burn.list[(start + j) % burn.count]!;
+          if (i >= n || !(board.hp[i]! > 0) || r.next() > EMBER_CHANCE * 4) continue;
+          const x = (i % w) + r.range(0.2, 0.8);
+          const y = ((i / w) | 0) + r.range(0.1, 0.5);
+          if (x < v.minX || x > v.maxX || y < v.minY || y > v.maxY) continue;
+          p.spawn(x, y, r.range(-0.8, 0.8), r.range(-3.2, -1.6), r.range(0.4, 0.8), r.range(0.08, 0.16), -1, r.next() < 0.5 ? pal.orange : pal.goldLight);
+          budget--;
+          st.embers++;
+        }
+        this.emberAt = (start + look) | 0;
+      }
+      if (alive.burning > 0) {
+        for (let i = 0; i < balls.count && budget > 0; i++) {
+          if (balls.cls[i] !== CLS_BURNING || r.next() > 0.5) continue;
+          const x = balls.x[i]!;
+          const y = balls.y[i]!;
+          if (x < v.minX || x > v.maxX || y < v.minY || y > v.maxY) continue;
+          p.spawn(x + r.range(-0.2, 0.2), y + r.range(-0.2, 0.2), r.range(-0.6, 0.6), r.range(-2.5, -1), r.range(0.25, 0.5), r.range(0.1, 0.18), -1, r.next() < 0.6 ? pal.orange : pal.goldLight);
+          budget--;
+          st.embers++;
+        }
+      }
+    }
+  }
+
+  /** A cell at or next to the ball's centre cell that was hit since `since` (alive or broken), or −1. */
+  private hitCellNear(b: Board, x: number, y: number, since: number, w: number, h: number): number {
+    const c = Math.floor(x);
+    const rr = Math.floor(y);
+    for (let k = 0; k < 5; k++) {
+      const cc = c + (k === 1 ? 1 : k === 2 ? -1 : 0);
+      const r = rr + (k === 3 ? 1 : k === 4 ? -1 : 0);
+      if (cc < 0 || r < 0 || cc >= w || r >= h) continue;
+      const i = r * w + cc;
+      if (b.lastHit[i]! > since && b.maxHp[i]! > 0) return i;
+    }
+    return -1;
   }
 
   /** Picture clear: FIREWORKS bursts in the picture's bright colours, one every FIREWORK_GAP_S. */
@@ -722,7 +954,11 @@ export class Renderer {
     return -1;
   }
 
-  /** Short glowing trails behind the balls: two batched strokes per class (wide faint, narrow bright). */
+  /**
+   * Short glowing trails behind the balls: two batched strokes per class
+   * present (wide faint, narrow bright), in the class colours; Bouncy balls
+   * get longer trails as they speed up, plus a thin bright streak.
+   */
   private drawTrails(gx: number, gy: number, cell: number, alpha: number): void {
     const g = this.game;
     const balls = g.balls;
@@ -731,37 +967,95 @@ export class Renderer {
     const bt = this.bounces;
     const auto = g.autoSpeed;
     const now = this.now;
+    const cls = balls.cls;
+    const cnt = this.classCount;
+    cnt.fill(0);
+    for (let i = 0; i < balls.count; i++) if (cls[i]! < CLASS_COUNT) cnt[cls[i]!]!++;
+    const speed = g.classStats.speed;
+    const sm = balls.speedMult;
     ctx.lineCap = 'round';
-    for (let pass = 0; pass < 4; pass++) {
-      const heavy = pass >= 2;
-      const core = (pass & 1) === 1;
-      const cls = heavy ? CLS_HEAVY : 0;
-      const speed = heavy ? g.derived.speedHeavy : g.derived.speedBasic;
-      const diam = (heavy ? HEAVY_DIAMETER : BASIC_DIAMETER) * cell;
-      ctx.lineWidth = Math.max(1, Math.round(diam * (core ? 0.45 : 0.9)));
-      ctx.strokeStyle = heavy ? (core ? TRAIL_HEAVY_CORE : TRAIL_HEAVY) : core ? TRAIL_BASIC_CORE : TRAIL_BASIC;
-      ctx.beginPath();
-      let any = false;
-      for (let i = 0; i < balls.count; i++) {
-        if ((balls.cls[i] === CLS_HEAVY ? CLS_HEAVY : 0) !== cls) continue;
-        let len = trailLength(speed, auto, i < bt.at.length ? now - bt.at[i]! : 1);
-        if (core) len *= 0.55;
-        if (len * cell < 2) continue;
-        const bx = balls.prevX[i]! + (balls.x[i]! - balls.prevX[i]!) * alpha;
-        const by = balls.prevY[i]! + (balls.y[i]! - balls.prevY[i]!) * alpha;
-        const x = gx + bx * cell;
-        const y = gy + by * cell;
-        if (x < this.px0 - 3 * cell || x > this.px1 + 3 * cell || y < this.py0 - 3 * cell || y > this.py1 + 3 * cell) continue;
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - balls.sx[i]! * balls.cos[i]! * len * cell, y - balls.sy[i]! * balls.sin[i]! * len * cell);
-        any = true;
-      }
-      if (any) {
-        ctx.stroke();
-        if (!core) fxStats.trailStrokes++;
+    for (let c = 0; c < CLASS_COUNT; c++) {
+      if (cnt[c] === 0) continue;
+      const lk = ballLook(c);
+      const diam = lk.diameter * cell;
+      const passes = c === CLS_BOUNCY ? 3 : 2;
+      for (let pass = 0; pass < passes; pass++) {
+        const streak = pass === 2;
+        const core = pass === 1;
+        ctx.lineWidth = Math.max(1, Math.round(diam * (streak ? 0.2 : core ? 0.45 : 0.9)));
+        ctx.strokeStyle = streak ? STREAK_COLOR : core ? lk.trailCore : lk.trail;
+        ctx.beginPath();
+        let any = false;
+        for (let i = 0; i < balls.count; i++) {
+          if (cls[i] !== c) continue;
+          const m = sm[i]! > 0 ? sm[i]! : 1;
+          if (streak && m < STREAK_FROM) continue;
+          let len = trailLength(speed[c]! * m, auto, i < bt.at.length ? now - bt.at[i]! : 1);
+          if (c === CLS_BOUNCY) len *= m;
+          if (core) len *= 0.55;
+          else if (streak) len *= 1.2;
+          if (len * cell < 2) continue;
+          const bx = balls.prevX[i]! + (balls.x[i]! - balls.prevX[i]!) * alpha;
+          const by = balls.prevY[i]! + (balls.y[i]! - balls.prevY[i]!) * alpha;
+          const x = gx + bx * cell;
+          const y = gy + by * cell;
+          if (x < this.px0 - 3 * cell || x > this.px1 + 3 * cell || y < this.py0 - 3 * cell || y > this.py1 + 3 * cell) continue;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - balls.sx[i]! * balls.cos[i]! * len * cell, y - balls.sy[i]! * balls.sin[i]! * len * cell);
+          any = true;
+        }
+        if (any) {
+          ctx.stroke();
+          if (pass === 0) fxStats.trailStrokes++;
+          if (streak) fxStats.streaks++;
+        }
       }
     }
     ctx.lineCap = 'butt';
+  }
+
+  /**
+   * Burning pixels: an orange tint in two flicker groups (strong, weak) and a
+   * yellow inner flame on half of them, re-picked ~10 times a second. Three
+   * batched fills; at most MAX_BURN_DRAW cells (the rest skip a frame).
+   */
+  private drawBurning(gx: number, gy: number, cell: number, c0: number, r0: number, c1: number, r1: number, now: number): void {
+    const burn = this.game.burn;
+    fxStats.burning = burn.count;
+    if (burn.count === 0) return;
+    const b = this.board!;
+    const w = b.width;
+    const n = b.hp.length;
+    const ctx = this.ctx;
+    const tick = Math.floor(now * 10);
+    const inner = Math.max(1, Math.round(cell * 0.5));
+    const off = Math.round((cell - inner) / 2);
+    let drawn = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      ctx.beginPath();
+      let any = false;
+      let k = 0;
+      for (let j = 0; j < burn.count && k < MAX_BURN_DRAW; j++) {
+        const i = burn.list[j]!;
+        if (i >= n || !(b.hp[i]! > 0)) continue;
+        const c = i % w;
+        const r = (i / w) | 0;
+        if (c < c0 || c >= c1 || r < r0 || r >= r1) continue;
+        k++;
+        const grp = (Math.imul(i, 0x9e3779b1) + tick) & 1;
+        if (pass === 0 ? grp !== 0 : pass === 1 ? grp !== 1 : grp !== 0) continue;
+        if (pass === 2) ctx.rect(gx + c * cell + off, gy + r * cell + off, inner, inner);
+        else ctx.rect(gx + c * cell, gy + r * cell, cell, cell);
+        any = true;
+      }
+      if (pass === 0) drawn = k;
+      if (!any) continue;
+      ctx.globalAlpha = pass === 0 ? 0.55 : pass === 1 ? 0.3 : 0.65;
+      ctx.fillStyle = pass === 2 ? BURN_INNER : BURN_STRONG;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    fxStats.burnDrawn = drawn;
   }
 
   /** Summon flash: a bright square growing out of the start cell and fading. */
@@ -803,6 +1097,101 @@ export class Renderer {
       ctx.globalAlpha = particleAlpha(p.age[i]!, p.life[i]!);
       ctx.fillRect(x, y, s, s);
     }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Special pixel overlays (ball ring, gold shimmer, bomb mark) on the visible, unbroken special cells. */
+  private drawSpecials(gx: number, gy: number, cell: number, c0: number, r0: number, c1: number, r1: number, now: number): void {
+    const b = this.board as SpecialBoard;
+    const special = b.special;
+    const list = this.specials;
+    if (list.stale(special, b.version)) list.rebuild(special, b.version);
+    let drawn = 0;
+    if (special && list.count > 0 && cell >= 2) {
+      const ctx = this.ctx;
+      const hp = b.hp;
+      const w = b.width;
+      const cells = list.cells;
+      const sprites = this.specialSprites;
+      for (let k = 0; k < list.count; k++) {
+        const i = cells[k]!;
+        if (!(hp[i]! > 0)) continue;
+        const c = i % w;
+        const r = (i / w) | 0;
+        if (c < c0 || c >= c1 || r < r0 || r >= r1) continue;
+        const s = specialSprite(special[i]!, i, now);
+        if (s < 0) continue;
+        ctx.drawImage(sprites[s]!, gx + c * cell, gy + r * cell);
+        drawn++;
+      }
+    }
+    fxStats.specialsDrawn = drawn;
+  }
+
+  /** Short flashes: ball-pixel rings, bomb-pixel squares, explosive splash squares. */
+  private drawFlashes(gx: number, gy: number, cell: number, now: number): void {
+    const f = this.flashes;
+    if (f.count === 0) return;
+    const ctx = this.ctx;
+    ctx.lineWidth = Math.max(1, Math.round(cell / 5));
+    for (let i = 0; i < f.count; i++) {
+      const t = flashT(f, i, now);
+      const kind = f.kind[i]!;
+      const x = gx + f.x[i]! * cell;
+      const y = gy + f.y[i]! * cell;
+      if (kind === FL_RING) {
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = RING_FLASH;
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(1, (0.4 + (f.size[i]! - 0.4) * (1 - (1 - t) * (1 - t))) * cell), 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Square flash: grows fast, fades; the bomb pixel gets a bright core.
+        const half = Math.max(1, Math.round(f.size[i]! * (0.5 + 0.5 * t) * cell));
+        ctx.globalAlpha = (kind === FL_SPLASH ? 0.45 : 0.8) * (1 - t);
+        ctx.fillStyle = kind === FL_BOMB ? BOMB_FLASH : SPLASH_FLASH;
+        ctx.fillRect(Math.round(x - half), Math.round(y - half), half * 2, half * 2);
+        if (kind === FL_BOMB && t < 0.5) {
+          const core = Math.max(1, Math.round(half * 0.5));
+          ctx.globalAlpha = 1 - 2 * t;
+          ctx.fillStyle = BOMB_FLASH_CORE;
+          ctx.fillRect(Math.round(x - core), Math.round(y - core), core * 2, core * 2);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** "CRIT!" pops: punch in, rise, fade (critPops.ts). */
+  private drawCrits(gx: number, gy: number, cell: number, now: number, dpr: number): void {
+    const cp = this.crits;
+    if (cp.count === 0) return;
+    const ctx = this.ctx;
+    const fontPx = Math.round(Math.min(POP_MAX_CSS * dpr, Math.max(POP_MIN_CSS * dpr, cell * 1.1)) * CRIT_FONT_K);
+    if (fontPx !== this.critFontPx) {
+      this.critFontPx = fontPx;
+      this.critFont = `900 ${fontPx}px ${POP_FONT_FAMILY}`;
+    }
+    ctx.font = this.critFont;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2, Math.round(fontPx / 5));
+    ctx.strokeStyle = CRIT_OUTLINE;
+    ctx.fillStyle = CRIT_FILL;
+    const sx = this.shake.x;
+    const sy = this.shake.y;
+    for (let i = 0; i < cp.born.length; i++) {
+      const b = cp.born[i]!;
+      if (b < 0) continue;
+      const age = now - b;
+      const x = gx + cp.x[i]! * cell + sx;
+      const y = gy + cp.y[i]! * cell - fontPx * 0.6 - critRise(age) * fontPx + sy;
+      if (x < this.px0 || x > this.px1 || y < this.py0 || y > this.py1) continue;
+      ctx.globalAlpha = critAlpha(age);
+      drawPopText(ctx, CRIT_TEXT, x, y, critScale(age));
+    }
+    ctx.setTransform(1, 0, 0, 1, sx, sy);
     ctx.globalAlpha = 1;
   }
 

@@ -17,7 +17,7 @@
 import type { ParticleShape, SkinDef } from '../../skins/types';
 import { FxRand } from '../fx/rand';
 import { SKIN_PARTICLES, SkinParticles } from './pool';
-import { domCanvas, SkinSprites, StampCache, type CanvasFactory, type SpriteCanvas } from './sprites';
+import { domCanvas, MIN_STAMP_PX, NEW_STYLE, SkinSprites, StampCache, type CanvasFactory, type SpriteCanvas, type SpriteStyle } from './sprites';
 import { WEAR_STAGES } from './wear';
 
 /** Bouncy speed streak (renderer.ts): a thin bright line once a Bouncy ball is this much faster than its base speed. */
@@ -50,6 +50,8 @@ export interface SkinRendererOptions {
   canvas?: CanvasFactory;
   /** Most particles emitted per frame by ambient/trail emitters (default EMIT_BUDGET). */
   emitBudget?: number;
+  /** Sprite style (default NEW_STYLE; the lab's before/after sheets pass OLD_STYLE). */
+  style?: SpriteStyle;
 }
 
 /** Per-skin effect lookups built once in setSkins. */
@@ -81,6 +83,7 @@ export class SkinRenderer {
   sprites: SkinSprites[] = [];
   private fx: SkinFx[] = [];
   private readonly make: CanvasFactory;
+  private readonly style: SpriteStyle;
   private readonly rand: RandomSource;
   private readonly emitBudget: number;
   private cell = 0;
@@ -131,7 +134,8 @@ export class SkinRenderer {
     this.cap = opts.batch ?? SKIN_BATCH;
     this.particles = new SkinParticles(opts.particles ?? SKIN_PARTICLES);
     this.make = opts.canvas ?? domCanvas;
-    this.stamps = new StampCache(this.make);
+    this.style = opts.style ?? NEW_STYLE;
+    this.stamps = new StampCache(this.make, this.style.fx === 'new' ? MIN_STAMP_PX : 1);
     this.rand = opts.rand ?? new FxRand();
     this.emitBudget = opts.emitBudget ?? EMIT_BUDGET;
     const n = this.cap;
@@ -157,8 +161,8 @@ export class SkinRenderer {
    * Builds sprites and stamps (allocates; call when the equipped set changes, not per frame).
    */
   setSkins(defs: readonly SkinDef[]): void {
-    this.sprites = defs.map((d) => new SkinSprites(d, this.make));
-    this.fx = defs.map((d, i) => this.buildFx(d, this.sprites[i]!.diam));
+    this.sprites = defs.map((d) => new SkinSprites(d, this.make, this.style));
+    this.fx = defs.map((d, i) => this.buildFx(d, this.sprites[i]!.fxDiam));
     this.head = new Int32Array(defs.length).fill(-1);
     this.particles.clear();
     this.evCount = 0;
@@ -653,7 +657,7 @@ export class SkinRenderer {
       if (this.mini[i] || sp.lod || !sp.def.effects?.orbit) continue;
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
-      if (this.visible(X, Y, sp.D * 2)) this.drawOrbit(ctx, sp, i, X, Y, front);
+      if (this.visible(X, Y, sp.E * 2)) this.drawOrbit(ctx, sp, i, X, Y, front);
     }
   }
 
@@ -672,8 +676,9 @@ export class SkinRenderer {
     const a = sp.def.effects!.aura!;
     if (a.kind === 'rays') {
       const D = sp.D;
+      const E = sp.E;
       ctx.strokeStyle = a.color;
-      ctx.lineWidth = Math.max(1, Math.round(D * 0.07));
+      ctx.lineWidth = Math.max(1, Math.round(E * 0.07));
       ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.now * 5);
       ctx.beginPath();
       let any = false;
@@ -681,14 +686,14 @@ export class SkinRenderer {
         if (this.mini[i]) continue;
         const X = gx + this.bx[i]! * this.cell;
         const Y = gy + this.by[i]! * this.cell;
-        if (!this.visible(X, Y, a.size * D)) continue;
+        if (!this.visible(X, Y, a.size * E)) continue;
         const base = (this.now * a.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
         for (let k = 0; k < a.count; k++) {
           const ang = base + (k * TAU) / a.count;
           const c = Math.cos(ang);
           const sn = Math.sin(ang);
           ctx.moveTo(X + c * D * 0.55, Y + sn * D * 0.55);
-          ctx.lineTo(X + c * a.size * D, Y + sn * a.size * D);
+          ctx.lineTo(X + c * a.size * E, Y + sn * a.size * E);
         }
         any = true;
       }
@@ -700,7 +705,7 @@ export class SkinRenderer {
       if (this.mini[i]) continue;
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
-      if (this.visible(X, Y, sp.D * 3)) this.drawAura(ctx, s, i, X, Y);
+      if (this.visible(X, Y, sp.E * 3)) this.drawAura(ctx, s, i, X, Y);
     }
   }
 
@@ -708,15 +713,16 @@ export class SkinRenderer {
     const sp = this.sprites[s]!;
     const a = sp.def.effects!.aura!;
     const D = sp.D;
+    const E = sp.E;
     const ph = (this.seed[i]! * 0.618) % 1;
     switch (a.kind) {
       case 'pulseRing': {
         const t = (this.now * a.speed + ph) % 1;
         ctx.globalAlpha = 1 - t;
         ctx.strokeStyle = a.color;
-        ctx.lineWidth = Math.max(1, Math.round(D * (a.width ?? 0.08)));
+        ctx.lineWidth = Math.max(1, Math.round(E * (a.width ?? 0.08)));
         ctx.beginPath();
-        ctx.arc(X, Y, (D / 2) * (1 + (a.size - 1) * t), 0, TAU);
+        ctx.arc(X, Y, D / 2 + ((a.size * E) / 2 - D / 2) * t, 0, TAU);
         ctx.stroke();
         ctx.globalAlpha = 1;
         break;
@@ -737,10 +743,10 @@ export class SkinRenderer {
       case 'flicker': {
         const tick = Math.floor(this.now * a.speed);
         const sd = this.seed[i]!;
-        const u = Math.max(1, Math.round(D * 0.12));
+        const u = Math.max(1, Math.round(E * 0.12));
         for (let k = 0; k < a.count; k++) {
           const ang = ((k + hash(sd + k, tick) * 0.8) * TAU) / a.count;
-          const reach = D * 0.5 + a.size * D * (0.3 + 0.7 * hash(sd * 7 + k, tick + 3));
+          const reach = D * 0.5 + a.size * E * (0.3 + 0.7 * hash(sd * 7 + k, tick + 3));
           ctx.fillStyle = a.colors[k % a.colors.length]!;
           ctx.fillRect(Math.round(X + Math.cos(ang) * reach - u / 2), Math.round(Y + Math.sin(ang) * reach - u / 2), u, u);
         }
@@ -754,7 +760,7 @@ export class SkinRenderer {
     const o = sp.def.effects!.orbit!;
     const n = sp.orbit.length;
     const tilt = o.tilt ?? 1;
-    const R = o.radius * sp.D;
+    const R = o.radius * sp.E;
     const base = (this.now * o.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
     for (let k = 0; k < n; k++) {
       const ang = base + (k * TAU) / n;
@@ -791,7 +797,7 @@ export class SkinRenderer {
       const sp = this.sprites[s]!;
       if (sp.lod) continue;
       const fx = this.fx[s]!;
-      const dC = sp.diam;
+      const dC = sp.fxDiam;
       const am = sp.def.effects?.ambient;
       if (am && fx.ambient.length > 0) {
         let a = this.acc[i]! + am.rate * dt;
@@ -835,7 +841,7 @@ export class SkinRenderer {
   private burst(s: number, x: number, y: number, nx: number, ny: number, count: number, speed: number, life: number, gravity: number, stamps: readonly number[], ring: boolean): void {
     if (stamps.length === 0) return;
     const r = this.rand;
-    const dC = this.sprites[s]!.diam;
+    const dC = this.sprites[s]!.fxDiam;
     const dirOK = nx !== 0 || ny !== 0;
     const base = dirOK ? Math.atan2(ny, nx) : 0;
     const off = r.next() * TAU;
@@ -879,7 +885,7 @@ export class SkinRenderer {
     this.stats.spawns++;
     this.addEvent(0, slot, x, y, d.duration);
     const n = d.count ?? 12;
-    const dC = sp.diam;
+    const dC = sp.fxDiam;
     if (d.kind === 'implode' || d.kind === 'spiral') {
       const list = this.fx[slot]!.spawn;
       if (list.length === 0) return true;
@@ -935,7 +941,7 @@ export class SkinRenderer {
       const t = Math.min(1, Math.max(0, (this.now - this.evT[k]!) / this.evDur[k]!));
       const X = gx + this.evX[k]! * cell;
       const Y = gy + this.evY[k]! * cell;
-      const D = sp.D;
+      const D = sp.E;
       const e = sp.def.effects!;
       if (this.evKind[k] === 1) {
         ctx.globalCompositeOperation = 'lighter';

@@ -53,7 +53,7 @@ Headless logic (no DOM) is separated from the browser layer so tests and the sim
 - `e2e/` – Playwright (Pixel 7 portrait); `helpers.ts` fails tests on console errors
 - `.github/workflows/deploy.yml` – on push to `main`: check + e2e, then deploy `dist/` to GitHub Pages
 
-Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`.
+Debug URL params: `menu=0` (skip the main menu), `slot=N`, `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`.
 
 ## GitHub
 
@@ -76,6 +76,8 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - **Phase 4 (2026-12-18)** (`docs/specs/phase4-content.md`): special pixels (ball/gold/bomb, procedural per map+tier), critical hits (0.1%→1% chance, 1.5×→4× damage), 7 new ball classes each with its own tree branch (Bouncy L2, Explosive L3, Burning L4, Splitter L5 + minis capped at 100, Drill L6, Seeker L8, Midas L10), one shared ball-price ladder per run with per-class price factors, data-driven scrollable tree (36 nodes) and class picker row, Bomb fires only with a ball in play, End run → "Run ended", reload returns to the tree, save v6. Sim P1–P8 pass (first fail tier 12, tier 30 ~50 min). Gate: QA PASS, review must-fixes fixed. `PW_PORT` lets parallel Playwright runs use their own port + build folder.
 
 - **Phase 4b (2026-12-18)** (`docs/specs/phase4b-feel.md`): tree tap = buy 1, hold 2 s / right-click = buy max (scroll never buys); weaker opening (first pixel of every run takes `openingHits` hits, 6 → 1 via the First Break node); Bomb starts each run on the full countdown from the first ball; faster start (Gift Tier 1 ~40 s bot, collapse 2 s). Sim P1–P8 pass. Review APPROVE; full e2e 90/90.
+
+- **Phase 4f (2026-12-18)** (`docs/specs/phase4f-menu.md`): main menu (Play, Achievements and Daily rewards "coming soon", Skins, Gallery, Settings); first launch plays the tutorial, then the tutorial-box hook, then the menu; Play = 3 save slots (slot 1 = old key `bounce-breaker:save`, `:2`, `:3`; new slots skip the tutorial); account-wide `bounce-breaker:meta` (`src/game/meta.ts`: settings, tutorial done, gallery, classes unlocked in any slot, the skins session's `skins` section); Skins screen (class tiles, locked = black with a lock); Gallery (beaten pictures). Hooks for the skins work in `src/ui/menuHooks.ts`. Menu text in `src/text/menu.ts`. Debug `menu=0` / `slot=N` (the e2e `open()` adds `menu=0`). No QA/review gate yet.
 
 ### Next
 - Random ball spawns with chances (phase 4c) is being built in a separate session/worktree (`docs/specs/phase4c-random-spawns.md`); it replaces the class picker.

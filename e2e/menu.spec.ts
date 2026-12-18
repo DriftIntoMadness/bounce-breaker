@@ -228,3 +228,33 @@ test('Skins shows every ball class: unlocked ones in their look, the rest black 
   await page.click('#skins-back');
   await screenIs(page, 'menu');
 });
+
+test('Gallery shows the pictures beaten in any slot (Tier 3 cleared; the heart after the tutorial)', async ({ page }) => {
+  await makeSave(page); // slot 1 on tier 4: the heart and the Gift (tiers 1–3) are beaten
+  await boot(page, '?seed=1');
+  await screenIs(page, 'menu');
+  await page.click('#menu-gallery');
+  await screenIs(page, 'gallery');
+  await expect(page.locator('#gallery-count')).toHaveText('2 / 17 pictures');
+  await expect(page.locator('#gallery-p0')).toBeVisible();
+  await expect(page.locator('#gallery-p1')).toBeVisible();
+  await expect(page.locator('#gallery-flower')).toBeHidden();
+  await expect(page.locator('#gallery-empty')).toBeHidden();
+  await page.screenshot({ path: `${SHOTS}/menu-gallery.png` });
+  await page.click('#gallery-p1');
+  await expect(page.locator('#gallery-viewer')).toBeVisible();
+  await expect(page.locator('#gallery-view-name')).toHaveText('Gift');
+  await page.screenshot({ path: `${SHOTS}/menu-gallery-view.png` });
+  await page.click('#gallery-view-close');
+  await expect(page.locator('#gallery-viewer')).toBeHidden();
+  await page.click('#gallery-back');
+  await screenIs(page, 'menu');
+
+  // A slot further on adds its pictures; deleting it keeps them.
+  await page.click('#menu-play');
+  await page.click('#slot-1-delete');
+  await page.click('#confirm-slot-delete');
+  await page.click('#slots-back');
+  await page.click('#menu-gallery');
+  await expect(page.locator('#gallery-count')).toHaveText('2 / 17 pictures');
+});

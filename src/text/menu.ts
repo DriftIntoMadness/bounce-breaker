@@ -36,4 +36,10 @@ export const MENU_STR = {
   unlockAtLevel: (level: number): string => `Level ${level}`,
   skinsSoon: 'Skins for your balls are coming soon!',
   skinsTapHint: 'Tap a ball to see its skins.',
+  // Gallery (§5)
+  galleryTitle: 'Gallery',
+  galleryCount: (n: number, total: number): string => `${n} / ${total} pictures`,
+  galleryHint: "Beat a picture's Tier 3 to add it here.",
+  galleryEmpty: 'No pictures yet.',
+  close: 'Close',
 } as const;

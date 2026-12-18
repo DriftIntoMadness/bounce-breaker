@@ -172,25 +172,25 @@ Game designer, 2026-12-18. Every number below lives in `src/config/skins.ts` (cl
 
 | # | id | Draft name | Condition (counter ≥ threshold) | Bot time | Reward skin id | Class | Rarity | Art brief |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `pixels_1k` | First Cracks | pixels broken ≥ 1,000 | ~1 min | `basic_ach_first_cracks` | basic | uncommon | White ball with hairline cracks; trail sheds white chips |
-| 2 | `bouncy_500` | Boing Boing | pixels broken by Bouncy ≥ 500 | ~5 min | `bouncy_ach_boing` | bouncy | uncommon | Green coiled spring (stripes as coils); dashed zig-zag trail |
-| 3 | `first_fail` | Not Today | failed runs ≥ 1 | ~8 min (first boss wall) | `basic_ach_band_aid` | basic | rare | Scuffed white ball with a blinking band-aid; small spark on bounces |
-| 4 | `burning_1k` | Slow Burn | pixels by Burning (incl. burn ticks) ≥ 1,000 | ~12 min | `burning_ach_ember` | burning | rare | Ember with a pulsing dark-red core; ash-dot trail |
-| 5 | `first_boss` | Boss Breaker | bosses beaten ≥ 1 | ~14 min | `bouncy_ach_champion` | bouncy | epic | Green ball with a tiny gold crown, glow; confetti particles |
-| 6 | `drill_1k` | Deep Core | pixels by Drill ≥ 1,000 | ~23 min | `drill_ach_deep_core` | drill | rare | Drill bit head-on, spinning spiral grooves; rock-dust trail |
-| 7 | `minis_500` | Family Tree | Splitter minis spawned ≥ 500 | ~24 min | `splitter_ach_family_tree` | splitter | rare | Purple seed pod, pulsing split line; leaf-dot trail |
-| 8 | `seeker_1k` | Homing In | pixels by Seeker ≥ 1,000 | ~28 min | `seeker_ach_homing` | seeker | rare | Radar eye with a sweeping line; ping-ring trail |
-| 9 | `pixels_25k` | Wrecking Crew | pixels broken ≥ 25,000 | ~32 min | `drill_ach_wrecking` | drill | epic | Hazard-striped steel, glowing glints; orange spark breaks |
-| 10 | `midas_500` | Gold Digger | pixels by Midas ≥ 500 | ~38 min | `midas_ach_nugget` | midas | rare | Lumpy gold nugget, travelling glint; coin-dot trail |
-| 11 | `bombs_500` | Demolition Pro | Bombs fired ≥ 500 | ~45 min | `explosive_ach_dynamite` | explosive | rare | Dynamite-bundle wrap, blinking fuse; smoke-puff trail |
-| 12 | `explosive_1k` | Big Bada Boom | pixels by Explosive (incl. splash) ≥ 1,000 | ~48 min | `explosive_ach_supernova` | explosive | epic | Red-hot core, flaring aura; ember trail, fire-tinted breaks |
-| 13 | `crits_5k` | Bullseye | critical hits ≥ 5,000 | ~50 min | `seeker_ach_bullseye` | seeker | epic | Glowing target rings round the eye; crosshair particles |
-| 14 | `heavy_100` | Heavyweight | Heavy balls summoned ≥ 100 | ~63 min | `heavy_ach_anvil` | heavy | epic | Anvil-stamped iron, glowing rim; falling dust motes |
-| 15 | `boxes_12` | Collector | boxes opened ≥ 12 | ~90 min | `midas_ach_treasure` | midas | epic | Gold ball with a glowing gem inlay; drifting coins, gold breaks |
-| 16 | `minis_2500` | Big Family | Splitter minis spawned ≥ 2,500 | ~115 min | `splitter_ach_mitosis` | splitter | epic | Cell mid-division, halves pulse apart; bubble particles |
-| 17 | `burning_10k` | Wildfire | pixels by Burning ≥ 10,000 | ~125 min | `burning_ach_phoenix` | burning | legendary | Phoenix: orbiting wing-flames, gradient afterimage trail, feather-ember burst, rises from a flame on spawn |
-| 18 | `bosses_10` | Boss Hunter | bosses beaten ≥ 10 | ~3 h | `heavy_ach_titan` | heavy | legendary | Titan: orbiting stone ring, rune rim, shockwave trail, boulder burst, ground-slam spawn |
-| 19 | `pixels_100k` | Masterpiece | pixels broken ≥ 100,000 | ~3 h | `basic_ach_masterpiece` | basic | legendary | Mostly white body with a shifting paint swirl, orbiting brush dabs, rainbow paint trail, splat burst, brush-stroke spawn |
+| 1 | `pixels_1k` | First Cracks | pixels broken ≥ 1,000 | ~1 min | `basic.ach-first-cracks` | basic | uncommon | White ball with hairline cracks; trail sheds white chips |
+| 2 | `bouncy_500` | Boing Boing | pixels broken by Bouncy ≥ 500 | ~5 min | `bouncy.ach-boing` | bouncy | uncommon | Green coiled spring (stripes as coils); dashed zig-zag trail |
+| 3 | `first_fail` | Not Today | failed runs ≥ 1 | ~8 min (first boss wall) | `basic.ach-band-aid` | basic | rare | Scuffed white ball with a blinking band-aid; small spark on bounces |
+| 4 | `burning_1k` | Slow Burn | pixels by Burning (incl. burn ticks) ≥ 1,000 | ~12 min | `burning.ach-ember` | burning | rare | Ember with a pulsing dark-red core; ash-dot trail |
+| 5 | `first_boss` | Boss Breaker | bosses beaten ≥ 1 | ~14 min | `bouncy.ach-champion` | bouncy | epic | Green ball with a tiny gold crown, glow; confetti particles |
+| 6 | `drill_1k` | Deep Core | pixels by Drill ≥ 1,000 | ~23 min | `drill.ach-deep-core` | drill | rare | Drill bit head-on, spinning spiral grooves; rock-dust trail |
+| 7 | `minis_500` | Family Tree | Splitter minis spawned ≥ 500 | ~24 min | `splitter.ach-family-tree` | splitter | rare | Purple seed pod, pulsing split line; leaf-dot trail |
+| 8 | `seeker_1k` | Homing In | pixels by Seeker ≥ 1,000 | ~28 min | `seeker.ach-homing` | seeker | rare | Radar eye with a sweeping line; ping-ring trail |
+| 9 | `pixels_25k` | Wrecking Crew | pixels broken ≥ 25,000 | ~32 min | `drill.ach-wrecking` | drill | epic | Hazard-striped steel, glowing glints; orange spark breaks |
+| 10 | `midas_500` | Gold Digger | pixels by Midas ≥ 500 | ~38 min | `midas.ach-nugget` | midas | rare | Lumpy gold nugget, travelling glint; coin-dot trail |
+| 11 | `bombs_500` | Demolition Pro | Bombs fired ≥ 500 | ~45 min | `explosive.ach-dynamite` | explosive | rare | Dynamite-bundle wrap, blinking fuse; smoke-puff trail |
+| 12 | `explosive_1k` | Big Bada Boom | pixels by Explosive (incl. splash) ≥ 1,000 | ~48 min | `explosive.ach-supernova` | explosive | epic | Red-hot core, flaring aura; ember trail, fire-tinted breaks |
+| 13 | `crits_5k` | Bullseye | critical hits ≥ 5,000 | ~50 min | `seeker.ach-bullseye` | seeker | epic | Glowing target rings round the eye; crosshair particles |
+| 14 | `heavy_100` | Heavyweight | Heavy balls summoned ≥ 100 | ~63 min | `heavy.ach-anvil` | heavy | epic | Anvil-stamped iron, glowing rim; falling dust motes |
+| 15 | `boxes_12` | Collector | boxes opened ≥ 12 | ~90 min | `midas.ach-treasure` | midas | epic | Gold ball with a glowing gem inlay; drifting coins, gold breaks |
+| 16 | `minis_2500` | Big Family | Splitter minis spawned ≥ 2,500 | ~115 min | `splitter.ach-mitosis` | splitter | epic | Cell mid-division, halves pulse apart; bubble particles |
+| 17 | `burning_10k` | Wildfire | pixels by Burning ≥ 10,000 | ~125 min | `burning.ach-phoenix` | burning | legendary | Phoenix: orbiting wing-flames, gradient afterimage trail, feather-ember burst, rises from a flame on spawn |
+| 18 | `bosses_10` | Boss Hunter | bosses beaten ≥ 10 | ~3 h | `heavy.ach-titan` | heavy | legendary | Titan: orbiting stone ring, rune rim, shockwave trail, boulder burst, ground-slam spawn |
+| 19 | `pixels_100k` | Masterpiece | pixels broken ≥ 100,000 | ~3 h | `basic.ach-masterpiece` | basic | legendary | Mostly white body with a shifting paint swirl, orbiting brush dabs, rainbow paint trail, splat burst, brush-stroke spawn |
 
 **Spread.** For a real player, two achievements come in the first 10 minutes (#1, #2), with #3 close behind at the first fail. 13 come in the first 1–2 hours and 3 are long-term (#17–19). The first epic achievement skin comes at the first boss, which is the first wall a player hits. "Not Today" rewards the first failed run on purpose: the first loss is the moment players quit, and this turns it into a new skin.
 

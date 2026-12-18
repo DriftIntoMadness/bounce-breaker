@@ -1,5 +1,6 @@
 /** All skin text (names + flavour) by skin id. */
 import type { SkinText } from '../../skins/types';
+import { ACHIEVEMENT_SKIN_TEXT } from './achievements';
 import { BASIC_SKIN_TEXT } from './basic';
 import { BOUNCY_SKIN_TEXT } from './bouncy';
 import { BURNING_SKIN_TEXT } from './burning';
@@ -23,6 +24,7 @@ export const SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   ...MIDAS_SKIN_TEXT,
   ...EXPLOSIVE_SKIN_TEXT,
   ...HEAVY_SKIN_TEXT,
+  ...ACHIEVEMENT_SKIN_TEXT,
 };
 
 export { EXAMPLE_SKIN_TEXT };

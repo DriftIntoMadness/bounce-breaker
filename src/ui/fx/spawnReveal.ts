@@ -8,7 +8,7 @@ import type { Shake } from './shake';
  * spawns gets a look by its rarity at the start cell. Uncommon and up: a ring
  * flash in the rarity colour; rare and up: a short label pop ("RARE!"); a
  * legendary also kicks a short shake (the Shake setting zeroes it in Shake.update).
- * Basic (common) keeps only the plain summon flash. Reads the game's spawnFx
+ * Basic (common) gets no spawn effect. Reads the game's spawnFx
  * ring buffer once per entry (RingCursor). Headless and allocation-free.
  */
 
@@ -20,7 +20,7 @@ export const R_EPIC = 3;
 export const R_LEGENDARY = 4;
 export const RARITY_COUNT = RARITIES.length;
 
-/** Rarity colours (spec §7). Common is the plain summon flash's white. */
+/** Rarity colours (spec §7). Common (white) draws no ring. */
 export const RARITY_COLORS: Readonly<Record<Rarity, string>> = {
   common: '#ffffff',
   uncommon: '#4ade80',

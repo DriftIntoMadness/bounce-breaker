@@ -12,6 +12,8 @@ export interface OverlayHandlers {
   onCancelReset(): void;
   onDelete(): void;
   onSound(): void;
+  onShake(): void;
+  onHaptics(): void;
   onEndRun(): void;
   onConfirmEnd(): void;
   onCancelEnd(): void;
@@ -26,6 +28,8 @@ export class Overlays {
   private readonly settings: HTMLElement;
   private readonly confirm: HTMLElement;
   private readonly soundBtn: HTMLButtonElement;
+  private readonly shakeBtn: HTMLButtonElement;
+  private readonly hapticsBtn: HTMLButtonElement;
 
   constructor(parent: HTMLElement, buildLine: string, h: OverlayHandlers) {
     this.pause = this.card(parent, 'pause-screen', STR.paused);
@@ -40,6 +44,10 @@ export class Overlays {
     const sc = this.settings.firstElementChild as HTMLElement;
     this.soundBtn = button('menu-btn', sc, STR.sound(true), h.onSound);
     this.soundBtn.id = 'btn-sound';
+    this.shakeBtn = button('menu-btn', sc, STR.shake(true), h.onShake);
+    this.shakeBtn.id = 'btn-shake';
+    this.hapticsBtn = button('menu-btn', sc, STR.vibration(true), h.onHaptics);
+    this.hapticsBtn.id = 'btn-haptics';
     button('menu-btn danger', sc, STR.resetProgress, h.onReset).id = 'btn-reset';
     button('menu-btn', sc, STR.back, h.onBack).id = 'btn-back';
 
@@ -74,9 +82,17 @@ export class Overlays {
 
   /** Label of the Sound toggle. */
   setSound(on: boolean): void {
-    const t = STR.sound(on);
-    if (this.soundBtn.textContent !== t) this.soundBtn.textContent = t;
-    this.soundBtn.setAttribute('aria-pressed', String(on));
+    toggleLabel(this.soundBtn, STR.sound(on), on);
+  }
+
+  /** Label of the Shake toggle. */
+  setShake(on: boolean): void {
+    toggleLabel(this.shakeBtn, STR.shake(on), on);
+  }
+
+  /** Label of the Vibration toggle. */
+  setHaptics(on: boolean): void {
+    toggleLabel(this.hapticsBtn, STR.vibration(on), on);
   }
 
   show(screen: Screen): void {
@@ -85,4 +101,9 @@ export class Overlays {
     this.confirm.hidden = screen !== 'confirm-reset';
     this.confirmEnd.hidden = screen !== 'confirm-end';
   }
+}
+
+function toggleLabel(b: HTMLButtonElement, text: string, on: boolean): void {
+  if (b.textContent !== text) b.textContent = text;
+  b.setAttribute('aria-pressed', String(on));
 }

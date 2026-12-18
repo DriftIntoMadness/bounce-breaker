@@ -101,6 +101,8 @@ export class Hud {
   readonly zoom: HTMLButtonElement;
   private readonly message: HTMLElement;
   private readonly lastBomb: HTMLElement;
+  /** Combo milestone pop-up "x5!" under the progress bar (phase 3). */
+  private readonly comboPop: HTMLElement;
   private layoutRef: GameLayout | null = null;
 
   private lastCoins = -1;
@@ -200,6 +202,10 @@ export class Hud {
     this.lastBomb.id = 'last-bomb';
     this.lastBomb.hidden = true;
 
+    this.comboPop = el('div', 'combo-pop', parent);
+    this.comboPop.id = 'combo-pop';
+    this.comboPop.setAttribute('aria-hidden', 'true');
+
     this.hint = el('div', 'hint', parent, STR.hint);
     this.hint.id = 'hint';
     el('span', 'hint-arrow', this.hint, '▼');
@@ -225,6 +231,7 @@ export class Hud {
     if (l.bombMessageRect) place(this.lastBomb, l.bombMessageRect);
     place(this.zoom, l.buttons.zoom);
     place(this.hint, l.hint);
+    place(this.comboPop, { x: l.progress.x, y: l.topBar.y + l.topBar.h + 2, w: l.progress.w, h: 40 });
     const p = l.playArea;
     place(this.banner, { x: p.x, y: p.y + p.h / 2 - 60, w: p.w, h: 120 });
     this.layoutRef = l;
@@ -244,6 +251,25 @@ export class Hud {
     this.progressTwoLine = two;
     if (two) t.classList.add('two-line');
     this.progress.classList.toggle('two-line', two);
+  }
+
+  /**
+   * Pops "x<n>!" under the progress bar (a combo milestone). Restarts the CSS
+   * animation; allocates the label once per milestone (rare), never per frame.
+   */
+  popCombo(n: number): void {
+    const e = this.comboPop;
+    setText(e, STR.combo(n));
+    e.classList.toggle('big', n >= 50);
+    e.classList.toggle('huge', n >= 250);
+    e.classList.remove('pop');
+    void e.offsetWidth; // restart the animation
+    e.classList.add('pop');
+  }
+
+  /** Hides a combo pop-up in progress (run start, reset). */
+  clearCombo(): void {
+    this.comboPop.classList.remove('pop');
   }
 
   /** Where the message for the given button goes. */

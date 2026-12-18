@@ -43,6 +43,10 @@ export const STR = {
   showAll: 'Show all',
   follow: 'Follow',
   sound: (on: boolean): string => `Sound: ${on ? 'On' : 'Off'}`,
+  shake: (on: boolean): string => `Shake: ${on ? 'On' : 'Off'}`,
+  vibration: (on: boolean): string => `Vibration: ${on ? 'On' : 'Off'}`,
+  /** Combo milestone pop-up (phase 3): "x25!". */
+  combo: (n: number): string => `x${n}!`,
 
   free: 'FREE',
   max: 'MAX',

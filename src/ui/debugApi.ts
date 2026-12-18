@@ -8,6 +8,9 @@ import type { Screen } from './overlays';
 import { levelOf, tierInLevelOf } from './runText';
 import type { RunPhase, RunView } from './runView';
 import type { AudioState, SoundEngine, SoundName } from './sound';
+// phase 3 UI (screens engineer)
+import type { ComboTracker } from './combo';
+import type { Haptics, HapticKind } from './haptics';
 
 export type LastSummonResult = 'bought' | 'too-poor' | 'max' | null;
 
@@ -167,6 +170,12 @@ export interface DebugApi {
   };
   audio: { state: AudioState; voices: number; dropped: number; played: Record<SoundName, number> };
   layout: DebugLayout | null;
+  // phase 3 UI (screens engineer) – begin
+  /** Combo chain (breaks within 0.5 s), haptics and the shake/vibration settings. */
+  combo: { count: number; best: number; milestones: number; lastPop: number };
+  haptics: { supported: boolean; enabled: boolean; fired: Record<HapticKind, number> };
+  settings: { sound: boolean; shake: boolean; haptics: boolean };
+  // phase 3 UI – end
   ballsSnapshot(): BallSnapshot[];
   /** HP left of every living ball (allocates; tests only). */
   ballHpLeft(): number[];
@@ -269,6 +278,11 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     },
     audio: { state: sound.state, voices: 0, dropped: 0, played: sound.played },
     layout: null,
+    // phase 3 UI (screens engineer) – begin
+    combo: { count: 0, best: 0, milestones: 0, lastPop: 0 },
+    haptics: { supported: false, enabled: true, fired: { bomb: 0, ballBreak: 0, combo: 0, clear: 0 } },
+    settings: { sound: true, shake: true, haptics: true },
+    // phase 3 UI – end
     ballsSnapshot: () => game.ballsSnapshot(),
     ballHpLeft: () => Array.from(game.balls.hp.subarray(0, game.balls.count)),
     pixelHp: (col, row) => game.pixelHp(col, row),
@@ -436,3 +450,24 @@ export function setScreenRects(api: DebugApi, els: ScreenButtons): void {
   b.treePlay = measure(els.treePlay);
   b.endRun = measure(els.endRun);
 }
+
+// phase 3 UI (screens engineer) – begin
+/** Copies combo, haptics and settings state into the API (no allocations). */
+export function syncPhase3Ui(api: DebugApi, game: DebugGame, combo: ComboTracker, haptics: Haptics): void {
+  const c = api.combo;
+  c.count = combo.count;
+  c.best = combo.best;
+  c.milestones = combo.milestones;
+  const h = api.haptics;
+  h.supported = haptics.supported;
+  h.enabled = haptics.enabled;
+  h.fired.bomb = haptics.fired.bomb;
+  h.fired.ballBreak = haptics.fired.ballBreak;
+  h.fired.combo = haptics.fired.combo;
+  h.fired.clear = haptics.fired.clear;
+  const st = game.settings;
+  api.settings.sound = st.sound;
+  api.settings.shake = st.shake;
+  api.settings.haptics = st.haptics;
+}
+// phase 3 UI – end

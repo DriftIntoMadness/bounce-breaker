@@ -5,16 +5,18 @@ import { FixedStepClock } from '../core/loop';
 import { AutosaveScheduler } from '../game/autosave';
 import { botTurn, makeBotAction, treeBot } from '../game/bot';
 import { formatNumber } from '../game/format';
-import { Game } from '../game/game';
+import { COIN_FX_CAPACITY, Game } from '../game/game';
 import { loadLevelPictures } from '../game/levels';
 import { loadGame, LocalSaveStore, MemorySaveStore, saveToJson, type SaveStore } from '../game/save';
 import { NODE_BOMB_UNLOCK } from '../game/tree';
 import { STR } from '../text/strings';
 import { Camera } from './camera';
 import { watchCanvasSize } from './canvasSize';
-import { createDebugApi, debugLayout, setScreenRects, syncDebugApi, type DebugGame, type LastSummonResult } from './debugApi';
+import { ComboTracker } from './combo';
+import { createDebugApi, debugLayout, setScreenRects, syncDebugApi, syncPhase3Ui, type DebugGame, type LastSummonResult } from './debugApi';
 import { place } from './dom';
 import { FrameStats } from './frameStats';
+import { findVibrate, Haptics } from './haptics';
 import { HintScheduler } from './hints';
 import { Hud } from './hud';
 import { computeLayout, inPlayArea, inRect, type GameLayout, type Insets } from './layout';
@@ -24,7 +26,7 @@ import { Renderer, type RenderGame } from './renderer';
 import { playedTierFallback, type PlayedRun } from './runText';
 import type { RunPhase } from './runView';
 import { SafeArea } from './safeArea';
-import { findAudioContext, SoundEngine } from './sound';
+import { comboBreakRate, comboMilestoneRate, findAudioContext, SoundEngine } from './sound';
 import { summaryFromLastRun, SummaryScreen, type SummaryView } from './summary';
 import { SummonHold } from './summonHold';
 import { TapMessages } from './tapMessages';
@@ -57,6 +59,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const sound = new SoundEngine(findAudioContext(window));
   const hold = new SummonHold();
   const hints = new HintScheduler();
+  const combo = new ComboTracker();
+  const haptics = new Haptics(findVibrate(navigator));
   const api = createDebugApi(g, debug.seed, sound, (f) => debugPinch(f));
   (window as unknown as { __game: typeof api }).__game = api;
 
@@ -111,6 +115,14 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   };
   window.addEventListener('pointerdown', unlockAudio, true);
   window.addEventListener('keydown', unlockAudio, true);
+  // Vibration is allowed only after a real tap (browsers block and log it otherwise).
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.isTrusted) haptics.armed = true;
+    },
+    true,
+  );
 
   // ------------------------------------------------------------ screens and HUD
 
@@ -165,6 +177,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     messages.clear();
     hold.cancel();
     lastSummonResult = null;
+    combo.clear();
+    hud.clearCombo();
     hud.invalidate();
     checkPhase();
     setScreen('game');
@@ -292,6 +306,21 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       click();
       autosave.request();
     },
+    onShake: () => {
+      game.settings.shake = !game.settings.shake;
+      overlays.setShake(game.settings.shake);
+      click();
+      autosave.request();
+    },
+    onHaptics: () => {
+      game.settings.haptics = !game.settings.haptics;
+      haptics.enabled = game.settings.haptics;
+      overlays.setHaptics(game.settings.haptics);
+      click();
+      // A short buzz confirms that vibration is on.
+      if (game.settings.haptics) haptics.play('combo', performance.now());
+      autosave.request();
+    },
   });
 
   // ------------------------------------------------------------ layout
@@ -381,6 +410,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     hold.cancel();
     hints.reset();
     lastSummonResult = null;
+    combo.resync();
+    hud.clearCombo();
     summaryValid = false;
     lastPhase = g.runPhase;
     hud.invalidate();
@@ -552,6 +583,9 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   }
   if (params.coins !== null) game.coins = params.coins;
   overlays.setSound(game.settings.sound);
+  overlays.setShake(game.settings.shake);
+  overlays.setHaptics(game.settings.haptics);
+  haptics.enabled = game.settings.haptics;
   sound.setEnabled(game.settings.sound);
   hud.invalidate();
   // Between runs after a reload: the summary of the saved last run, or the tree with Play if there is none.
@@ -591,14 +625,30 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   let sBallBreaks = g.events.ballsBroken;
 
   const playEvents = (now: number): void => {
+    // Combo (phase 3): pixel breaks from the coin pop-up buffer (the collapse writes none).
+    combo.read(game.coinFx, COIN_FX_CAPACITY);
+    combo.tick(game.gameTime);
+    const milestone = combo.takeMilestone();
+    if (milestone > 0 && screen === 'game') {
+      hud.popCombo(milestone);
+      api.combo.lastPop = milestone;
+      sound.play('combo', now, comboMilestoneRate(combo.milestoneIndex));
+      haptics.play('combo', now);
+    }
     if (ev.hits !== sHits) {
       const all = ev.hits - sHits;
       const heavy = ev.heavyHits - sHeavy;
       sound.play('hit', now, heavy * 2 >= all ? 0.5 : 1);
     }
-    if (ev.breaks !== sBreaks) sound.play('break', now);
-    if (ev.explosions !== sExpl) sound.play('explosion', now);
-    if (ev.clears !== sClears) sound.play('clear', now);
+    if (ev.breaks !== sBreaks) sound.play('break', now, comboBreakRate(combo.count));
+    if (ev.explosions !== sExpl) {
+      sound.play('explosion', now);
+      haptics.play('bomb', now);
+    }
+    if (ev.clears !== sClears) {
+      sound.play('clear', now);
+      haptics.play('clear', now);
+    }
     const balls = game.stats.ballsBought;
     if (balls > sBalls) {
       sound.play('summon', now);
@@ -606,7 +656,10 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       autosave.request();
     }
     if (game.bomb.launched !== sBombs) sound.play('bomb', now, 0.7);
-    if (g.events.ballsBroken > sBallBreaks) sound.play('ballBreak', now);
+    if (g.events.ballsBroken > sBallBreaks) {
+      sound.play('ballBreak', now);
+      haptics.play('ballBreak', now);
+    }
     sHits = ev.hits;
     sHeavy = ev.heavyHits;
     sBreaks = ev.breaks;
@@ -695,6 +748,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     api.lastSummonResult = lastSummonResult;
     api.messageText = messages.latestText;
     syncDebugApi(api, g, stats, camera, sound);
+    syncPhase3Ui(api, g, combo, haptics);
     const pops = renderer.pops;
     api.coinPops.count = pops.count;
     api.coinPops.spawned = pops.spawned;

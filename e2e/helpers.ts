@@ -20,7 +20,7 @@ export interface Ball {
   nudges: number;
 }
 
-export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak';
+export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak' | 'combo';
 
 export type NodeId =
   | 'power'
@@ -132,6 +132,10 @@ export interface GameApi {
     fizzled: number;
     lastExplosionCells: number;
   };
+  /** Phase 3 UI: combo chain, haptics, settings. */
+  combo: { count: number; best: number; milestones: number; lastPop: number };
+  haptics: { supported: boolean; enabled: boolean; fired: { bomb: number; ballBreak: number; combo: number; clear: number } };
+  settings: { sound: boolean; shake: boolean; haptics: boolean };
   audio: { state: 'locked' | 'running' | 'suspended' | 'off' | 'unsupported'; voices: number; dropped: number; played: Record<SoundName, number> };
   layout: {
     cssWidth: number;

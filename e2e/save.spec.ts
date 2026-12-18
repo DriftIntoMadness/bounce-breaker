@@ -81,7 +81,7 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   expect(d.run.tier).toBe(1);
   expect(d.run.mapId).toBe('p1');
   expect(d.run.balls.length).toBe(saved.balls);
-  expect(d.settings).toEqual({ sound: true });
+  expect(d.settings).toEqual({ sound: true, shake: true, haptics: true });
   await page.close();
 
   // Reload in a page that starts hidden, so no step runs before we look at the balls.

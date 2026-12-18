@@ -8,7 +8,7 @@ import { SOUND_GAP_MS, SOUND_MASTER_GAIN, SOUND_MAX_VOICES, SUMMON_STREAK_MAX, S
  * No randomness from Math.random or the game Rng (noise uses a fixed LCG).
  */
 
-export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak';
+export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak' | 'combo';
 export type AudioState = 'locked' | 'running' | 'suspended' | 'off' | 'unsupported';
 
 export const SOUND_NAMES: readonly SoundName[] = [
@@ -22,10 +22,24 @@ export const SOUND_NAMES: readonly SoundName[] = [
   'click',
   'denied',
   'ballBreak',
+  'combo',
 ];
 
 /** Min gap of the ball-break sound (spec phase 2c "Readout": 60 ms). */
 export const BALL_BREAK_GAP_MS = 60;
+/** Min gap of the combo milestone sound. */
+export const COMBO_GAP_MS = 120;
+
+/** Break sound rate during a combo of `count` breaks: rises a semitone every 4 breaks, up to +7 semitones. */
+export function comboBreakRate(count: number): number {
+  const semis = Math.min(7, Math.max(0, count - 1) / 4);
+  return 2 ** (semis / 12);
+}
+
+/** Combo milestone sound rate: two semitones higher per milestone (index 0 = x5), capped at an octave. */
+export function comboMilestoneRate(index: number): number {
+  return 2 ** (Math.min(12, Math.max(0, index) * 2) / 12);
+}
 
 type Wave = 'sine' | 'triangle' | 'square';
 
@@ -97,6 +111,12 @@ export const RECIPES: Record<Exclude<SoundName, 'bomb'>, Layer[]> = {
   ],
   // Phase 2c: a ball wore out (sine 520 → 180 Hz over 90 ms, decay 110 ms, peak 0.10).
   ballBreak: [{ kind: 'tone', wave: 'sine', start: 0, f0: 520, f1: 180, sweep: 0.09, attack: 0.002, decay: 0.11, gain: 0.1 }],
+  // Phase 3: combo milestone, a bright two-note "ding-ding" (played at a rising rate per milestone).
+  combo: [
+    { kind: 'tone', wave: 'square', start: 0, f0: 880, f1: 880, sweep: 0, attack: 0.002, decay: 0.08, gain: 0.07, lowpass: 3500 },
+    { kind: 'tone', wave: 'triangle', start: 0.06, f0: 1320, f1: 1320, sweep: 0, attack: 0.002, decay: 0.22, gain: 0.16 },
+    { kind: 'noise', start: 0, attack: 0.001, decay: 0.03, gain: 0.04, bandpass: 6000 },
+  ],
 };
 
 const LN1000 = Math.log(1000);
@@ -223,10 +243,11 @@ const zeroCounts = (): Record<SoundName, number> => ({
   click: 0,
   denied: 0,
   ballBreak: 0,
+  combo: 0,
 });
 
 /** Gap (ms) per sound; explosion and clear have none. */
-const GAP: Record<SoundName, number> = { ...SOUND_GAP_MS, explosion: 0, clear: 0, ballBreak: BALL_BREAK_GAP_MS };
+const GAP: Record<SoundName, number> = { ...SOUND_GAP_MS, explosion: 0, clear: 0, ballBreak: BALL_BREAK_GAP_MS, combo: COMBO_GAP_MS };
 
 /**
  * The audio engine. `unlock()` on the first pointerdown/keydown; `play()` to

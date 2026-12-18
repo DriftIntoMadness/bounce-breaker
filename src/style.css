@@ -829,3 +829,67 @@ button {
   border: 3px solid #c98a14;
   color: #2a1a05;
 }
+
+/* Phase 3: combo milestone pop-up ("x5!") under the progress bar. */
+.combo-pop {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--accent);
+  text-shadow: 0 3px 0 #7a4a06, 0 0 10px rgba(247, 187, 53, 0.55), 0 0 2px var(--bg);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 4;
+}
+.combo-pop.big {
+  font-size: 32px;
+  color: #ffd86b;
+}
+.combo-pop.huge {
+  font-size: 38px;
+  color: #fff3c4;
+  text-shadow: 0 3px 0 #b0420e, 0 0 14px rgba(255, 120, 40, 0.8), 0 0 2px var(--bg);
+}
+.combo-pop.pop {
+  animation: combo-pop 0.9s ease-out forwards;
+}
+@keyframes combo-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-8deg);
+  }
+  14% {
+    opacity: 1;
+    transform: scale(1.4) rotate(4deg);
+  }
+  28% {
+    transform: scale(1) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .combo-pop.pop {
+    animation: combo-fade 0.9s linear forwards;
+  }
+}
+@keyframes combo-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

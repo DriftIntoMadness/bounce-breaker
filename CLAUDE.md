@@ -79,7 +79,10 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 
 ### Next
 - Random ball spawns with chances (phase 4c) is being built in a separate session/worktree (`docs/specs/phase4c-random-spawns.md`); it replaces the class picker.
-- Then owner playtest, then phase 5 (Android app) or a prestige layer — decide with the owner.
+- Then owner playtest of 4c.
+- Then phase 4d, choices during runs (pick 1 of 3 run-only boons at 25% / 60%, save v8): `docs/specs/phase4d-run-choices.md`, approved by the owner 2026-12-18.
+- Then phase 4e, prestige (unlocks at Tier 30, Shards, prestige tree, Auto Summon kept, save v9): `docs/specs/phase4e-prestige.md`, approved by the owner 2026-12-18.
+- After that (decide with the owner): gallery of finished pictures (lead's suggestion), phase 5 (Android app).
 
 ### Known issues / to handle later (from phase 1 review)
 - TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.

@@ -279,3 +279,9 @@ The owner asked another session ("Game menu and tutorial flow") for a main menu:
 - **Collection** opens from the menu's Skins screen: the menu session draws one tile per class (locked ones black with a lock); tapping an unlocked class calls our `openSkinCollection(classKey)`. No Skins button on the tree screen. We also expose `skinsBadgeCount()` (boxes waiting) for the menu.
 - **Achievements screen**: we build it (`openAchievements()`), so the menu's Achievements item opens it once it lands (coming soon until then).
 - **Old saves / migration**: when the meta has no `skins` block yet, create it from the existing save(s): the tutorial box if any slot has tier ≥ 1, D3 back-pay from the highest slot tier, `bossesBeaten` back-filled the same way, and lifetime stats summed over the slots.
+
+## Lead update 2 (2026-12-18): extra box sources approved
+
+Owner, answering whether boxes should also come from run shards and achievements: "Yes, add both". Both "Proposed changes" above are now **built**:
+- **Box shards:** every finished run outside the tutorial, won or failed, gives 1 shard; 8 shards make a box (`SHARDS_PER_BOX`). Anti-farm guard (lead): a failed or ended run gives its shard only if it reached at least 10% picture progress (`SHARD_MIN_PROGRESS`), so instant "End run" spam gives nothing. Shards are account-wide (skins section), no back-pay for old saves. The UI shows "Shards 5 / 8".
+- **Achievement boxes:** every achievement unlock also gives 1 rolled box (normal pity), on top of its skin.

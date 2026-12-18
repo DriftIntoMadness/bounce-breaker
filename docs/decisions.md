@@ -81,3 +81,7 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – Boxes are earned only by playing (never sold), give no duplicates, and the odds are shown on the box screen.**
   Why: selling random boxes brings Google Play odds rules, gambling laws in some countries and a purchase label on the rating; monetization is the owner's phase 6 call.
   Undo: n/a (any sale needs the owner's decision first).
+
+- **2026-12-18 – Box shards only count runs that were won or reached 10% picture progress.**
+  Why: the owner approved "1 shard per finished run"; without a floor, pressing End run right away would farm boxes.
+  Undo: `SHARD_MIN_PROGRESS` = 0 in `src/config/skins.ts`.

@@ -7,6 +7,7 @@
  * SkinRenderer on a canvas (the frame) and allocates nothing per frame.
  */
 import { classDiameter } from '../../skins/body';
+import { FOOTPRINT } from '../../skins/catalog';
 import type { SkinDef } from '../../skins/types';
 import { SkinRenderer } from './engine';
 import { PREVIEW_BG } from './preview';
@@ -38,46 +39,53 @@ export interface RevealReach {
   px: number;
 }
 
-/** Steady-state reach of a skin (see RevealReach). */
+/**
+ * Steady-state reach of a skin (see RevealReach), mirroring how the engine draws it: every effect
+ * is clamped to the owner's footprint caps (FOOTPRINT in src/skins/catalog.ts, applied at draw time
+ * in engine.ts / sprites.ts), so the reach is small and the reveal ball big.
+ */
 export function revealReach(def: SkinDef): RevealReach {
   const diam = classDiameter(def.cls);
-  // Effects are sized from the effect diameter (>= the body diameter on small classes).
+  // Effects are sized from the effect diameter (>= the body diameter on small classes), then capped in body diameters.
   const r = fxDiameter(diam) / diam;
+  const dot = FOOTPRINT.particleSize / 2;
   let d = 0.5;
-  let px = 0;
+  // Smooth round edge (anti-aliasing) and sprite rounding.
+  let px = 2;
   const b = def.body;
   if (b.kind === 'pixels' && b.glow) {
-    d = Math.max(d, 0.5 + b.glow.radius);
+    d = Math.max(d, 0.5 + Math.min(b.glow.radius, FOOTPRINT.glowReach));
     px = Math.max(px, GLOW_MIN_PX + 2);
   }
   const e = def.effects;
   const a = e?.aura;
   if (a) {
-    if (a.kind === 'pulseRing') d = Math.max(d, r * (a.size / 2 + (a.width ?? 0.08)));
-    else if (a.kind === 'halo') d = Math.max(d, a.size + r * (a.dot ?? 0.2));
-    else if (a.kind === 'rays') d = Math.max(d, r * a.size + 0.1);
-    else d = Math.max(d, 0.5 + r * (a.size + 0.12));
+    if (a.kind === 'pulseRing') d = Math.max(d, Math.min(a.size * r, FOOTPRINT.ringSize) / 2 + (a.width ?? 0.08) * r);
+    else if (a.kind === 'halo') d = Math.max(d, Math.min(a.size, FOOTPRINT.haloRadius) + dot);
+    else if (a.kind === 'rays') d = Math.max(d, Math.min(a.size * r, FOOTPRINT.raysReach) + 0.05);
+    else d = Math.max(d, 0.5 + Math.min(a.size * r, FOOTPRINT.flickerReach) + 0.1);
     px = Math.max(px, MIN_STAMP_PX);
   }
   const o = e?.orbit;
-  if (o) d = Math.max(d, r * (o.radius + o.size));
+  if (o) d = Math.max(d, Math.min(o.radius * r, FOOTPRINT.orbitRadius) + FOOTPRINT.orbitSize / 2);
   const am = e?.ambient;
   if (am) {
     // Ambient particles fade out over their life: counted up to AMBIENT_SEEN of it (past that they
     // are faint specks drifting away, which may leave the frame like sparks leave a ball in play).
     const g = Math.abs(am.gravity ?? 0);
     const life = am.life * AMBIENT_SEEN;
-    d = Math.max(d, r * ((am.spread ?? 0.5) + am.speed * life + 0.5 * g * life * life + am.size / 2));
+    d = Math.max(d, r * ((am.spread ?? 0.5) + am.speed * life + 0.5 * g * life * life) + dot);
     px = Math.max(px, MIN_STAMP_PX);
   }
-  // Trail: REVEAL_TRAIL_D behind the ball; sideways at most its width (in body diameters; waves and
-  // helixes swing within it), so the far corner is hypot(length, width) away.
+  // Trail: one tapered sprite REVEAL_TRAIL_D behind the ball, at most FOOTPRINT.trailWidth wide
+  // (half of it either side), plus its sprite padding (px).
   const t = def.trail;
-  let trail = Math.hypot(REVEAL_TRAIL_D, t.width ?? 0.9);
+  let trail = REVEAL_TRAIL_D + Math.min(t.width ?? 0.9, FOOTPRINT.trailWidth) / 2;
   // Trail particles: embers rise and comet sparks drift a little (both fade like ambient ones).
   if (t.kind === 'embers') trail += r * 0.6;
   else if (t.kind === 'comet') trail += r * 0.3;
   d = Math.max(d, trail);
+  px = Math.max(px, 4);
   return { d, px };
 }
 

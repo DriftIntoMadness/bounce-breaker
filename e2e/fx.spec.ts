@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, game, measure, open, SHOTS, test, until } from './helpers';
+import { expect, game, measure, open, runWithHeavy, SHOTS, summon, test, until } from './helpers';
 
 /** Effect counters from the effects engineer's debug block (`window.__game.fx`). */
 interface Fx {
@@ -15,6 +15,11 @@ interface Fx {
   shakeX: number;
   shakeY: number;
   cracked: number;
+  bounces: number;
+  ballBreaks: number;
+  summonFlashes: number;
+  dust: number;
+  trailStrokes: number;
 }
 
 function fx(page: Page): Promise<Fx> {
@@ -65,8 +70,9 @@ test('300 balls: particles stay capped at 600, frame time logged @fx', async ({ 
 });
 
 test('bomb explosion kicks a big shake; Shake Off in settings stops all shaking @fx', async ({ page }) => {
+  // The Bomb fires by itself when ready once balls are playing: summon one and wait for it.
   await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50');
-  await page.locator('#btn-bomb').tap();
+  await summon(page, 1);
   await until(page, 'g.bomb.exploded + g.bomb.fizzled === 1', 15_000);
   const g = await game(page);
   if (g.bomb.exploded === 1) {
@@ -89,4 +95,25 @@ test('bomb explosion kicks a big shake; Shake Off in settings stops all shaking 
   await until(page, `g.fx.breaks > ${b0 + 3}`, 15_000);
   const off = await sampleMax(page, 1500);
   expect(off.shake).toBe(0);
+});
+
+test('phase 3 piece 2: summon flash, trails, squash on bounce, ball-break shards @fx', async ({ page }) => {
+  await open(page, '?seed=42&nosave=1');
+  await summon(page, 1);
+  await until(page, 'g.fx.summonFlashes === 1', 3000);
+  await page.screenshot({ path: `${SHOTS}/p3-fx-summon.png` });
+  await until(page, 'g.fx.bounces > 0 && g.fx.trailStrokes > 0', 10_000);
+  // The tutorial balls wear out quickly: a break shows the shard burst.
+  await until(page, 'g.fx.ballBreaks > 0', 60_000);
+  expect((await fx(page)).spawned).toBeGreaterThan(0);
+});
+
+test('phase 3 piece 2: Heavy plow dust @fx', async ({ page }) => {
+  test.setTimeout(60_000);
+  await runWithHeavy(page);
+  await page.locator('#chip-heavy').tap();
+  await summon(page, 3);
+  await until(page, 'g.ballsAlive.heavy > 0', 5000);
+  await until(page, 'g.fx.dust > 0', 30_000);
+  await page.screenshot({ path: `${SHOTS}/p3-fx-heavy-dust.png` });
 });

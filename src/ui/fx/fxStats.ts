@@ -17,6 +17,12 @@ export interface FxStats {
   shakeY: number;
   /** Cells currently showing a crack overlay stage (1–3). */
   cracked: number;
+  /** Piece 2: ball bounces seen (squash), ball breaks seen (shards), summon flashes, plow dust particles, trail strokes drawn. */
+  bounces: number;
+  ballBreaks: number;
+  summonFlashes: number;
+  dust: number;
+  trailStrokes: number;
 }
 
 export const fxStats: FxStats = {
@@ -32,4 +38,9 @@ export const fxStats: FxStats = {
   shakeX: 0,
   shakeY: 0,
   cracked: 0,
+  bounces: 0,
+  ballBreaks: 0,
+  summonFlashes: 0,
+  dust: 0,
+  trailStrokes: 0,
 };

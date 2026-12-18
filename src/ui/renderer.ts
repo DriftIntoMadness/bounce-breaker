@@ -6,6 +6,7 @@ import type { Game } from '../game/game';
 import type { Camera } from './camera';
 import { CoinPops, popAlpha, popRise, type GridView } from './coinPops';
 import type { GameLayout } from './layout';
+import { BounceTracker, SQUASH_IN, SQUASH_OUT, squashK, trailLength } from './fx/ballFx';
 import { BoardFx, type FxView } from './fx/boardFx';
 import { CrackLayer } from './fx/crackLayer';
 import { CRACK_RES } from './fx/cracks';
@@ -47,8 +48,25 @@ const WEAR_RIM = '#ff3b30';
 const WEAR_SHADE = ['', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.45)'] as const;
 /** Sprite index of the bomb (after 2 classes × 4 wear stages). */
 const BOMB_SPRITE = 2 * WEAR_STAGES;
-/** Game seconds the break ring takes to shrink to 0. */
-export const BALL_BREAK_RING_S = 0.25;
+/** Extra particle colours after the picture's (palette index = picture colours + these offsets). */
+const EXTRA_COLORS = [BASIC_COLOR, HEAVY_COLOR, HEAVY_RIM, '#b9a88f', '#ffe9a8'] as const;
+const PC_WHITE = 0;
+const PC_HEAVY = 1;
+const PC_HEAVY_RIM = 2;
+const PC_DUST = 3;
+const PC_GOLD = 4;
+/** Ball trail glow (two strokes: wide and faint, narrow and brighter). */
+const TRAIL_BASIC = 'rgba(255,255,255,0.22)';
+const TRAIL_BASIC_CORE = 'rgba(255,255,255,0.4)';
+const TRAIL_HEAVY = 'rgba(201,207,219,0.2)';
+const TRAIL_HEAVY_CORE = 'rgba(201,207,219,0.38)';
+/** Summon flash at the start cell: real seconds, and the size it grows to (cells). */
+const SUMMON_FLASH_S = 0.28;
+const SUMMON_FLASH_CELLS = 2.4;
+/** Ball-break shards and Heavy plow dust (particles, per event / per frame). */
+const SHARDS = 12;
+const DUST_BUDGET = 24;
+const DUST_MAX_FILL = 0.6;
 
 /**
  * Wear stage of a ball by HP left / max: 0 above 0.75, 1 from 0.5 to 0.75,
@@ -124,6 +142,15 @@ export class Renderer {
   private lastNow = -1;
   private lastExploded = -1;
   private lastPhase = '';
+  private readonly bounces: BounceTracker;
+  private lastBallCount = -1;
+  private lastBreakHead = -1;
+  private lastBought = -1;
+  private summonAt = -1e9;
+  private prevGameTime = -Infinity;
+  private paletteBase = 0;
+  /** Real time of this frame (s), for the ball effects. */
+  private now = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -131,6 +158,7 @@ export class Renderer {
     private readonly camera: Camera,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
+    this.bounces = new BounceTracker(game.balls.x.length);
     this.boardCanvas = document.createElement('canvas');
     this.boardCtx = this.boardCanvas.getContext('2d')!;
     for (let k = 0; k <= BOMB_SPRITE; k++) this.sprites.push(document.createElement('canvas'));
@@ -158,6 +186,8 @@ export class Renderer {
     this.cracks.useBoard(w, h);
     this.particles.clear();
     this.palette = this.rgb.map((c) => '#' + (c & 0xffffff).toString(16).padStart(6, '0'));
+    this.paletteBase = this.palette.length;
+    for (const c of EXTRA_COLORS) this.palette.push(c);
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -374,13 +404,27 @@ export class Renderer {
     const hpLeft = balls.hp;
     // Max HP of this run's balls (the tutorial has its own low ball HP).
     const maxHp = this.game.newBallHp;
+    this.drawTrails(gx, gy, cell, alpha);
+    const bt = this.bounces;
+    const now = this.now;
     for (let i = 0; i < balls.count; i++) {
       const c = (balls.cls[i] === CLS_HEAVY ? WEAR_STAGES : 0) + wearStage(hpLeft[i]!, maxHp);
       const hs = half[c]!;
       const x = gx + (px[i]! + (bx[i]! - px[i]!) * alpha) * cell;
       const y = gy + (py[i]! + (by[i]! - py[i]!) * alpha) * cell;
       if (x + hs < x0 || x - hs > x1 || y + hs < y0 || y - hs > y1) continue;
-      ctx.drawImage(sprites[c]!, Math.round(x - hs), Math.round(y - hs));
+      const k = i < bt.at.length ? squashK(now - bt.at[i]!) : 0;
+      if (k > 0) {
+        // Squash: narrower along the bounce axis, wider across it.
+        const d = hs * 2;
+        const along = d * (1 - SQUASH_IN * k);
+        const across = d * (1 + SQUASH_OUT * k);
+        const w = Math.round(bt.axis[i] === 0 ? along : across);
+        const h = Math.round(bt.axis[i] === 0 ? across : along);
+        ctx.drawImage(sprites[c]!, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+      } else {
+        ctx.drawImage(sprites[c]!, Math.round(x - hs), Math.round(y - hs));
+      }
     }
 
     // Bomb and the explosion ring.
@@ -391,7 +435,7 @@ export class Renderer {
       const y = gy + (bomb.prevY + (bomb.y - bomb.prevY) * alpha) * cell;
       ctx.drawImage(sprites[BOMB_SPRITE]!, Math.round(x - hs), Math.round(y - hs));
     }
-    this.drawBreakRings(gx, gy, cell);
+    this.drawSummonFlash(gx, gy, cell);
     const age = this.game.gameTime - bomb.ringTime;
     if (age >= 0 && age < BOMB_RING_S) {
       const k = age / BOMB_RING_S;
@@ -442,6 +486,8 @@ export class Renderer {
     }
     this.lastPhase = phase;
     sh.update(dt, dpr, this.fxRand, g.settings.shake);
+    this.now = now;
+    this.updateBallFx(now);
     this.particles.update(dt);
     st.particles = this.particles.count;
     st.spawned = this.particles.spawned;
@@ -450,6 +496,155 @@ export class Renderer {
     st.shakeX = sh.x;
     st.shakeY = sh.y;
     st.cracked = this.cracks.cracked;
+  }
+
+  /**
+   * Ball effects from game state: bounces (squash), ball-break shards,
+   * summon flash, Heavy plow dust. Runs once per frame, allocation-free.
+   */
+  private updateBallFx(now: number): void {
+    const g = this.game;
+    const balls = g.balls;
+    const st = fxStats;
+    const p = this.particles;
+    const r = this.fxRand;
+    const base = this.paletteBase;
+    // Ball-break shards (replace the old shrinking ring).
+    const bf = g.ballBreakFx;
+    const head = bf.head;
+    const fresh = this.lastBreakHead < 0 || head < this.lastBreakHead;
+    if (!fresh) {
+      let from = this.lastBreakHead;
+      if (head - from > BALL_BREAK_FX_CAPACITY) from = head - BALL_BREAK_FX_CAPACITY;
+      const v = this.fxView;
+      for (let n = from; n < head; n++) {
+        const k = n % BALL_BREAK_FX_CAPACITY;
+        const x = bf.x[k]!;
+        const y = bf.y[k]!;
+        st.ballBreaks++;
+        if (x < v.minX - 1 || x > v.maxX + 1 || y < v.minY - 1 || y > v.maxY + 1) continue;
+        const heavy = bf.cls[k] === CLS_HEAVY;
+        for (let j = 0; j < SHARDS; j++) {
+          const a = r.next() * Math.PI * 2;
+          const sp = r.range(3, 8);
+          const col = base + (heavy ? (j & 1 ? PC_HEAVY : PC_HEAVY_RIM) : PC_WHITE);
+          p.spawn(x, y, Math.cos(a) * sp, Math.sin(a) * sp - 2, r.range(0.3, 0.55), r.range(0.1, 0.2), 20, col);
+        }
+      }
+    }
+    // Bounces: any change in the ball list (bought, broken, regrouped) re-syncs without squashing.
+    const resync = fresh || head !== this.lastBreakHead || balls.count !== this.lastBallCount;
+    this.lastBreakHead = head;
+    this.lastBallCount = balls.count;
+    const b0 = this.bounces.bounces;
+    this.bounces.update(balls.count, balls.sx, balls.sy, now, resync);
+    st.bounces += this.bounces.bounces - b0;
+    // Summon flash at the start cell.
+    const bought = g.stats.ballsBought;
+    if (this.lastBought >= 0 && bought > this.lastBought) {
+      this.summonAt = now;
+      st.summonFlashes++;
+      const board = this.board!;
+      for (let j = 0; j < 8; j++) {
+        const a = r.next() * Math.PI * 2;
+        const sp = r.range(2, 5);
+        p.spawn(board.startX, board.startY, Math.cos(a) * sp, Math.sin(a) * sp, r.range(0.2, 0.35), r.range(0.1, 0.18), 0, base + (j & 1 ? PC_GOLD : PC_WHITE));
+      }
+    }
+    this.lastBought = bought;
+    // Heavy plow dust: a Heavy ball sitting on a cell it just broke (it plows on instead of bouncing).
+    const board = this.board!;
+    const t = g.gameTime;
+    const since = t < this.prevGameTime ? -Infinity : this.prevGameTime;
+    this.prevGameTime = t;
+    if (g.ballsAlive.heavy > 0 && p.count < p.capacity * DUST_MAX_FILL) {
+      let budget = DUST_BUDGET;
+      const w = board.width;
+      const h = board.height;
+      for (let i = 0; i < balls.count && budget > 0; i++) {
+        if (balls.cls[i] !== CLS_HEAVY) continue;
+        const dx = balls.sx[i]! * balls.cos[i]!;
+        const dy = balls.sy[i]! * balls.sin[i]!;
+        // The cells at the ball's centre and its leading edges: one broken since the last frame = plowing.
+        const cellI = this.plowedCell(board, balls.x[i]!, balls.y[i]!, balls.sx[i]!, balls.sy[i]!, since, w, h);
+        if (cellI < 0) continue;
+        for (let j = 0; j < 2; j++) {
+          const sp = r.range(0.6, 1.8);
+          const col = j === 0 ? base + PC_DUST : this.colorIndex[cellI]!;
+          p.spawn(balls.x[i]! - dx * 0.3 + r.range(-0.25, 0.25), balls.y[i]! - dy * 0.3 + r.range(-0.25, 0.25), -dx * sp + r.range(-0.6, 0.6), -dy * sp - 0.6, r.range(0.35, 0.6), r.range(0.18, 0.3), -1.5, col);
+        }
+        budget -= 2;
+        st.dust += 2;
+      }
+    }
+  }
+
+  /** A cell under the ball's centre or leading edges that broke since `since`, or −1. */
+  private plowedCell(b: Board, x: number, y: number, sx: number, sy: number, since: number, w: number, h: number): number {
+    for (let k = 0; k < 4; k++) {
+      const c = Math.floor(x + (k & 1 ? sx * 0.5 : 0));
+      const r = Math.floor(y + (k & 2 ? sy * 0.5 : 0));
+      if (c < 0 || r < 0 || c >= w || r >= h) continue;
+      const i = r * w + c;
+      if (!(b.hp[i]! > 0) && b.lastHit[i]! > since) return i;
+    }
+    return -1;
+  }
+
+  /** Short glowing trails behind the balls: two batched strokes per class (wide faint, narrow bright). */
+  private drawTrails(gx: number, gy: number, cell: number, alpha: number): void {
+    const g = this.game;
+    const balls = g.balls;
+    if (balls.count === 0) return;
+    const ctx = this.ctx;
+    const bt = this.bounces;
+    const auto = g.autoSpeed;
+    const now = this.now;
+    ctx.lineCap = 'round';
+    for (let pass = 0; pass < 4; pass++) {
+      const heavy = pass >= 2;
+      const core = (pass & 1) === 1;
+      const cls = heavy ? CLS_HEAVY : 0;
+      const speed = heavy ? g.derived.speedHeavy : g.derived.speedBasic;
+      const diam = (heavy ? HEAVY_DIAMETER : BASIC_DIAMETER) * cell;
+      ctx.lineWidth = Math.max(1, Math.round(diam * (core ? 0.45 : 0.9)));
+      ctx.strokeStyle = heavy ? (core ? TRAIL_HEAVY_CORE : TRAIL_HEAVY) : core ? TRAIL_BASIC_CORE : TRAIL_BASIC;
+      ctx.beginPath();
+      let any = false;
+      for (let i = 0; i < balls.count; i++) {
+        if ((balls.cls[i] === CLS_HEAVY ? CLS_HEAVY : 0) !== cls) continue;
+        let len = trailLength(speed, auto, i < bt.at.length ? now - bt.at[i]! : 1);
+        if (core) len *= 0.55;
+        if (len * cell < 2) continue;
+        const bx = balls.prevX[i]! + (balls.x[i]! - balls.prevX[i]!) * alpha;
+        const by = balls.prevY[i]! + (balls.y[i]! - balls.prevY[i]!) * alpha;
+        const x = gx + bx * cell;
+        const y = gy + by * cell;
+        if (x < this.px0 - 3 * cell || x > this.px1 + 3 * cell || y < this.py0 - 3 * cell || y > this.py1 + 3 * cell) continue;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - balls.sx[i]! * balls.cos[i]! * len * cell, y - balls.sy[i]! * balls.sin[i]! * len * cell);
+        any = true;
+      }
+      if (any) {
+        ctx.stroke();
+        if (!core) fxStats.trailStrokes++;
+      }
+    }
+    ctx.lineCap = 'butt';
+  }
+
+  /** Summon flash: a bright square growing out of the start cell and fading. */
+  private drawSummonFlash(gx: number, gy: number, cell: number): void {
+    const age = this.now - this.summonAt;
+    if (!(age >= 0 && age < SUMMON_FLASH_S)) return;
+    const k = age / SUMMON_FLASH_S;
+    const b = this.board!;
+    const size = Math.max(2, Math.round((1 + (SUMMON_FLASH_CELLS - 1) * k) * cell));
+    const ctx = this.ctx;
+    ctx.globalAlpha = 0.85 * (1 - k);
+    ctx.fillStyle = BASIC_COLOR;
+    ctx.fillRect(Math.round(gx + b.startX * cell - size / 2), Math.round(gy + b.startY * cell - size / 2), size, size);
+    ctx.globalAlpha = 1;
   }
 
   /** Break and hit particles: squares in the pixel colour, fading in the second half of their life. */
@@ -521,31 +716,4 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Ball breaks: a ring in the ball's colour shrinking from its radius to 0 over BALL_BREAK_RING_S. */
-  private drawBreakRings(gx: number, gy: number, cell: number): void {
-    const fx = this.game.ballBreakFx;
-    const t = this.game.gameTime;
-    const n = Math.min(fx.head, BALL_BREAK_FX_CAPACITY);
-    const ctx = this.ctx;
-    let first = true;
-    for (let j = 0; j < n; j++) {
-      const k = (fx.head - 1 - j) % BALL_BREAK_FX_CAPACITY;
-      // Anything clearly in the future is stale (after a reset).
-      const raw = t - fx.time[k]!;
-      if (raw < -0.01) continue;
-      const age = raw < 0 ? 0 : raw;
-      // Newest first: once one is too old, all earlier ones are too.
-      if (age >= BALL_BREAK_RING_S) break;
-      const heavy = fx.cls[k] === CLS_HEAVY;
-      const r = ((heavy ? HEAVY_DIAMETER : BASIC_DIAMETER) / 2) * (1 - age / BALL_BREAK_RING_S) * cell;
-      if (first) {
-        first = false;
-        ctx.lineWidth = Math.max(1, Math.round(cell / 10));
-      }
-      ctx.strokeStyle = heavy ? HEAVY_RIM : BASIC_COLOR;
-      ctx.beginPath();
-      ctx.arc(gx + fx.x[k]! * cell, gy + fx.y[k]! * cell, Math.max(0.5, r), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
 }

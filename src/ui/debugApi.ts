@@ -49,7 +49,7 @@ export interface DebugLayout {
     odds: Rect;
     bomb: Rect | null;
     zoom: Rect | null;
-    /** TEMPORARY "+100D (test)" button (in the tool row). */
+    /** TEMPORARY "+100Z (test)" button (in the tool row). */
     testCoins: Rect | null;
     /** Summary Upgrade / Next tier (Try again); null while the summary is not shown. */
     summaryUpgrade: Rect | null;

@@ -67,8 +67,10 @@ test('combo pops "xN!" at milestones and vibrates; bomb vibrates; Vibration Off 
   await page.screenshot({ path: `${SHOTS}/p3-combo-pop.png` });
 
   // The bomb fires by itself once a ball is out; an explosion vibrates.
+  // Phase 4b: the run starts on the full countdown (from the first ball), so wait up to one cooldown.
   await page.locator('#btn-summon').tap({ force: true });
-  await until(page, 'g.bomb.exploded + g.bomb.fizzled >= 1', 15_000);
+  const cd = (await game(page)).derived.bombCooldown;
+  await until(page, 'g.bomb.exploded + g.bomb.fizzled >= 1', (cd + 15) * 1000);
   await frames(page, 2);
   g = await game(page);
   if (g.bomb.exploded > 0) expect(g.haptics.fired.bomb).toBeGreaterThanOrEqual(1);
@@ -152,8 +154,7 @@ test('tree: affordable nodes glow and pulse; a purchase pops the node (phase 3)'
   const anim = await node(page, 'power').evaluate((e) => getComputedStyle(e).animationName);
   expect(anim).toBe('node-glow');
   await page.screenshot({ path: `${SHOTS}/p3-tree-glow.png` });
-  await node(page, 'power').tap();
-  await page.locator('#tree-buy').tap();
+  await node(page, 'power').tap(); // a tap buys (phase 4b)
   await expect(node(page, 'power')).toHaveClass(/bought-[ab]/);
   // The pop ends and the glow comes back.
   await expect(node(page, 'power')).not.toHaveClass(/bought-[ab]/, { timeout: 3000 });

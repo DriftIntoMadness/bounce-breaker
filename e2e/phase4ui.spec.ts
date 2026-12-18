@@ -16,9 +16,8 @@ async function buyEveryNode(page: Page): Promise<void> {
       const lv = (await game(page)).tree[n.id as keyof Awaited<ReturnType<typeof game>>['tree']];
       if (lv >= 1 && !(n.id === 'power' && lv < 3)) continue;
       const loc = node(page, n.id);
-      await loc.tap();
       if ((await loc.getAttribute('data-state')) === 'affordable') {
-        await page.locator('#tree-buy').tap();
+        await loc.tap(); // a tap buys one level (phase 4b)
         await frames(page, 1);
       }
       left++;

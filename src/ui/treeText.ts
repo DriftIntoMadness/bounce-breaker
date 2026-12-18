@@ -20,13 +20,32 @@ import {
 import { formatNumber } from '../game/format';
 import { critChance, critMult } from '../game/crit';
 import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_MIDAS, CLS_SEEKER } from '../game/economy';
-import { bombCooldown, bombRadius, computeDerived, makeDerived, type DerivedStats } from '../game/tree';
+import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingHitsAt, type DerivedStats } from '../game/tree';
 import { STR } from '../text/strings';
 
 /** What the effect lines read from the game. */
 export interface TreeTextView {
   nodeLevel(id: string): number;
   readonly heavyUnlocked: boolean;
+}
+
+/**
+ * How many levels of node `id` (now at `level`) the points buy in a row, paying each next level's
+ * cost like Game.buyNode (stops at the node's max). 0 for the root / an unknown id. Ignores locks.
+ */
+export function maxBuyCount(id: string, level: number, points: number): number {
+  const i = nodeIndex(id);
+  if (i < 0 || id === 'root') return 0;
+  const max = TREE_NODES[i]!.max;
+  let n = 0;
+  let left = points;
+  for (let lv = level; lv < max; lv++) {
+    const cost = nodeCostAt(i, lv);
+    if (left < cost) break;
+    left -= cost;
+    n++;
+  }
+  return n;
 }
 
 /** "1.3", "1.0", "1.15": two decimals with one trailing zero dropped. */
@@ -174,6 +193,10 @@ export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
     case 'blastRadius': {
       const r = (l: number): string => bombRadius(l).toFixed(1);
       return maxed ? e.blastRadiusMax(r(lv)) : e.blastRadius(r(lv), r(lv + 1));
+    }
+    case 'firstBreak': {
+      const now = openingHitsAt(lv);
+      return maxed || now <= 1 ? e.firstBreakMax : e.firstBreak(now, openingHitsAt(lv + 1));
     }
     case 'recharge': {
       const c = (l: number): string => bombCooldown(l).toFixed(1);

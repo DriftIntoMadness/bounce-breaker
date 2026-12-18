@@ -19,6 +19,11 @@ const game = new Game(loadLevelPictures());      // fresh first-launch state: ti
 //   }
 ```
 
+## Phase 4b (`docs/specs/phase4b-feel.md`)
+
+- **Weaker opening**: `run.opened` (false at `startRun()`, true at the run's first pixel break of any kind, incl. the collapse). While false, `hitCell` caps every hit (after the crit, any kind) at `board.maxHp[i] / game.openingHits`. `game.openingHits` = `derived.openingHits` = `openingHitsAt(First Break level)` (tree.ts): `OPENING_HITS_BASE` (6) at 0 → exactly 1 at max; at 1 the run starts opened. Node `firstBreak` (Power 1, `NODE_FIRST_BREAK`). Saved as `run.opened` (missing = true). `setWeakOpening(false)` / `weakOpening`: tests and debug only (`makeGame` turns it off; not saved).
+- **Bomb start**: `startRun()` starts the Bomb on a full recharge (`derived.bombCooldown`, `cooldownTotal` too) when unlocked; `bomb.cooldown` only counts down while `run.launched`. Loading a run with `launched` false also starts it full; a launched run keeps its saved cooldown.
+
 ## Phase 4 ball classes ([LOGIC A], `docs/specs/phase4-content.md` §4–§5)
 
 - **Table**: `BALL_CLASSES` (balance.ts) indexed by class id: `key`, `buyable`, `halfSize`, `speedMult`, `damageMult`, `hpMult`, `wearMult`, `plows`, `priceFactor`, `color` (CSS hex for the renderer), `unlockNode`. Ids: 0 basic, 1 heavy, 2 explosive, 3 bouncy, 4 burning, 5 splitter, 6 drill, 7 seeker, 8 midas, 9 mini (never sold). economy.ts: `CLS_*`, `CLASS_COUNT`, `CLASS_NAMES` (id → key), `BUYABLE_CLASSES` (ids, table order), `classId(key)` (−1 if unknown), `BallClass` = any key. All 8 buyable classes are built.

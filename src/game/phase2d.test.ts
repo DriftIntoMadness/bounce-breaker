@@ -61,7 +61,9 @@ describe('coins per run (phase 3b overrides section 1)', () => {
     const p1 = g.nextPrice('basic')!;
     g.summon();
     expect(g.coins).toBe(1e6 - p0 - p1);
-    expect(p1).toBeGreaterThan(p0);
+    expect(p1).toBeGreaterThanOrEqual(p0); // whole-coin rounding can repeat a price
+    for (let k = 0; k < 5; k++) g.summon();
+    expect(g.nextPrice('basic')!).toBeGreaterThan(p0);
     g.endRunNow();
     const cost = nodeCostAt(nodeIndex('toughness'), 0);
     const c0 = g.coins;
@@ -124,6 +126,7 @@ describe('coin pop-ups (section 3)', () => {
     g.tree[NODE_BOMB_UNLOCK] = 1;
     g.refreshDerived();
     g.startRun();
+    g.bomb.clear(); // phase 4b: runs start on a full recharge; this test launches by hand
     const broke0 = g.events.breaks;
     expect(g.launchBomb()).toBe('launched');
     let n = 0;

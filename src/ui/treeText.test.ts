@@ -11,7 +11,8 @@ import {
   TREE_NODES,
   type TreeNodeId,
 } from '../config/balance';
-import { formatDamage, formatMult, formatPct, nodeEffect, type TreeTextView } from './treeText';
+import { formatDamage, formatMult, formatPct, maxBuyCount, nodeEffect, type TreeTextView } from './treeText';
+import { nodeCostAt, nodeIndex, openingHitsAt } from '../game/tree';
 
 function view(levels: Partial<Record<TreeNodeId, number>>): TreeTextView {
   return {
@@ -125,5 +126,36 @@ describe('phase 4 number formatting (polish)', () => {
         expect(line, `${n.id} ${lv}`).not.toMatch(/\d+\.\d{2,}% of hit/);
       }
     }
+  });
+});
+
+describe('First Break text (phase 4b)', () => {
+  const max = maxOf('firstBreak');
+  it('shows the opening hits now → next, "breaks at once" for the last level, and at max', () => {
+    expect(nodeEffect(view({}), 'firstBreak')).toBe(`First pixel: ${openingHitsAt(0)} hits → ${openingHitsAt(1)} hits`);
+    expect(nodeEffect(view({ firstBreak: max - 1 }), 'firstBreak')).toBe(`First pixel: ${openingHitsAt(max - 1)} hits → breaks at once`);
+    expect(nodeEffect(view({ firstBreak: max }), 'firstBreak')).toBe('Breaks at once');
+    expect(openingHitsAt(max)).toBe(1);
+  });
+});
+
+describe('maxBuyCount (hold / right click buys max, phase 4b)', () => {
+  const i = nodeIndex('power');
+  const c0 = nodeCostAt(i, 0);
+  const c1 = nodeCostAt(i, 1);
+  const c2 = nodeCostAt(i, 2);
+  it('counts the levels the points pay in a row', () => {
+    expect(maxBuyCount('power', 0, 0)).toBe(0);
+    expect(maxBuyCount('power', 0, c0 - 0.5)).toBe(0);
+    expect(maxBuyCount('power', 0, c0)).toBe(1);
+    expect(maxBuyCount('power', 0, c0 + c1 + c2 - 1)).toBe(2);
+    expect(maxBuyCount('power', 0, c0 + c1 + c2)).toBe(3);
+    expect(maxBuyCount('power', 1, c1)).toBe(1);
+  });
+  it('stops at the max level; 0 for the root and unknown ids', () => {
+    expect(maxBuyCount('speed', 0, 1e300)).toBe(maxOf('speed'));
+    expect(maxBuyCount('speed', maxOf('speed'), 1e300)).toBe(0);
+    expect(maxBuyCount('root', 0, 1e300)).toBe(0);
+    expect(maxBuyCount('nope', 0, 1e300)).toBe(0);
   });
 });

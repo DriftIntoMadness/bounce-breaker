@@ -27,6 +27,9 @@ const MAP_NAMES: Readonly<Record<string, string>> = {
   guitar: 'Guitar',
 };
 
+/** "1 hit", "5 hits". */
+const hits = (n: number): string => `${n} ${n === 1 ? 'hit' : 'hits'}`;
+
 export const STR = {
   hint: 'Tap Summon!',
   hintWear: 'Balls wear out with every bounce',
@@ -137,9 +140,9 @@ export const STR = {
   /** Under a branch header when the branch grows from a node of another branch: "↳ Power" (fits a 1-column branch). */
   branchFrom: (parentName: string): string => `↳ ${parentName}`,
   owned: 'Owned',
-  buy: 'Buy',
   cost: (cost: string): string => `Cost ${cost}`,
-  tapANode: 'Tap a node to see what it does.',
+  /** Skill tree panel hint (phase 4b): tap buys one level, a 2 s hold (or right click) buys as many as the points allow. */
+  treeHint: 'Tap to buy · hold to buy max',
 
   nodeNames: {
     root: 'Ball',
@@ -178,6 +181,7 @@ export const STR = {
     midasUnlock: 'Midas Balls',
     midasTouch: 'Midas Touch',
     midasDamage: 'Midas Damage',
+    firstBreak: 'First Break',
   } satisfies Record<TreeNodeId, string>,
 
   /** Effect lines; numbers come in formatted (treeText.ts). */
@@ -248,5 +252,9 @@ export const STR = {
     } satisfies Partial<Record<BallClassKey, string>>,
     burningUnlock: (ticks: number): string => `Unlocks Burning balls: less HP, but every pixel they hit burns ${ticks} times`,
     classUnlocked: (name: string): string => `${name} balls unlocked`,
+    /** First Break (phase 4b): hits the run's first pixel needs, now → next; at 1 hit "Breaks at once". */
+    firstBreak: (now: number, next: number): string =>
+      `First pixel: ${hits(now)} → ${next <= 1 ? 'breaks at once' : hits(next)}`,
+    firstBreakMax: 'Breaks at once',
   },
 } as const;

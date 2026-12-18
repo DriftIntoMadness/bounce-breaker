@@ -1,4 +1,5 @@
 import { TREE_NODES } from '../src/config/balance';
+import { nodeCostAt, nodeIndex } from '../src/game/tree';
 import { buy, buyTo, endRun, expect, frames, game, node, open, openTree, play, runWithHeavy, SHOTS, syncSummon, test, until } from './helpers';
 
 test('tree layout (phase 4 branches, every TREE_NODES node) and initial node states with almost no skill points (phase 2c section 2, 3b)', async ({ page }) => {
@@ -89,31 +90,34 @@ test('buying pays exactly the shown cost from the skill points; damage = mult^Po
   expect(d1).toBeLessThan(2); // a fraction per level: no floor
   await expect(page.locator('#panel-effect')).toHaveText(/^Damage \d+\.\d\d → \d+\.\d\d$/);
 
-  // Locked → Buy disabled.
+  // Locked → a tap buys nothing, just shows the text.
+  const locked0 = (await game(page)).skillPoints;
   await node(page, 'bulk').tap();
-  await expect(page.locator('#tree-buy')).toBeDisabled();
+  expect((await game(page)).skillPoints).toBe(locked0);
+  expect((await game(page)).tree.bulk).toBe(0);
   await expect(page.locator('#panel-effect')).toHaveText(/^Ball prices ×1\.00 → ×0\.\d\d$/);
 
   // Toughness: "Ball HP a → b"; bought → derived.ballHp grows; balls of the next run start with it.
-  await node(page, 'toughness').tap();
-  await expect(page.locator('#panel-effect')).toHaveText(/^Ball HP \d+ → \d+$/);
   const hp0 = (await game(page)).derived.ballHp;
+  await buy(page, 'toughness');
+  await expect(page.locator('#panel-effect')).toHaveText(/^Ball HP \d+ → \d+$/);
   await buy(page, 'toughness');
   const hp1 = (await game(page)).derived.ballHp;
   expect(hp1).toBeGreaterThan(hp0);
 
-  // Speed stops at its max; Buy becomes disabled; the node shows MAX.
+  // Speed stops at its max; a tap buys nothing more; the node shows MAX.
   await buyTo(page, 'speed', 999);
-  await expect(page.locator('#tree-buy')).toBeDisabled();
+  const sp = (await game(page)).skillPoints;
+  await node(page, 'speed').tap();
+  expect((await game(page)).skillPoints).toBe(sp);
   await expect(node(page, 'speed').locator('.node-level')).toHaveText('MAX');
   await expect(node(page, 'speed')).toHaveAttribute('data-state', 'maxed');
 
   // Extra Ball (needs Coin Value → Cheaper Balls): "Free balls 1 → 2".
   await buy(page, 'coinValue');
   await buy(page, 'bulk');
-  await node(page, 'extraBall').tap();
-  await expect(page.locator('#panel-effect')).toHaveText(/^Free balls \d+ → \d+$/);
   await buy(page, 'extraBall');
+  await expect(page.locator('#panel-effect')).toHaveText(/^Free balls \d+ → \d+$/);
   const g = await game(page);
   expect(g.derived.freeBalls).toBeGreaterThanOrEqual(2);
   await page.screenshot({ path: `${SHOTS}/tree-bought.png` });
@@ -144,10 +148,9 @@ test('the tree is only open between runs; buying during a run is impossible (cri
   expect(g.layout.buttons.tree).toBeNull();
   await expect(page.locator('#btn-tree')).toHaveCount(0);
   await expect(page.locator('#tree-screen')).toBeHidden();
-  // Even forced from the page, Buy in the hidden tree buys nothing during a run.
+  // Even forced from the page, a node of the hidden tree buys nothing during a run.
   await page.evaluate(() => {
     (document.querySelector('button.node[data-node="power"]') as HTMLButtonElement).click();
-    (document.getElementById('tree-buy') as HTMLButtonElement).click();
   });
   await frames(page, 2);
   const after = await game(page);
@@ -244,3 +247,99 @@ for (const [w, h] of [
     });
   });
 }
+
+// ------------------------------------------------------------ phase 4b §1: tap / hold / right click
+
+/** Power levels the points buy in a row from `level` (the game's own cost formula). */
+function powerLevelsFor(points: number, level = 0): { n: number; left: number; next: number } {
+  const i = nodeIndex('power');
+  let left = points;
+  let n = 0;
+  while (left >= nodeCostAt(i, level + n)) left -= nodeCostAt(i, level + n++);
+  return { n, left, next: nodeCostAt(i, level + n) };
+}
+
+test('tap buys exactly one level; the panel shows the hint and the text (phase 4b §1)', async ({ page }) => {
+  await openTree(page, '?seed=1&nosave=1&tier=1&bank=1000000');
+  await expect(page.locator('#panel-effect')).toHaveText('Tap to buy · hold to buy max');
+  const p0 = (await game(page)).skillPoints;
+  const shown = Number(await node(page, 'power').locator('.node-cost').textContent());
+  await node(page, 'power').tap();
+  await frames(page, 1);
+  const g = await game(page);
+  expect(g.tree.power).toBe(1);
+  expect(p0 - g.skillPoints).toBe(shown);
+  await expect(page.locator('#panel-effect')).toHaveText(/^Damage /);
+  await expect(page.locator('#panel-hint')).toHaveText('Tap to buy · hold to buy max');
+  await expect(node(page, 'power')).toHaveClass(/bought-[ab]/);
+  // First Break (Ball branch, needs Power 1): its text says how many hits the first pixel needs.
+  await expect(node(page, 'firstBreak')).toHaveAttribute('data-state', 'affordable');
+  await node(page, 'firstBreak').tap();
+  await expect(page.locator('#panel-effect')).toHaveText(/^First pixel: \d+ hits → (\d+ hits|breaks at once)$|^Breaks at once$/);
+  expect((await game(page)).tree['firstBreak' as keyof Awaited<ReturnType<typeof game>>['tree']]).toBe(1);
+});
+
+test('hold 2 s buys as many levels as the points allow, with a ring during the hold; a short press buys one (phase 4b §1)', async ({ page }) => {
+  const i = nodeIndex('power');
+  const bank = nodeCostAt(i, 0) + nodeCostAt(i, 1) + nodeCostAt(i, 2) + nodeCostAt(i, 3) + Math.floor(nodeCostAt(i, 4) / 2);
+  await openTree(page, `?seed=1&nosave=1&tier=1&bank=${bank}`);
+  const p0 = (await game(page)).skillPoints; // bank + the few points the ended run paid
+  const want = powerLevelsFor(p0);
+  expect(want.n).toBeGreaterThanOrEqual(2);
+  const box = (await node(page, 'power').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await expect(node(page, 'power').locator('svg.node-hold')).toHaveCount(1);
+  expect((await game(page)).tree.power).toBe(0); // nothing yet
+  await page.screenshot({ path: `${SHOTS}/p4b-tree-hold-ring.png` });
+  await page.waitForTimeout(1600);
+  await page.mouse.up();
+  await frames(page, 1);
+  const g = await game(page);
+  expect(g.tree.power).toBe(want.n);
+  expect(g.skillPoints).toBeCloseTo(want.left, 6);
+  expect(g.skillPoints).toBeLessThan(want.next); // points left < next cost
+  await expect(node(page, 'power').locator('svg.node-hold')).toHaveCount(0);
+  await expect(node(page, 'power')).toHaveClass(/bought-[ab]/);
+});
+
+test('right click buys max at once, with no browser menu (phase 4b §1)', async ({ page }) => {
+  await openTree(page, '?seed=1&nosave=1&tier=1&bank=1000');
+  const menuShown = await page.evaluate(() => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    return document.querySelector('.tree-section')!.dispatchEvent(ev); // false = default prevented
+  });
+  expect(menuShown).toBe(false);
+  const want = powerLevelsFor((await game(page)).skillPoints);
+  expect(want.n).toBeGreaterThanOrEqual(2);
+  await node(page, 'power').click({ button: 'right' });
+  await frames(page, 1);
+  const g = await game(page);
+  expect(g.tree.power).toBe(want.n);
+  expect(g.skillPoints).toBeLessThan(want.next);
+});
+
+test('a scroll drag that starts on a node buys nothing (phase 4b §1)', async ({ page }) => {
+  await openTree(page, '?seed=1&nosave=1&tier=1&bank=1000000');
+  const p0 = (await game(page)).skillPoints;
+  const box = (await node(page, 'power').boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, ty: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: ty }] } as never);
+  await touch('touchStart', y);
+  for (let k = 1; k <= 12; k++) await touch('touchMove', y - k * 15);
+  await touch('touchEnd', y - 180);
+  await frames(page, 3);
+  // Mouse drag too (moves > 10 px before release).
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 30, { steps: 4 });
+  await page.mouse.up();
+  await frames(page, 2);
+  const g = await game(page);
+  expect(g.tree.power).toBe(0);
+  expect(g.skillPoints).toBe(p0);
+});

@@ -1,6 +1,6 @@
 /**
  * npm run sim – balance simulator (docs/specs/phase2c-runs-economy.md section 8,
- * docs/specs/phase2d-feedback.md sections 4 and 8, pacing targets P1–P8 in
+ * docs/specs/phase2d-feedback.md sections 4 and 8, docs/specs/phase4b-feel.md §3, pacing targets P1–P8 in
  * GAME_DESIGN.md). Plays the real game logic headless (src/game/,
  * src/config/balance.ts, all maps) from a fresh save with the run bot (every
  * AUTOPLAY_TAP_INTERVAL_S game seconds) and the tree bot (after every run),
@@ -262,28 +262,43 @@ function main(): void {
   const checks: Array<[string, boolean, string]> = [];
   const all = (fn: (r: SeedResult) => boolean): boolean => results.every(fn);
   const tut = results.map((r) => r.tutorial ?? Infinity);
-  // P1 (phase 2d): tutorial ≤ 60 real s for the bot, ≤ 90 real s for a lazy player.
-  checks.push(['P1', all((r) => (r.tutorial ?? Infinity) <= 60) && lazy !== null && lazy <= 90, `bot ${tut.map(fmt).join(' ')}; lazy ${fmt(lazy)}`]);
+  // P1 (phase 4b): tutorial ≤ 45 real s for the bot, ≤ 75 real s for a lazy player (incl. the opening bounces).
+  checks.push(['P1', all((r) => (r.tutorial ?? Infinity) <= 45) && lazy !== null && lazy <= 75, `bot ${tut.map(fmt).join(' ')}; lazy ${fmt(lazy)}`]);
+  // P2 (phase 4b, owner: "Level 1 - Gift - Tier 1 within 45–60 s" for a player): the bot wins it first try in 35–50 s.
   const t1 = results.map((r) => r.runs.find((x) => x.tier === 1));
   checks.push([
     'P2',
-    t1.every((x) => x !== undefined && x.won && x.duration >= 60 && x.duration <= 180),
+    t1.every((x) => x !== undefined && x.won && x.duration >= 35 && x.duration <= 50),
     t1.map((x) => (x ? `${x.won ? 'W' : 'F'} ${x.duration.toFixed(0)}s` : '-')).join(', '),
   ]);
-  // P3: no walls before the first teaching failure (tiers 1–10 ≈ one run each, 20–240 s).
+  // P3 (phase 4b): tiers 1–9 snappy and getting faster: ≤ 1.2 runs per tier, every run 20–60 s, and the
+  // median run of tiers 7–9 shorter than the tier 1 run (upgrades outpace the HP).
   const p3 = results.map((r) => {
-    const rs = r.runs.filter((x) => x.tier >= 1 && x.tier <= 10);
-    return { avg: runsPerTier(r.runs, 1, 10), ok: rs.every((x) => x.duration >= 20 && x.duration <= 240), min: Math.min(...rs.map((x) => x.duration)), max: Math.max(...rs.map((x) => x.duration)) };
+    const rs = r.runs.filter((x) => x.tier >= 1 && x.tier <= 9);
+    const t1d = r.runs.find((x) => x.tier === 1)?.duration ?? 0;
+    const late = median(r.runs.filter((x) => x.tier >= 7 && x.tier <= 9).map((x) => x.duration));
+    return {
+      avg: runsPerTier(r.runs, 1, 9),
+      ok: rs.every((x) => x.duration >= 20 && x.duration <= 60) && late < t1d,
+      min: Math.min(...rs.map((x) => x.duration)),
+      max: Math.max(...rs.map((x) => x.duration)),
+      late,
+      t1d,
+    };
   });
-  checks.push(['P3', p3.every((x) => x.avg <= 1.2 && x.ok), p3.map((x) => `${x.avg.toFixed(2)} (${x.min.toFixed(0)}–${x.max.toFixed(0)} s)`).join(', ')]);
+  checks.push([
+    'P3',
+    p3.every((x) => x.avg <= 1.2 && x.ok),
+    p3.map((x) => `${x.avg.toFixed(2)} (${x.min.toFixed(0)}–${x.max.toFixed(0)} s, T7–9 med ${x.late.toFixed(0)} < T1 ${x.t1d.toFixed(0)})`).join(', '),
+  ]);
   // P4 (phase 2d): first failed run at tier 11–14.
   const ff = results.map((r) => r.runs.find((x) => !x.won && x.tier > 0)?.tier ?? null);
   checks.push(['P4', ff.every((t) => t !== null && t >= 11 && t <= 14), ff.map((t) => t ?? '-').join(', ')]);
-  // P5 (phase 2d): tiers 13–30 steady (1.2–2.0 runs per tier), tier 30 reached in 45–75 real min.
+  // P5 (phase 4b): tiers 13–30 steady (1.2–2.0 runs per tier), tier 30 reached in 45–65 real min.
   const p5 = results.map((r) => ({ t30: firstStart(r.runs, 30), avg: runsPerTier(r.runs, 13, 30) }));
   checks.push([
     'P5',
-    p5.every((x) => x.t30 !== null && x.t30 >= 45 * 60 && x.t30 <= 75 * 60 && x.avg >= 1.2 && x.avg <= 2.0),
+    p5.every((x) => x.t30 !== null && x.t30 >= 45 * 60 && x.t30 <= 65 * 60 && x.avg >= 1.2 && x.avg <= 2.0),
     p5.map((x) => `T30 ${fmt(x.t30)} / ${x.avg.toFixed(2)}`).join(', '),
   ]);
   const p6 = results.map((r) => ({ avg: runsPerTier(r.runs, 31, 40), t33: firstStart(r.runs, 33) }));

@@ -276,21 +276,20 @@ export async function openTree(page: Page, query: string): Promise<void> {
 /** Tree node button. */
 export const node = (page: Page, id: string) => page.locator(`button.node[data-node="${id}"]`);
 
-/** In the tree: taps a node, then Buy; returns the skill points paid (phase 3b). */
+/** In the tree: taps a node (a tap buys one level, phase 4b); returns the skill points paid. */
 export async function buy(page: Page, id: string): Promise<number> {
-  await node(page, id).tap();
   const before = (await game(page)).skillPoints;
-  await page.locator('#tree-buy').tap();
+  await node(page, id).tap();
   await frames(page, 1);
   return before - (await game(page)).skillPoints;
 }
 
-/** In the tree: buys `id` until it reaches `level` (or Buy is disabled). */
+/** In the tree: taps `id` until it reaches `level` (or it is no longer affordable). */
 export async function buyTo(page: Page, id: string, level: number): Promise<void> {
-  await node(page, id).tap();
   for (let i = 0; i < 300 && (await game(page)).tree[id as NodeId] < level; i++) {
-    if (!(await page.locator('#tree-buy').isEnabled())) break;
-    await page.locator('#tree-buy').tap();
+    if ((await node(page, id).getAttribute('data-state')) !== 'affordable') break;
+    await node(page, id).tap();
+    await frames(page, 1);
   }
 }
 

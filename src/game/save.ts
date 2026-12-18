@@ -92,6 +92,8 @@ export interface SavedRun {
   launched: boolean;
   /** run.realSince (auto speed-up clock, real-time-equivalent seconds). */
   realSince: number;
+  /** Phase 4b: the run's first pixel broke (weaker opening over); missing (older saves) = true. */
+  opened?: boolean;
 }
 
 /**
@@ -209,6 +211,7 @@ export function serializeSave(game: Game, now: number): SaveDataV6 {
       bombCooldown: game.bomb.active ? 0 : game.bomb.cooldown,
       launched: r.launched,
       realSince: r.realSince,
+      opened: r.opened,
     };
   }
   const stats = { ...game.stats };
@@ -542,6 +545,9 @@ export function applySave(game: Game, data: Obj): void {
   }
   r.realSince = nonNeg(run.realSince);
   r.launched = bool(run.launched) || added > 0 || r.realSince > 0;
+  r.opened = run.opened === undefined ? true : bool(run.opened); // phase 4b: missing = true (never re-weaken a running game)
+  // Phase 4b: a run whose first ball was never launched starts its Bomb on a full recharge, as a fresh run does.
+  if (!r.launched && game.derived.bombUnlocked) game.bomb.startCooldown(game.derived.bombCooldown);
   game.hintDone = bool(data.hintDone) || added > 0;
 }
 

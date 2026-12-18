@@ -758,22 +758,44 @@ button {
 .panel-cost:empty {
   display: none;
 }
-.buy-btn {
-  flex: none;
-  width: 128px;
-  height: 52px;
-  border-radius: 12px;
-  font-size: 19px;
-  font-weight: 900;
-  background: var(--accent);
-  border: 2px solid #c98a14;
-  color: #2a1a05;
+.panel-hint {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
 }
-.buy-btn:disabled {
-  background: var(--btn);
-  border-color: var(--btn-line);
-  color: #6f6394;
-  cursor: default;
+.panel-hint:empty {
+  display: none;
+}
+
+/* Tree buying (phase 4b): no text selection / iOS callout on a long press; the hold ring fills in 2 s. */
+.node {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.node-hold {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  overflow: visible;
+  pointer-events: none;
+}
+.node-hold rect {
+  fill: none;
+  stroke: #fff6d6;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 3px rgba(247, 187, 53, 0.9));
+  animation: node-hold-fill 2s linear forwards;
+}
+@keyframes node-hold-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 /* TEMPORARY test button (+100T to the bank), see src/ui/testCoins.ts. Placed by the app in the

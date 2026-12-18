@@ -63,6 +63,7 @@ describe('runPoints (points formula)', () => {
 describe('skill points in the game', () => {
   it('a tutorial clear credits TUTORIAL_POINTS once, and lastRun shows it', () => {
     const g = new Game(all);
+    g.setWeakOpening(false);
     g.summon();
     for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12, 0);
     expect(g.runPhase).toBe('won-banner');

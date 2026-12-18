@@ -125,6 +125,11 @@ export interface RunState {
    * += STEP_S / autoSpeed per fixed step while playing (drives `autoSpeed`).
    */
   realSince: number;
+  /**
+   * Phase 4b weaker opening: false at run start, true after the run's first pixel break. While false every
+   * damaging hit is capped at maxHp(cell) / game.openingHits. Saved (missing = true).
+   */
+  opened: boolean;
 }
 
 /** Result of the last finished run (summary screen; saved so a reload reopens it). */
@@ -308,6 +313,7 @@ export class Game implements HitSink {
     summonPulse: false,
     launched: false,
     realSince: 0,
+    opened: false,
   };
   /** Result of the last run while on its summary; null otherwise (cleared by startRun()). */
   lastRun: LastRunResult | null = null;
@@ -344,6 +350,8 @@ export class Game implements HitSink {
   lastSummonAngleDeg = 0;
   /** Debug (?wear=0): balls never wear. */
   wearEnabled = true;
+  /** Phase 4b: false = no weaker opening (every run starts opened). Tests / debug only; not saved. */
+  weakOpening = true;
   /**
    * [LOGIC B] Between-runs screen hint ('tree' | 'summary'): the UI sets it when it
    * opens/closes the tree between runs; finishRun() sets 'summary'. Saved so a
@@ -372,6 +380,10 @@ export class Game implements HitSink {
   critMult = critMult(0);
   /** "CRIT!" pops (ring buffer of CRIT_FX_CAPACITY); head = crits this session. */
   readonly critFx: CritFx = makeCritFx();
+  /** Phase 4b: hits the run's first pixel needs (from First Break; 1 = no weaker opening). See run.opened. */
+  get openingHits(): number {
+    return this.derived.openingHits;
+  }
   /** Cached tierPriceScale(priceScaleTier) (recomputed when the tier changes). */
   private priceScale = 1;
   private priceScaleTier = 0;
@@ -534,6 +546,9 @@ export class Game implements HitSink {
     r.summonPulse = false;
     r.launched = false;
     r.realSince = 0;
+    r.opened = !this.weakOpening || this.derived.openingHits <= 1; // First Break maxed: no weaker opening
+    // Phase 4b (owner): the Bomb starts each run on a full recharge; it counts down from the first ball (see step()).
+    if (this.derived.bombUnlocked) this.bomb.startCooldown(this.derived.bombCooldown);
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
     this.hintDone = false;
@@ -571,6 +586,12 @@ export class Game implements HitSink {
   setWear(on: boolean): void {
     this.wearEnabled = on;
     this.applyWear();
+  }
+
+  /** Tests / debug: false turns the weaker opening off (the current run counts as opened; later runs start opened). */
+  setWeakOpening(on: boolean): void {
+    this.weakOpening = on;
+    if (!on) this.run.opened = true;
   }
 
   /** Test button: adds to this run's `coins` in any phase. */
@@ -825,7 +846,8 @@ export class Game implements HitSink {
         this.gameTime,
       );
       if (r === BOMB_EXPLODED) this.events.explosions++;
-    } else if (bomb.cooldown > 0) {
+    } else if (bomb.cooldown > 0 && this.run.launched) {
+      // Phase 4b: the recharge only runs once the run's first ball is out.
       bomb.cooldown -= STEP_S;
       if (bomb.cooldown < 1e-9) bomb.cooldown = 0;
     }
@@ -851,6 +873,11 @@ export class Game implements HitSink {
       damage *= this.critMult;
       const w = board.width;
       writeCritFx(this.critFx, (i % w) + 0.5, ((i / w) | 0) + 0.5, this.gameTime);
+    }
+    // Phase 4b weaker opening: until the run's first break every hit kind is capped (after the crit).
+    if (!this.run.opened && this.derived.openingHits > 1) {
+      const cap = board.maxHp[i]! / this.derived.openingHits;
+      if (damage > cap) damage = cap;
     }
     // [LOGIC A: midas] coins from pixels a Midas ball damages directly × midasCoinMult.
     const coinMult = kind === CLS_MIDAS ? this.cellCoinMult(i) * this.derived.midasCoinMult : this.cellCoinMult(i);
@@ -957,6 +984,7 @@ export class Game implements HitSink {
     const board = this.board;
     board.pixelsLeft--;
     board.noteBroken(i);
+    this.run.opened = true;
     this.stats.pixelsBroken++;
     this.events.breaks++;
     if (board.pixelsLeft === 0) this.onClear();

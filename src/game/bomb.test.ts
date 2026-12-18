@@ -22,6 +22,7 @@ function unlock(g: Game, power = 1): void {
   g.tree[NODE_POWER] = power;
   g.tree[NODE_BOMB_UNLOCK] = 1;
   g.refreshDerived();
+  g.setWeakOpening(false); // phase 4b opening cap is tested in opening.test.ts
 }
 
 /** Steps until the bomb is gone (max 2000 steps); returns steps taken. */
@@ -96,6 +97,7 @@ describe('bomb launch and states (criteria 24, 25, 28)', () => {
     expect(g.events.explosions).toBe(1);
     expect(g.bombState).toBe('cooling');
     expect(g.launchBomb()).toBe('cooling');
+    g.run.launched = true; // phase 4b: the recharge runs only after the run's first ball
     // BOMB_COOLDOWN_S game time (± 1 step) until ready.
     let steps = 0;
     while (g.bombState === 'cooling' && steps < 10000) {
@@ -222,16 +224,18 @@ describe('explosion (criterion 26)', () => {
     expect(g.bomb.cooldown).toBeGreaterThan(BOMB_COOLDOWN_S - 0.1);
   });
 
-  it('a bomb in flight when a new run starts is removed; the Bomb is ready at every run start', () => {
+  it('a bomb in flight when a new run starts is removed; every run start begins a full recharge (phase 4b)', () => {
     const g = blockGame(1000);
     unlock(g);
     g.bomb.launch(5.5, 10.5, dir(-1, 1, 33));
     g.startRun();
     expect(g.bomb.active).toBe(false);
-    expect(g.bombState).toBe('ready');
-    g.bomb.startCooldown(20);
+    expect(g.bombState).toBe('cooling');
+    expect(g.bomb.cooldown).toBe(g.derived.bombCooldown);
+    expect(g.bomb.cooldownTotal).toBe(g.derived.bombCooldown);
+    g.bomb.startCooldown(3);
     g.startRun();
-    expect(g.bombState).toBe('ready');
+    expect(g.bomb.cooldown).toBe(g.derived.bombCooldown);
   });
 
   it('bomb and collapse on the same step both apply and never pay more than the HP removed', () => {

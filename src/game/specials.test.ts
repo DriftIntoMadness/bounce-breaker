@@ -111,6 +111,7 @@ describe('placement', () => {
 
   it('every run start places them; a reload of a run in progress recomputes them (broken ones stay gone)', () => {
     const g = new Game(all);
+    g.setWeakOpening(false);
     g.setTier(4);
     const placed = Array.from(g.board.special);
     expect(placed.some((k) => k !== SPECIAL_NONE)).toBe(true);

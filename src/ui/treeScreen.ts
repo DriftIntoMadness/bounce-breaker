@@ -4,7 +4,7 @@ import type { NodeState } from '../game/tree';
 import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
 import { levelShort } from './runText';
-import { nodeEffect, type TreeTextView } from './treeText';
+import { maxBuyCount, nodeEffect, type TreeTextView } from './treeText';
 
 /** What the tree screen reads from the game (Game satisfies it). */
 export interface TreeScreenView extends TreeTextView {
@@ -15,7 +15,14 @@ export interface TreeScreenView extends TreeTextView {
   readonly levelNumber: number;
   nodeState(id: string): NodeState;
   nodeCost(id: string): number;
+  /** Buys one level silently (the hold / right-click "buy max" pays all but its last level here). */
+  buyNode(id: string): boolean;
 }
+
+/** Press-and-hold time that buys as many levels as the points allow (phase 4b §1). */
+export const HOLD_MS = 2000;
+/** A press that moves farther than this (CSS px) is a scroll: it never buys. */
+export const MOVE_CANCEL_PX = 10;
 
 // ------------------------------------------------------------ layout (pure, phase 4)
 
@@ -231,7 +238,18 @@ export class TreeScreen {
   private readonly panelName: HTMLElement;
   private readonly panelEffect: HTMLElement;
   private readonly panelCost: HTMLElement;
-  private readonly buyBtn: HTMLButtonElement;
+  private readonly panelHint: HTMLElement;
+  /** Progress ring shown on the node being held (moved into it on press). */
+  private readonly holdRing: SVGSVGElement;
+  /** The press in progress (one at a time): its node, pointer, start point and hold timer. */
+  private pressView: NodeView | null = null;
+  private pressId = -1;
+  private pressX = 0;
+  private pressY = 0;
+  private holdTimer = 0;
+  private pressFired = false;
+  /** Pointer type of the last press (a touch long-press fires `contextmenu` too: only a mouse right click buys max). */
+  private lastPointerType = '';
   private selected: NodeView | null = null;
   private lastBank = -1;
   private lastTier = -1;
@@ -240,7 +258,6 @@ export class TreeScreen {
   private panelLevel = -1;
   private panelBank = -1;
   private panelHeavy = false;
-  private lastBuyEnabled: boolean | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -307,10 +324,8 @@ export class TreeScreen {
         line.dataset.line = id;
         svg.appendChild(line);
       }
-      const b = button('node', area, '', () => {
-        this.handlers.onNode?.();
-        this.select(view);
-      });
+      const b = el('button', 'node', area);
+      b.type = 'button';
       b.dataset.node = id;
       b.dataset.branch = L.sectionOf.get(id)!;
       b.addEventListener('animationend', (e) => {
@@ -341,20 +356,32 @@ export class TreeScreen {
         lastCost: -2,
       };
       this.nodes.push(view);
+      this.wireNode(view);
     }
+    // No browser menu on the tree (right click buys max on a node; a long touch press must not open one).
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.holdRing = document.createElementNS(svgNs, 'svg');
+    this.holdRing.setAttribute('class', 'node-hold');
+    this.holdRing.setAttribute('viewBox', `0 0 ${NODE_W} ${NODE_H}`);
+    this.holdRing.setAttribute('aria-hidden', 'true');
+    const ringRect = document.createElementNS(svgNs, 'rect');
+    ringRect.setAttribute('x', '1.5');
+    ringRect.setAttribute('y', '1.5');
+    ringRect.setAttribute('width', String(NODE_W - 3));
+    ringRect.setAttribute('height', String(NODE_H - 3));
+    ringRect.setAttribute('rx', '13');
+    ringRect.setAttribute('pathLength', '100');
+    this.holdRing.appendChild(ringRect);
 
     this.panel = el('div', 'tree-panel', this.root);
     this.panel.id = 'tree-panel';
     const text = el('div', 'panel-text', this.panel);
     this.panelName = el('div', 'panel-name', text);
-    this.panelEffect = el('div', 'panel-effect', text, STR.tapANode);
+    this.panelEffect = el('div', 'panel-effect', text, STR.treeHint);
     this.panelEffect.id = 'panel-effect';
     this.panelCost = el('div', 'panel-cost', text);
-    this.buyBtn = button('buy-btn', this.panel, STR.buy, () => {
-      if (this.selected) this.handlers.onBuy(this.selected.id);
-    });
-    this.buyBtn.id = 'tree-buy';
-    this.buyBtn.hidden = true;
+    this.panelHint = el('div', 'panel-hint', text, '');
+    this.panelHint.id = 'panel-hint';
 
     const foot = el('div', 'tree-foot', this.root);
     this.playBtn = button('play-btn', foot, STR.playTier(levelShort(0)), handlers.onPlay);
@@ -386,7 +413,99 @@ export class TreeScreen {
   }
 
   close(): void {
+    this.endPress();
     this.root.hidden = true;
+  }
+
+  // ------------------------------------------------------------ buying (phase 4b §1)
+
+  /**
+   * Tap = buy one level (or, when it cannot be bought, the denied feedback) and show the node's text.
+   * Holding HOLD_MS = buy max with a progress ring. A press that moves > MOVE_CANCEL_PX (a scroll)
+   * or is cancelled by the browser (it took the touch to scroll) buys nothing. Right click = buy max.
+   */
+  private wireNode(view: NodeView): void {
+    const b = view.root;
+    b.addEventListener('pointerdown', (e) => {
+      this.lastPointerType = e.pointerType;
+      if (e.button !== 0 || this.pressView !== null) return;
+      this.pressView = view;
+      this.pressId = e.pointerId;
+      this.pressX = e.clientX;
+      this.pressY = e.clientY;
+      if (this.game.nodeState(view.id) === 'affordable') {
+        b.appendChild(this.holdRing); // (re)inserting restarts its CSS fill animation
+        this.holdTimer = window.setTimeout(() => {
+          this.holdTimer = 0;
+          if (this.pressView !== view) return;
+          this.pressFired = true; // its release must not also tap
+          this.holdRing.remove();
+          this.select(view);
+          this.buyMax(view);
+        }, HOLD_MS);
+      }
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (this.pressView !== view || e.pointerId !== this.pressId) return;
+      const dx = e.clientX - this.pressX;
+      const dy = e.clientY - this.pressY;
+      if (dx * dx + dy * dy > MOVE_CANCEL_PX * MOVE_CANCEL_PX) this.endPress();
+    });
+    b.addEventListener('pointerup', (e) => {
+      if (this.pressView !== view || e.pointerId !== this.pressId) return;
+      const fired = this.pressFired;
+      this.endPress();
+      if (!fired) this.tap(view);
+    });
+    b.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === this.pressId) this.endPress();
+    });
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      // Keyboard (Enter / Space) and scripted clicks: detail 0. Pointer clicks are handled above.
+      if (e.detail === 0) this.tap(view);
+    });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (this.lastPointerType === 'touch' || this.lastPointerType === 'pen') return;
+      this.endPress();
+      this.select(view);
+      this.buyMax(view);
+    });
+    // A mouse leaving the node is no longer a press on it.
+    b.addEventListener('pointerleave', (e) => {
+      if (e.pointerId === this.pressId && e.pointerType === 'mouse') this.endPress();
+    });
+  }
+
+  /** Ends the press in progress (no purchase): stops the hold timer and hides the ring. */
+  private endPress(): void {
+    if (this.holdTimer !== 0) window.clearTimeout(this.holdTimer);
+    this.holdTimer = 0;
+    this.holdRing.remove();
+    this.pressView = null;
+    this.pressId = -1;
+    this.pressFired = false;
+  }
+
+  /** Tap: shows the node's text and buys one level (the app plays the chime, or the denied sound when it cannot). */
+  private tap(view: NodeView): void {
+    this.select(view);
+    const state = this.game.nodeState(view.id);
+    if (state === 'maxed' || state === 'owned-root') this.handlers.onNode?.();
+    else this.handlers.onBuy(view.id);
+  }
+
+  /**
+   * Buys as many levels as the points allow: all but the last silently, the last through `onBuy`,
+   * so there is one chime, one pop and one save. Nothing buyable: `onBuy` plays the denied sound.
+   */
+  private buyMax(view: NodeView): void {
+    const game = this.game;
+    const n = game.nodeState(view.id) === 'affordable' ? maxBuyCount(view.id, game.nodeLevel(view.id), game.skillPoints) : 0;
+    for (let k = 1; k < n; k++) if (!game.buyNode(view.id)) break;
+    if (n === 0 && (game.nodeState(view.id) === 'maxed' || game.nodeState(view.id) === 'owned-root')) this.handlers.onNode?.();
+    else this.handlers.onBuy(view.id);
   }
 
   private select(view: NodeView): void {
@@ -394,8 +513,7 @@ export class TreeScreen {
     this.selected = view;
     view.root.classList.add('picked');
     this.panelNode = null;
-    this.lastBuyEnabled = null;
-    this.buyBtn.hidden = false;
+    setText(this.panelHint, STR.treeHint);
     this.update();
   }
 
@@ -464,11 +582,6 @@ export class TreeScreen {
           state === 'owned-root' ? STR.owned : state === 'maxed' || cost < 0 ? STR.max : STR.cost(formatNumber(cost)),
         );
       }
-      const enabled = state === 'affordable';
-      if (enabled !== this.lastBuyEnabled) {
-        this.lastBuyEnabled = enabled;
-        this.buyBtn.disabled = !enabled;
-      }
     }
   }
 
@@ -490,11 +603,11 @@ export class TreeScreen {
     if (this.selected) this.selected.root.classList.remove('picked');
     this.selected = null;
     this.panelNode = null;
-    this.lastBuyEnabled = null;
+    this.endPress();
     setText(this.panelName, '');
-    setText(this.panelEffect, STR.tapANode);
+    setText(this.panelEffect, STR.treeHint);
     setText(this.panelCost, '');
-    this.buyBtn.hidden = true;
+    setText(this.panelHint, '');
     for (const v of this.nodes) {
       v.root.classList.remove('bought-a', 'bought-b');
       v.lastState = null;

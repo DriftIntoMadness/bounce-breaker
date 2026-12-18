@@ -9,10 +9,9 @@ test.describe('360 px wide', () => {
     await expect(node(page, 'bombUnlock')).toHaveAttribute('data-state', 'locked');
     await expect(node(page, 'bombUnlock').locator('.node-needs')).toHaveText('Needs Power');
     await buy(page, 'power');
-    await node(page, 'bombUnlock').tap();
-    await expect(page.locator('#panel-effect')).toHaveText('Unlocks the Bomb: blows up pixels around its first hit');
     const unlockCost = Number(await node(page, 'bombUnlock').locator('.node-cost').textContent());
-    expect(await buy(page, 'bombUnlock')).toBe(unlockCost);
+    expect(await buy(page, 'bombUnlock')).toBe(unlockCost); // a tap buys (phase 4b) and shows the text
+    await expect(page.locator('#panel-effect')).toHaveText('Bomb unlocked');
     let g = await game(page);
     expect(g.tree.bombUnlock).toBe(1);
     const dmg0 = g.derived.bombDamage;
@@ -25,11 +24,10 @@ test.describe('360 px wide', () => {
       ['recharge', /^Recharge \d+\.\ds → \d+\.\ds$/],
       ['blastRadius', /^Blast radius \d+\.\d → \d+\.\d$/],
     ] as const) {
-      await node(page, id).tap();
-      await expect(page.locator('#panel-effect')).toHaveText(re);
       for (let k = 0; k < 2; k++) {
         const shown = Number(await node(page, id).locator('.node-cost').textContent());
         expect(await buy(page, id)).toBe(shown);
+        if (k === 0) await expect(page.locator('#panel-effect')).toHaveText(re);
       }
     }
     g = await game(page);
@@ -40,7 +38,10 @@ test.describe('360 px wide', () => {
     await play(page);
 
     g = await game(page);
-    expect(g.bomb.state).toBe('ready');
+    // Phase 4b: every run starts with the full countdown (it runs from the first ball).
+    expect(g.bomb.state).toBe('cooling');
+    expect(g.bomb.cooldownTotal).toBeCloseTo(g.derived.bombCooldown, 6);
+    expect(g.bomb.cooldownLeft).toBeCloseTo(g.bomb.cooldownTotal, 6);
     const s = g.layout.buttons.summon;
     const b = g.layout.buttons.bomb!;
     expect(b).not.toBeNull();
@@ -58,16 +59,21 @@ test('Bomb fires by itself with the first ball: flying → explosion → cooling
   // wear=0 keeps the ball alive: the Bomb only fires while a ball is in play (phase 4).
   await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50&wear=0');
   let g = await game(page);
-  expect(g.bomb.state).toBe('ready');
-  await expect(page.locator('#bomb-sub')).toHaveText('Auto');
+  // Phase 4b: the run starts on the full countdown, which waits for the first ball.
+  expect(g.bomb.state).toBe('cooling');
+  const cd = g.derived.bombCooldown;
+  expect(g.bomb.cooldownLeft).toBeCloseTo(cd, 6);
   const before = g;
-  // No ball yet: the bomb waits. The first Summon starts the run, and the bomb launches by itself.
   await page.waitForTimeout(300);
+  expect((await game(page)).bomb.cooldownLeft).toBeCloseTo(cd, 6);
   expect((await game(page)).bomb.launched).toBe(before.bomb.launched);
+  // The first Summon starts the countdown; when it ends the bomb launches by itself (a ball is alive).
   await summon(page, 1);
-  await until(page, `g.bomb.launched === ${before.bomb.launched + 1}`, 5000);
+  await until(page, `g.bomb.cooldownLeft < ${cd}`, 5000);
+  await until(page, `g.bomb.launched === ${before.bomb.launched + 1}`, (cd + 5) * 1000);
   await until(page, 'g.bomb.state === "cooling"', 15_000);
   await until(page, 'g.bombFlashes >= 1', 3000);
+  await expect(page.locator('#bomb-sub')).toHaveText(/^\d+s$/);
   g = await game(page);
   expect(g.bomb.exploded + g.bomb.fizzled).toBe(1);
   await frames(page, 3);

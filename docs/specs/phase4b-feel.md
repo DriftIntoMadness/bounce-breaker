@@ -7,6 +7,8 @@
 - "The level 1 gift tier 1 takes way too long to break. I want the level to be able to finish within 45-60 seconds."
 - "The game needs to be catchy in the beginning so people continue to play it. Right now, it seems way too slow in the start. I need it to start a little faster, then as you're progressing and upgrading, it gets faster, and then slows down at some more difficult levels."
 
+- "The bomb countdown should not start with a bomb ready at the start of each match. It should start from full countdown, then when it's ready, it fires." → each run starts with the full cooldown, counting down from the first ball; auto-fires when ready (with a ball alive). Designer, src/game.
+
 ## 1. Tree buying (UI)
 
 - Tap a node: buys 1 level if affordable (with the existing pop/chime) and shows its description; if not affordable/locked, just shows the description (and the existing denied feedback).

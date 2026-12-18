@@ -99,6 +99,7 @@ describe('save v5 format (phase 3b)', () => {
 
   it('a run saved during its banner is saved as finished (win: tier + 1, coins as they are, its skill points credited once)', () => {
     const g = new Game(all);
+    g.setWeakOpening(false);
     g.setTier(5);
     g.coins = 10;
     g.skillPoints = 7;
@@ -361,6 +362,7 @@ describe('gate fixes (save)', () => {
     expect(h.lastRun).toBeNull();
 
     const w = new Game(all);
+    w.setWeakOpening(false);
     w.setTier(2);
     for (let i = 0; i < w.board.hp.length; i++) if (w.board.hp[i]! > 0) w.hitCell(i, 1e15, 0);
     const s = serializeSave(w, 0);

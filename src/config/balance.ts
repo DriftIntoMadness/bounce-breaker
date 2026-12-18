@@ -66,8 +66,9 @@ export const EXTRA_BALL_PER_LEVEL = 1;
  * max(1, round(BALL_PRICE_BASE × BALL_PRICE_GROWTH^(paid balls of every class this run) × BALL_CLASSES[c].priceFactor
  * × discount × tierPriceScale)). Free balls, minis and ball-pixel spawns do not climb the ladder.
  */
-export const BALL_PRICE_BASE = 5;
-export const BALL_PRICE_GROWTH = 1.18;
+// Phase 4b (faster start): 5 → 4 and 1.18 → 1.12, more balls per run (Gift tier 1 in ~40 s for the bot).
+export const BALL_PRICE_BASE = 4;
+export const BALL_PRICE_GROWTH = 1.12;
 /**
  * Ball prices scale with the tier (phase 2d): × (budget(T) / budget(1))^this for T ≥ 1 (× 1 on tier 0).
  * 1 = prices track tier HP (and so income); 0 = no tier scaling.
@@ -82,8 +83,17 @@ export const BALL_HP = 60;
 export const TOUGHNESS_PER_LEVEL = 0.05;
 /** Balls wear on tier 0 (the tutorial), phase 2d: shows the mechanic early. */
 export const TUTORIAL_WEAR = true;
-/** Ball HP (bounces) on tier 0, instead of the Toughness-based HP (phase 2d). */
-export const TUTORIAL_BALL_HP = 12;
+/** Ball HP (bounces) on tier 0, instead of the Toughness-based HP (phase 2d; phase 4b 12 → 20 so the first ball survives the weaker opening). */
+export const TUTORIAL_BALL_HP = 20;
+
+// ---------------------------------------------------------------- weaker opening (phase 4b, docs/specs/phase4b-feel.md §2)
+
+/**
+ * Until the run's first pixel breaks (`run.opened`), every damaging hit deals at most maxHp(cell) / openingHits,
+ * so the first pixel needs about openingHits hits and the first ball bounces around a while. openingHits =
+ * OPENING_HITS_BASE at First Break 0, linear down to exactly 1 (no cap, immediate breaks) at First Break max.
+ */
+export const OPENING_HITS_BASE = 6;
 
 // ---------------------------------------------------------------- economy
 
@@ -113,8 +123,8 @@ export const POINTS_PROGRESS_EXP = 1.5;
 export const POINTS_CLEAR_MULT = 1.5;
 /** Every played run pays at least this. */
 export const POINTS_MIN = 1;
-/** The tutorial clear (tier 0) pays this: enough for the first tree node. */
-export const TUTORIAL_POINTS = 25;
+/** The tutorial clear (tier 0) pays this: enough for the first few tree nodes (phase 4b 25 → 32: faster tier 1). */
+export const TUTORIAL_POINTS = 32;
 /** Save v4 → v5: v4 coins worth one tier-T clear = this × budget(T) (≈ coins a v4 clear earned). */
 export const V4_COINS_PER_CLEAR_BUDGETS = 2.35;
 
@@ -147,8 +157,8 @@ export const MAX_TIER = 1000;
 export const TIERS_PER_MAP = 3;
 /** Total HP of tier 1. */
 export const TIER_HP_BASE = 900;
-/** HP growth per tier up to TIER_HP_LATE_FROM. */
-export const TIER_HP_GROWTH = 2.0;
+/** HP growth per tier up to TIER_HP_LATE_FROM (phase 4b 2.0 → 2.1: cheaper balls make early tiers fast; this keeps the wall at tier 12 and tier 30 at ~50 min). */
+export const TIER_HP_GROWTH = 2.1;
 /** Tier after which the late growth applies. */
 export const TIER_HP_LATE_FROM = 30;
 /** HP growth per tier after TIER_HP_LATE_FROM. */
@@ -159,8 +169,8 @@ export const MAP_FINAL_TIER_HP_MULT = 1.0;
 export const BOSS_FROM_LEVEL = 4;
 /** Boss HP multiplier at BOSS_FROM_LEVEL. */
 export const BOSS_HP_PEAK = 2.5;
-/** The boss extra (PEAK − MAP_FINAL_TIER_HP_MULT) is multiplied by this per level after BOSS_FROM_LEVEL. */
-export const BOSS_HP_DECAY = 0.75;
+/** The boss extra (PEAK − MAP_FINAL_TIER_HP_MULT) is multiplied by this per level after BOSS_FROM_LEVEL (phase 4b 0.75 → 0.7). */
+export const BOSS_HP_DECAY = 0.7;
 
 // ---------------------------------------------------------------- runs (phase 2c)
 
@@ -185,8 +195,8 @@ export const AUTO_SPEEDS: ReadonlyArray<{ readonly at: number; readonly speed: n
 
 /** Collapse starts when pixels left ≤ ceil(this × total pixels). */
 export const COLLAPSE_THRESHOLD = 0.1;
-/** Fraction of max HP a collapsing pixel loses per game second. */
-export const COLLAPSE_RATE = 0.25;
+/** Fraction of max HP a collapsing pixel loses per game second (phase 4b 0.25 → 0.5: the last 10% crumbles in 2 s, not 4). */
+export const COLLAPSE_RATE = 0.5;
 /** A hit leaving at most this much HP breaks the pixel; damage below it does not count as "damage". */
 export const HP_EPSILON = 0.000001;
 
@@ -238,7 +248,7 @@ export const BLAST_POWER_PER_LEVEL = 0.25;
 export const BOMB_RADIUS_BASE = 1.6;
 /** Radius gained per Blast Radius level. */
 export const BLAST_RADIUS_PER_LEVEL = 0.4;
-/** Game seconds of recharge after an explosion or fizzle (Recharge level 0). */
+/** Game seconds of recharge after an explosion or fizzle (Recharge level 0). Phase 4b: every run also starts with a full recharge, counting from the first ball. */
 export const BOMB_COOLDOWN_S = 20;
 /** Recharge time at the Recharge node's max level; linear in between (phase 2d). */
 export const BOMB_COOLDOWN_MIN_S = 5;
@@ -469,7 +479,9 @@ export type TreeNodeId =
   | 'midasDamage'
   // [LOGIC B: crit nodes] phase 4 §3
   | 'critChance'
-  | 'critDamage';
+  | 'critDamage'
+  // phase 4b: weaker opening
+  | 'firstBreak';
 
 export interface TreeNodeDef {
   id: TreeNodeId;
@@ -530,4 +542,6 @@ export const TREE_NODES: readonly TreeNodeDef[] = [
   // [LOGIC B: crit nodes] Crit Chance (from Power) → Crit Damage (needs Crit Chance 1). Provisional costs.
   { id: 'critChance', base: 25, growth: 1.5, max: CRIT_CHANCE_MAX_LEVEL, parent: 'power', parentLevel: 1 },
   { id: 'critDamage', base: 30, growth: 1.45, max: CRIT_DAMAGE_MAX_LEVEL, parent: 'critChance', parentLevel: 1 },
+  // phase 4b: First Break (Ball branch, needs Power 1): opening hits OPENING_HITS_BASE → 1 at max.
+  { id: 'firstBreak', base: 20, growth: 1.6, max: OPENING_HITS_BASE - 1, parent: 'power', parentLevel: 1 },
 ];

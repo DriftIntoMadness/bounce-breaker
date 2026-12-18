@@ -309,6 +309,7 @@ describe('progress, collapse, win (criterion 15)', () => {
 
   it('tutorial win pays no coin bonus, only the pixel coins (its reward is TUTORIAL_POINTS at the run end)', () => {
     const g = new Game(all);
+    g.setWeakOpening(false);
     leavePixels(g, 1);
     const [i] = Array.from(g.board.hp.keys()).filter((k) => g.board.hp[k]! > 0);
     const before = g.run.earned;

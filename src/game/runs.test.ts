@@ -428,6 +428,7 @@ describe('bots', () => {
     g.tree[nodeIndex('heavyUnlock')] = 1;
     g.refreshDerived();
     g.startRun();
+    g.bomb.clear(); // phase 4b: runs start on a full recharge; here it is ready
     g.coins = 1e9;
     const a = runBotTurn(g, makeBotAction());
     expect(a.bombLaunched).toBe(true);

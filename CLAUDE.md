@@ -71,8 +71,10 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 
 - **Phase 2d (2026-12-18)**, owner feedback (`docs/specs/phase2d-feedback.md`): one persistent coin balance (no wallet/bank split), tutorial balls wear (never lost), "+X" coin pop-ups, auto speed-up ×3 at 60 s / ×5 at 120 s per run, 3 tiers per map named "Level N - Map - Tier T", boss tiers (Tier 3 from Level 4), ball prices scale with tier, bomb 20 s → 5 s, 1 s whole-picture intro, Summon locked outside play, save v4. Sim P1–P8 pass (first fail tier 12, tier 30 ~64–70 min). Gate: QA PASS, review must-fix (real-time last-bomb grace) fixed.
 
+- **Phase 3 + 3b (2026-12-18)** (`docs/specs/phase3-juice.md`, `phase3b-skill-points.md`): juice (break particles, hit puffs, crack stages, punchy shake with a Shake setting, ball trails/squash, Heavy dust, ball shards, summon flash, "+X" flying to the coin counter, clear fireworks + whole picture, combo "xN!" look/sound only, vibration on big moments with a Vibration setting, tree glow/buy pop, summary count-up, speed-up countdown bar, auto-firing Bomb with a recharge meter); balls +20% speed, Heavy 3.5× damage / 2× wear; skill points (coins reset every run and only buy balls; the tree uses points earned at every run end; save v5). Sim P1–P8 pass (first fail tier 12, tier 30 ~52–54 min). Gate: QA PASS, review must-fixes fixed.
+
 ### Next
-- Discuss phase 3 with the owner: juice (particles, shake, combos, haptics). Hold-to-buy exists already (Summon hold).
+- Owner playtest of phase 3 + skill points, then phase 4 (content and economy per START_HERE.md; most of it exists — decide with the owner).
 
 ### Known issues / to handle later (from phase 1 review)
 - TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
@@ -87,7 +89,10 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - The very end of a lost run (few worn balls chipping) can feel slow; designer couldn't fix it by numbers alone.
 - No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.
 - Dev server URL is `http://<ip>:5173/bounce-breaker/` (not `/`).
-- "+X" pop-ups can overlap when zoomed in (many small amounts); coinPops text cache keys by floor(amount) and rarely hits at high tiers (key by the shown value instead).
 - Landscape leaves the picture small (tool row + HUD).
 - After tier 30 boss walls are steep (tier 30 ~9 runs, tier 33 ~15 runs); watch in playtests.
 - v1/v2 saves lose coins and tier (tree kept) by the phase 2c migration design.
+- Ending a run with End run still shows "Out of balls" (needs a lastRun flag for player-ended runs).
+- The speed-up countdown bar stays visible (dimmed) behind the summary; reload on the tree lands on the summary.
+- With coins resetting per run, runs end before ×5; consider earlier speed-up thresholds if the owner wants to see ×5.
+- `run.clearBonus` / `RunInfo.clearBonus` and `STR.clearBonus`/`STR.summaryBonus` are dead (always 0); remove in hud.ts/runText.ts.

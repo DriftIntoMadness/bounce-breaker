@@ -107,7 +107,13 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   expect(g.tree).toEqual(saved.tree);
   // Phase 2d §7: every first load starts with the 1 s whole-picture intro, also mid-run.
   expect(g.camera.mode).toBe('intro');
-  expect(await allHp(page2)).toEqual(hp);
+  // Saves round pixel HP to 7 significant digits (save.ts roundHp), so compare with that precision.
+  const hpBack = await allHp(page2);
+  expect(hpBack.length).toBe(hp.length);
+  for (let i = 0; i < hp.length; i++) {
+    if (hp[i] === 0) expect(hpBack[i], `pixel ${i}`).toBe(0);
+    else expect(Math.abs(hpBack[i]! - hp[i]!) / hp[i]!, `pixel ${i}`).toBeLessThan(1e-6);
+  }
   const hp2 = await page2.evaluate(() => (window as unknown as { __game: { ballHpLeft(): number[] } }).__game.ballHpLeft());
   expect([...hp2].sort((a, b) => a - b)).toEqual([...ballHp].sort((a, b) => a - b));
   const balls = await snapshot(page2);

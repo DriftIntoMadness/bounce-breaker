@@ -35,6 +35,11 @@ function account(examples = true): SkinAccount {
   return new SkinAccount(registryCatalog(examples), () => true, 7);
 }
 
+/** Only the 5 example skins (as Basic box skins), none of the real content. */
+function examplesOnly(): SkinAccount {
+  return new SkinAccount(makeSkinCatalog(catalogEntries(true, [])), () => true, 7);
+}
+
 describe('catalogue', () => {
   it('has no example skins unless asked; with them, the 5 examples are Basic box skins', () => {
     expect(catalogEntries(false).some((e) => exIds.includes(e.id))).toBe(false);
@@ -47,8 +52,8 @@ describe('catalogue', () => {
     expect(registryCatalog(false).skinClass('basic.ex-rare')).toBeNull();
   });
 
-  it('the tutorial box gives the Basic uncommon example when the examples are in', () => {
-    const acc = account(true);
+  it('the tutorial box gives the Basic uncommon example when only the examples are in', () => {
+    const acc = examplesOnly();
     acc.grantTutorialBox();
     const r = acc.openBox(1)!;
     expect(r.skinId).toBe('basic.ex-uncommon');
@@ -203,8 +208,8 @@ describe('box guard (never waste a box while content is landing)', () => {
     expect(acc.boxes).toBe(1);
   });
 
-  it('with the examples: a skin can come out until all 5 are owned, then it waits (Basic has fewer than 20)', () => {
-    const acc = account(true);
+  it('with only the examples: a skin can come out until all 5 are owned, then it waits (Basic has fewer than 20)', () => {
+    const acc = examplesOnly();
     acc.grantTutorialBox();
     expect(boxOutcome(acc)).toBe('skin');
     expect(canOpenBox(acc)).toBe(true);

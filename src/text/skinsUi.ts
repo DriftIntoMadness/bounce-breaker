@@ -76,7 +76,7 @@ export const ACHIEVEMENT_TEXT: Readonly<Record<string, { name: string; condition
   pixels_25k: { name: 'Wrecking Crew', condition: 'Break 25,000 pixels.' },
   midas_500: { name: 'Gold Digger', condition: 'Break 500 pixels with Midas balls.' },
   bombs_500: { name: 'Demolition Pro', condition: 'Fire the Bomb 500 times.' },
-  explosive_1k: { name: 'Big Bada Boom', condition: 'Break 1,000 pixels with Explosive balls.' },
+  explosive_1k: { name: 'Supernova', condition: 'Break 1,000 pixels with Explosive balls.' },
   crits_5k: { name: 'Bullseye', condition: 'Land 5,000 critical hits.' },
   heavy_100: { name: 'Heavyweight', condition: 'Summon 100 Heavy balls.' },
   boxes_12: { name: 'Collector', condition: 'Open 12 boxes.' },

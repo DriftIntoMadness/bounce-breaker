@@ -23,7 +23,7 @@ Complete beginner: has never coded or used git. He plays builds on his Android p
 - `npm run e2e` – full Playwright suite, Pixel 7 portrait viewport, screenshots to `qa/screenshots/`, logs average FPS (at gates; always builds fresh on port 4180 with `--bypass-lock`)
 - `npm test` – unit tests only (Vitest, `src/**/*.test.ts`)
 - `npm run icons` – regenerate PWA icons from the pixel grid in `scripts/make-icons.mjs`
-- `npm run sim` – balance simulator (bot plays 60 game-min × 5 seeds, checks pacing targets P1–P7)
+- `npm run sim` – balance simulator (bot plays 60 game-min × 5 seeds, checks pacing targets P1–P8)
 - `npm run render-art` – validates pictures and writes PNG previews to `qa/art/`
 
 
@@ -49,7 +49,7 @@ Headless logic (no DOM) is separated from the browser layer so tests and the sim
 - `src/text/strings.ts` – all player-facing text (owned by the writer)
 - `src/core/` – `loop.ts` (FixedStepClock: 120 Hz, speed = more steps, max 8×speed steps/frame, leftover dropped), `rng.ts` (seeded), `debug.ts`, `layout.ts`
 - `src/main.ts` – entry point; `index.html` – canvas `#game` + UI root `#ui`
-- `scripts/sim.ts` (`npm run sim`, pacing targets P1–P7), `scripts/render-art.ts`, `scripts/make-icons.mjs`
+- `scripts/sim.ts` (`npm run sim`, pacing targets P1–P8), `scripts/render-art.ts`, `scripts/make-icons.mjs`
 - `e2e/` – Playwright (Pixel 7 portrait); `helpers.ts` fails tests on console errors
 - `.github/workflows/deploy.yml` – on push to `main`: check + e2e, then deploy `dist/` to GitHub Pages
 
@@ -69,9 +69,10 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 
 - **Phase 2b/2c (2026-12-17/18)**, owner-driven redesign: camera zoom (starts 7 cells around S, auto zoom-out, pinch, Show all/Follow), Summon button (16-sector "most picture left" direction, hold to repeat), bomb as a recharging skill, synthesized sounds, 17 maps (heart tutorial + gift + 15 new), roguelite run loop (wallet resets per run, balls wear 1 HP per bounce and break, run fails when out of balls, all earned coins go to the bank, permanent skill tree between runs, 2 tiers per map then loop, budget(T) HP normalisation), save v3. Sim P1–P8 pass (tier 30 ~52–57 min, first fail ~tier 26). Gate (2026-12-18): QA PASS (2 rounds), review APPROVE (2 rounds).
 
+- **Phase 2d (2026-12-18)**, owner feedback (`docs/specs/phase2d-feedback.md`): one persistent coin balance (no wallet/bank split), tutorial balls wear (never lost), "+X" coin pop-ups, auto speed-up ×3 at 60 s / ×5 at 120 s per run, 3 tiers per map named "Level N - Map - Tier T", boss tiers (Tier 3 from Level 4), ball prices scale with tier, bomb 20 s → 5 s, 1 s whole-picture intro, Summon locked outside play, save v4. Sim P1–P8 pass (first fail tier 12, tier 30 ~64–70 min). Gate: QA PASS, review must-fix (real-time last-bomb grace) fixed.
+
 ### Next
-- Owner playtest of the run loop. Open taste questions from the designer: (1) bank all earned coins vs only leftovers, (2) frame bounces wear balls, (3) first failure ~tier 26 vs an earlier "teaching" failure ~tier 10, (4) tree only between runs. Also: 1 s whole-picture intro before zoom-in, 25 s bomb recharge, "Level/Tier" naming.
-- Phase 3: juice (particles, shake, combos, haptics). Hold-to-buy exists already (Summon hold).
+- Discuss phase 3 with the owner: juice (particles, shake, combos, haptics). Hold-to-buy exists already (Summon hold).
 
 ### Known issues / to handle later (from phase 1 review)
 - TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
@@ -85,3 +86,7 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - The very end of a lost run (few worn balls chipping) can feel slow; designer couldn't fix it by numbers alone.
 - No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.
 - Dev server URL is `http://<ip>:5173/bounce-breaker/` (not `/`).
+- "+X" pop-ups can overlap when zoomed in (many small amounts); coinPops text cache keys by floor(amount) and rarely hits at high tiers (key by the shown value instead).
+- Landscape leaves the picture small (tool row + HUD).
+- After tier 30 boss walls are steep (tier 30 ~9 runs, tier 33 ~15 runs); watch in playtests.
+- v1/v2 saves lose coins and tier (tree kept) by the phase 2c migration design.

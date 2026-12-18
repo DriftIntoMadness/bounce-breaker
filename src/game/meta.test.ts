@@ -39,6 +39,33 @@ describe('meta', () => {
     expect(() => meta.setSection('gallery', [])).toThrow();
   });
 
+  it('a meta from a newer build is backed up and kept whole (skins survive a rollback)', async () => {
+    const store = new MemorySaveStore(META_KEY);
+    const raw = JSON.stringify({ v: 2, tutorialDone: true, gallery: ['p0'], skins: { owned: ['gold'] }, newV2Field: { x: 1 } });
+    await store.save(raw);
+    const { meta, fresh } = await Meta.load(store, DEF);
+    expect(fresh).toBe(false);
+    expect(store.items.get(`${META_KEY}-backup-v2`)).toBe(raw);
+    expect(meta.data.v).toBe(2);
+    expect(meta.tutorialDone).toBe(true);
+    meta.save();
+    const after = JSON.parse((await store.load())!);
+    expect(after.skins).toEqual({ owned: ['gold'] });
+    expect(after.newV2Field).toEqual({ x: 1 });
+    expect(after.gallery).toEqual(['p0']);
+    expect(after.v).toBe(2);
+  });
+
+  it('an unreadable meta is backed up before starting fresh', async () => {
+    const store = new MemorySaveStore(META_KEY);
+    await store.save('{broken');
+    const { fresh } = await Meta.load(store, DEF);
+    expect(fresh).toBe(true);
+    expect(store.items.get(`${META_KEY}-corrupt`)).toBe('{broken');
+    expect(parseMeta(null, DEF).backupSuffix).toBeNull();
+    expect(parseMeta(JSON.stringify({ v: 1 }), DEF).backupSuffix).toBeNull();
+  });
+
   it('cleans bad values', () => {
     const m = parseMeta(JSON.stringify({ v: 1, gallery: ['p1', 'p1', 3], unlockedClasses: ['heavy', 'nope', 'mini'], lastSlot: 9 }), DEF).meta;
     expect(m.gallery).toEqual(['p1']);

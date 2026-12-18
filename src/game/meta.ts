@@ -41,8 +41,15 @@ function freshMeta(settings: GameSettings): MetaData {
   return { v: META_VERSION, tutorialDone: false, settings: { ...settings }, gallery: [], unlockedClasses: ['basic'], lastSlot: 1 };
 }
 
-/** Meta from its JSON (or a fresh one when missing or unusable). Never throws. */
-export function parseMeta(raw: string | null, defaults: GameSettings): { meta: MetaData; fresh: boolean } {
+/**
+ * Meta from its JSON (or a fresh one when missing or unusable). Never throws.
+ * `backupSuffix` (like parseSave's): when set, the raw string must be copied to
+ * "<key>-<suffix>" before anything writes the meta. Unreadable JSON → 'corrupt'
+ * (starts fresh); a meta written by a newer build (v > META_VERSION, e.g. after a
+ * rolled-back deploy) → 'backup-v<N>', and it is still used: every section kept,
+ * its `v` kept so the newer build does not migrate its own data again.
+ */
+export function parseMeta(raw: string | null, defaults: GameSettings): { meta: MetaData; fresh: boolean; backupSuffix: string | null } {
   let o: unknown = null;
   if (raw !== null) {
     try {
@@ -51,7 +58,9 @@ export function parseMeta(raw: string | null, defaults: GameSettings): { meta: M
       o = null;
     }
   }
-  if (!isObj(o) || typeof o.v !== 'number' || o.v > META_VERSION) return { meta: freshMeta(defaults), fresh: true };
+  if (raw === null) return { meta: freshMeta(defaults), fresh: true, backupSuffix: null };
+  if (!isObj(o) || typeof o.v !== 'number' || !Number.isFinite(o.v)) return { meta: freshMeta(defaults), fresh: true, backupSuffix: 'corrupt' };
+  const newer = o.v > META_VERSION;
   const s = isObj(o.settings) ? o.settings : {};
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d);
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -60,14 +69,14 @@ export function parseMeta(raw: string | null, defaults: GameSettings): { meta: M
   const slot = typeof o.lastSlot === 'number' && Number.isInteger(o.lastSlot) && o.lastSlot >= 1 && o.lastSlot <= SLOT_COUNT ? o.lastSlot : 1;
   const meta: MetaData = {
     ...o, // unknown fields (other sections) kept as they are
-    v: META_VERSION,
+    v: newer ? o.v : META_VERSION,
     tutorialDone: bool(o.tutorialDone, false),
     settings: { sound: bool(s.sound, defaults.sound), shake: bool(s.shake, defaults.shake), haptics: bool(s.haptics, defaults.haptics) },
     gallery: [...new Set(strings(o.gallery))],
     unlockedClasses: [...new Set(classes)],
     lastSlot: slot,
   };
-  return { meta, fresh: false };
+  return { meta, fresh: false, backupSuffix: newer ? `backup-v${o.v}` : null };
 }
 
 /** Buyable ball classes unlocked by a tree (`level(nodeId)` = that node's level); Basic always. */
@@ -133,7 +142,11 @@ export class Meta {
     public data: MetaData,
   ) {}
 
-  /** Loads META_KEY from `store` (fresh when missing; `defaults` = settings for a fresh meta). */
+  /**
+   * Loads META_KEY from `store` (fresh when missing; `defaults` = settings for a fresh meta).
+   * An unreadable or newer-build meta is copied to its backup key before this returns,
+   * so no later save can lose it.
+   */
   static async load(store: SaveStore, defaults: GameSettings): Promise<{ meta: Meta; fresh: boolean }> {
     let raw: string | null;
     try {
@@ -141,7 +154,14 @@ export class Meta {
     } catch {
       raw = null;
     }
-    const { meta, fresh } = parseMeta(raw, defaults);
+    const { meta, fresh, backupSuffix } = parseMeta(raw, defaults);
+    if (backupSuffix !== null && raw !== null) {
+      try {
+        await store.backup(backupSuffix, raw);
+      } catch {
+        // storage full or blocked: nothing more can be done here
+      }
+    }
     return { meta: new Meta(store, meta), fresh };
   }
 

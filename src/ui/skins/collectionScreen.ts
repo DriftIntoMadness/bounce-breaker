@@ -114,6 +114,11 @@ export class CollectionScreen {
     return !this.root.hidden;
   }
 
+  /** Top edge of the skins grid (CSS px from the viewport top; a toast goes over the grid, not the class tabs). */
+  gridTop(): number {
+    return this.grid.getBoundingClientRect().top;
+  }
+
   open(cls: SkinClassKey, onClose: () => void): void {
     this.onClose = onClose;
     this.root.hidden = false;

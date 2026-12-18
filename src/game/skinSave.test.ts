@@ -3,6 +3,7 @@ import { ACHIEVEMENT_BOX, SKIN_CLASSES } from '../config/skins';
 import { C_BOSSES, C_CRITS, C_PIXELS, C_PIXELS_BY_CLASS, C_RUNS_FAILED, C_SUMMONS_BY_CLASS } from './skinCounters';
 import { SkinAccount } from './skinAccount';
 import {
+  MAX_SAVED_BOXES,
   applySkinSave,
   bossesBeforeTier,
   initFromOldSaves,
@@ -111,6 +112,21 @@ describe('save round trip (D6 #8, #20)', () => {
     expect(acc.counters[C_PIXELS]).toBe(2000);
     expect(acc.counters[C_PIXELS_BY_CLASS + SKIN_CLASSES.indexOf('basic')]).toBe(5);
     expect(acc.counters[C_PIXELS_BY_CLASS + SKIN_CLASSES.indexOf('bouncy')]).toBe(0);
+  });
+
+  it('waiting boxes are clamped to MAX_SAVED_BOXES on load (D5); a normal count is kept', () => {
+    for (const [stored, want] of [
+      [1e12, MAX_SAVED_BOXES],
+      [MAX_SAVED_BOXES + 1, MAX_SAVED_BOXES],
+      [MAX_SAVED_BOXES, MAX_SAVED_BOXES],
+      [12, 12],
+      [Number.MAX_VALUE, MAX_SAVED_BOXES],
+    ] as const) {
+      const acc = new SkinAccount(cat, unlockedAll, 0);
+      expect(applySkinSave(acc, { v: SKIN_SAVE_VERSION, skins: { boxes: stored } })).toBe(true);
+      expect(acc.skins.boxes).toBe(want);
+    }
+    expect(MAX_SAVED_BOXES).toBe(999);
   });
 
   it('missing or foreign data is not a skins section (caller migrates)', () => {

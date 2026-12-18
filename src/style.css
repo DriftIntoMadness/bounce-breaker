@@ -503,6 +503,85 @@ button {
   min-width: 140px;
   min-height: 56px;
 }
+/* Never taller than the screen (the skins box panel makes it tall): scrolls inside itself as a last resort. */
+.summary-card {
+  max-height: 100%;
+  overflow-y: auto;
+}
+.summary-card > * {
+  flex: none;
+}
+/* TEMPORARY test button (src/ui/testCoins.ts): the summary card starts below the tool row, so the button
+   (above the dim there) never covers the card. Remove with the button. */
+.with-test-btn .summary-screen {
+  padding-top: calc(var(--safe-top) + 116px);
+  padding-bottom: calc(var(--safe-bottom) + 4px);
+}
+/* Short screens: a compact summary so the box panel and both buttons fit without scrolling. */
+@media (max-height: 700px) {
+  .summary-card {
+    padding: 14px 14px;
+    gap: 8px;
+  }
+  .summary-card .card-title {
+    font-size: 22px;
+  }
+  .summary-map {
+    margin-top: -4px;
+    font-size: 14px;
+  }
+  .summary-progress {
+    gap: 3px;
+  }
+  .summary-line {
+    font-size: 14px;
+  }
+  .summary-earned {
+    font-size: 17px;
+  }
+  .summary-card .summary-points {
+    font-size: 20px;
+  }
+  .summary-balance {
+    font-size: 17px;
+  }
+  .summary-btns {
+    margin-top: 0;
+  }
+  .summary-card .summary-btn {
+    min-width: 0;
+    flex: 1 1 0;
+    min-height: 48px;
+  }
+  .summary-card .summary-menu {
+    padding: 2px 12px;
+  }
+}
+@media (max-height: 600px) {
+  /* "Skill points stay. Coins reset every run." – the tree says it too. */
+  .summary-card #summary-note {
+    display: none;
+  }
+}
+/* Landscape phones: tighter still, so both buttons show without scrolling. */
+@media (max-height: 450px) {
+  .summary-card {
+    padding: 10px 14px;
+    gap: 5px;
+  }
+  .summary-card .card-title {
+    font-size: 20px;
+  }
+  .summary-card .summary-btn {
+    min-height: 44px;
+  }
+}
+/* Wide screens: the card is centred well clear of the test button, so it needs no room above it. */
+@media (min-width: 640px) {
+  .with-test-btn .summary-screen {
+    padding-top: var(--safe-top);
+  }
+}
 
 .build-line {
   margin-top: 6px;
@@ -754,6 +833,10 @@ button {
   white-space: nowrap;
   pointer-events: auto;
   touch-action: manipulation;
+}
+/* On the run summary: above its dim (the summary card starts below the tool row, see .summary-screen). */
+.test-coins-btn.over-summary {
+  z-index: 7;
 }
 .test-coins-btn.in-foot {
   position: static;

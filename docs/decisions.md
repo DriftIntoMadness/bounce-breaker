@@ -2,6 +2,10 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-18 – The full e2e suite runs as a separate parallel job (`full-e2e`) in the deploy workflow; previews deploy right after `check` + smoke.** Builders run only `check:fast` + smoke + their own new spec per piece; the full suite runs at gates.
+  Why: the owner asked why changes take so long; the full suite (~2.5 min on CI) was delaying every preview without being able to block it.
+  Undo: move the e2e step back into the `build` job in `.github/workflows/deploy.yml`.
+
 - **2026-12-18 – Phase 2d (owner feedback) details the lead filled in:** the skill tree stays between runs (money now persists, so unspent coins simply carry over); the tutorial can't be lost (a free ball is granted instead of a fail); "+X" pop-ups skip the 90% crumble (hundreds at once); the auto speed-up counts real seconds from the run's first ball and also applies to the tutorial; old saves move to the first tier of the same map under 3 tiers per map, keeping coins = bank + any mid-run wallet.
   Why: the owner's notes didn't cover these; these are the least surprising choices. Contract: `docs/specs/phase2d-feedback.md`.
   Undo: change the contract and the matching code in `src/game/game.ts` / `save.ts`.

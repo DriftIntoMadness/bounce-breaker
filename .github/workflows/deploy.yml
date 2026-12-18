@@ -30,19 +30,6 @@ jobs:
       - run: npm run e2e:smoke
         env:
           CI: 'true'
-      # The full suite always runs and reports, but doesn't block a preview.
-      # Phase gates still require it to pass (see docs/TEAM.md).
-      - name: Full e2e (non-blocking)
-        run: npm run e2e
-        continue-on-error: true
-        env:
-          CI: 'true'
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: qa-screenshots
-          path: qa/screenshots/
-          if-no-files-found: ignore
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -57,3 +44,26 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # The full suite runs in parallel and reports, but never delays or blocks a preview.
+  # Phase gates still require it to pass (see docs/TEAM.md).
+  full-e2e:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: qa-screenshots
+          path: qa/screenshots/
+          if-no-files-found: ignore

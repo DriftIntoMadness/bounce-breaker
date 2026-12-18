@@ -61,7 +61,8 @@ test('reload mid-run restores the run (save v7): tier, map, pixel HP, coins, ear
     for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)!);
     return { keys, data: JSON.parse(localStorage.getItem('bounce-breaker:save')!) };
   });
-  expect(storage.keys).toEqual([KEY]);
+  // Phase 4f: plus the account-wide meta key.
+  expect(storage.keys.sort()).toEqual([KEY, 'bounce-breaker:meta'].sort());
   const d = storage.data;
   expect(d.v).toBe(7); // save v7 (phase 4c)
   expect(d).not.toHaveProperty('bank');

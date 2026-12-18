@@ -97,3 +97,34 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – `?specials=1` debug param owns the three special pixel Unlocks (for QA and the special pixel e2e looks).**
   Why: a fresh save has no special pixels now; e2e/fx.spec.ts needs them on tier 4.
   Undo: remove the line in `src/ui/app.ts` and `Game.debugUnlockSpecials`.
+- **2026-12-18 – Main menu (phase 4f, `docs/specs/phase4f-menu.md`): the first launch plays the tutorial right away; after it, the tutorial box hook, then the menu. Every later launch opens the menu.**
+  Why: the owner's words. Players with a save from before the menu go to the menu too (or back into the tutorial if they were in it).
+  Undo: `src/ui/app.ts` start-up block at the end of the load section.
+
+- **2026-12-18 – Save slot 1 is the old save key (`bounce-breaker:save`); slots 2 and 3 use `bounce-breaker:save:2` / `:3`. The per-slot save version is unchanged.**
+  Why: old saves become slot 1 with no migration, and the skins work can still take the next save version.
+  Undo: `slotKey` in `src/game/meta.ts`.
+
+- **2026-12-18 – Settings, tutorial done, the gallery and "classes unlocked in any slot" are account-wide, in a new `bounce-breaker:meta` key (with its own version). Skins, boxes and achievements also live there, in a `skins` section owned by the skins work.**
+  Why: one player, several slots; the owner's Skins screen shows "the ball types you have unlocked". A fresh meta copies slot 1's settings.
+  Undo: `src/game/meta.ts`.
+
+- **2026-12-18 – A new game in slot 2 or 3 (or a deleted slot) skips the tutorial: Level 1 Tier 1 with the tutorial's skill points, the tree open.**
+  Why: the owner said the tutorial is for when the game is first started; replaying the heart in every slot would only slow a player who already knows the game. Same points as the tutorial, so balance is unchanged.
+  Undo: `newGameSkippingTutorial` calls in `src/ui/app.ts`.
+
+- **2026-12-18 – The Gallery counts the tutorial heart once the tutorial is cleared; every other picture after its Tier 3.**
+  Why: the heart has only one tier, so clearing it is beating it.
+  Undo: `beatenPictures` in `src/game/meta.ts`.
+
+- **2026-12-18 – "Menu" button in the pause menu (hidden during the very first tutorial), on the run summary and next to Play on the tree. Settings opened from the main menu has no "Reset progress" (deleting is per slot on the Play screen); from the pause menu it still resets the slot in play.**
+  Why: the player needs a way back to the menu from every place; the first tutorial leads to the menu by itself.
+  Undo: `onMenu` / `onMainMenu` handlers in `src/ui/app.ts`.
+
+- **2026-12-18 – Menu text lives in `src/text/menu.ts` instead of `src/text/strings.ts`.**
+  Why: the skins work edits strings.ts at the same time; a separate file avoids merge conflicts.
+  Undo: move `MENU_STR` into `STR`.
+
+- **2026-12-18 – Debug: `menu=0` (and `tier=N`, `autoplay=1`) skip the menu and play a slot directly (`slot=N`, default 1). The e2e helper `open()` adds `menu=0` by itself.**
+  Why: every existing browser test starts in a game; the new `e2e/menu.spec.ts` opens the game without it.
+  Undo: `withMenuParam` in `e2e/helpers.ts`.

@@ -8,6 +8,8 @@
  *   wear=0   – balls never wear (screenshots, FPS tests)
  *   nosave=1 – do not load or write any save
  *   bomb=1   – unlock the Bomb
+ *   menu=0   – phase 4f: skip the main menu and play a save slot directly (e2e tests)
+ *   slot=N   – phase 4f: the slot (1–3) menu=0 / tier / autoplay play; default 1
  * A missing or unusable value is null (= not set). `level=N` is gone (phase 2c).
  */
 export interface GameParams {
@@ -19,6 +21,10 @@ export interface GameParams {
   wear: boolean;
   nosave: boolean;
   bomb: boolean;
+  /** false when `menu=0`. */
+  menu: boolean;
+  /** Save slot 1–3 for direct play (null = slot 1). */
+  slot: number | null;
 }
 
 function readNumber(p: URLSearchParams, key: string, min: number): number | null {
@@ -34,6 +40,7 @@ export function parseGameParams(search: string): GameParams {
   const p = new URLSearchParams(search);
   const balls = readNumber(p, 'balls', 0);
   const tier = readNumber(p, 'tier', 0);
+  const slot = readNumber(p, 'slot', 1);
   return {
     coins: readNumber(p, 'coins', 0),
     bank: readNumber(p, 'bank', 0),
@@ -42,5 +49,7 @@ export function parseGameParams(search: string): GameParams {
     wear: p.get('wear') !== '0',
     nosave: p.get('nosave') === '1',
     bomb: p.get('bomb') === '1',
+    menu: p.get('menu') !== '0',
+    slot: slot !== null && slot >= 1 && slot <= 3 ? Math.floor(slot) : null,
   };
 }

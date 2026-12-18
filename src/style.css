@@ -1180,3 +1180,179 @@ button {
   white-space: normal;
   line-height: 1.15;
 }
+
+/* ------------------------------------------------------------ main menu (phase 4f) */
+
+.menu-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  background:
+    radial-gradient(circle at 50% 18%, rgba(247, 187, 53, 0.14), transparent 55%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 8px, transparent 8px 16px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 8px, transparent 8px 16px),
+    var(--bg);
+}
+.menu-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(320px, calc(100% - 40px));
+  padding: 24px 0;
+}
+.menu-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  font-size: 44px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.menu-title-a {
+  color: var(--text);
+  text-shadow: 0 4px 0 #3b3156;
+}
+.menu-title-b {
+  color: var(--accent);
+  text-shadow: 0 4px 0 #8a5a08;
+}
+.menu-ball {
+  width: 16px;
+  height: 16px;
+  margin: 26px 0 26px;
+  background: #fff;
+  box-shadow: 0 0 0 3px #3b3156;
+  animation: menu-bounce 0.9s cubic-bezier(0.5, 0, 0.5, 1) infinite alternate;
+}
+@keyframes menu-bounce {
+  from {
+    transform: translateY(-10px);
+  }
+  to {
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-ball {
+    animation: none;
+  }
+}
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.menu-list .menu-btn {
+  position: relative;
+}
+.menu-play {
+  min-height: 60px;
+  font-size: 22px;
+}
+.menu-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 900;
+}
+.soon-badge {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #2a1a05;
+  font-weight: 900;
+}
+.soon-text {
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.4;
+}
+.soon-text:empty {
+  display: none;
+}
+.text-btn {
+  padding: 8px 16px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 800;
+  text-decoration: underline;
+}
+.tree-menu-btn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  min-height: 56px;
+  padding: 0;
+}
+
+/* ------------------------------------------------------------ save slots (phase 4f) */
+
+.slots-card {
+  width: min(360px, calc(100% - 24px));
+  gap: 12px;
+}
+.slot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--btn);
+  border: 2px solid var(--btn-line);
+}
+.slot-row.empty {
+  border-style: dashed;
+  background: transparent;
+}
+.slot-name {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.slot-place {
+  font-size: 18px;
+  font-weight: 900;
+}
+.slot-sub {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.slot-btns {
+  display: flex;
+  gap: 8px;
+}
+.slot-btns .slot-play {
+  flex: 1;
+  min-height: 46px;
+}
+.slot-btns .slot-delete {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 46px;
+  padding: 0 14px;
+  font-size: 15px;
+}

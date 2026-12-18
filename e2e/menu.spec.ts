@@ -1,0 +1,120 @@
+import { TUTORIAL_POINTS } from '../src/config/balance';
+import { expect, game, SHOTS, test } from './helpers';
+import type { Page } from '@playwright/test';
+
+/** Phase 4f: main menu and first-launch flow (docs/specs/phase4f-menu.md). These tests open the game WITHOUT menu=0. */
+
+type Win = { __game: { frames: number; screen: string; tier: number; skillPoints: number; runState: string } };
+
+async function boot(page: Page, query: string): Promise<void> {
+  await page.goto(`./${query}`);
+  await page.waitForFunction(() => {
+    const g = (window as unknown as Partial<Win>).__game;
+    return !!g && g.frames > 3;
+  });
+}
+
+const screenIs = (page: Page, s: string): Promise<unknown> =>
+  page.waitForFunction((want) => (window as unknown as Win).__game.screen === want, s, { timeout: 60_000 });
+
+/** A save on tier 4 in slot 1 and a menu-ready meta, made by playing directly once. */
+async function makeSave(page: Page): Promise<void> {
+  await boot(page, '?seed=1&menu=0&tier=4');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+}
+
+test('@smoke-menu first launch: tutorial, then the main menu; Play continues on the tree with the tutorial points', async ({ page }) => {
+  test.setTimeout(120_000);
+  await boot(page, '?seed=1&speed=16');
+  let g = await game(page);
+  expect(g.screen).toBe('game');
+  expect(g.tier).toBe(0);
+  // No Menu button in the pause menu during the first tutorial.
+  await page.click('#btn-pause');
+  await expect(page.locator('#btn-main-menu')).toBeHidden();
+  await page.click('#btn-resume');
+  // Play the tutorial: summon until the menu opens.
+  const t0 = Date.now();
+  while ((await game(page)).screen !== 'menu') {
+    expect(Date.now() - t0).toBeLessThan(90_000);
+    if ((await game(page)).screen === 'game') await page.locator('#btn-summon').click({ force: true }).catch(() => {});
+    await page.waitForTimeout(250);
+  }
+  await expect(page.locator('#menu-screen')).toBeVisible();
+  for (const id of ['#menu-play', '#menu-achievements', '#menu-skins', '#menu-gallery', '#menu-daily', '#menu-settings']) {
+    await expect(page.locator(id)).toBeVisible();
+  }
+  await page.screenshot({ path: `${SHOTS}/menu-main.png` });
+
+  // A reload opens the menu again (the tutorial is done).
+  await page.reload();
+  await screenIs(page, 'menu');
+
+  await page.click('#menu-play');
+  await screenIs(page, 'tree');
+  g = await game(page);
+  expect(g.tier).toBe(1);
+  expect(g.skillPoints).toBe(TUTORIAL_POINTS);
+  await page.click('#tree-menu');
+  await screenIs(page, 'menu');
+});
+
+test('a save from before the menu opens the menu; Play resumes the run; pause Menu goes back', async ({ page }) => {
+  await makeSave(page);
+  await boot(page, '?seed=1');
+  await screenIs(page, 'menu');
+  await page.click('#menu-play');
+  await screenIs(page, 'game');
+  expect((await game(page)).tier).toBe(4);
+  await page.click('#btn-pause');
+  await expect(page.locator('#btn-main-menu')).toBeVisible();
+  await page.click('#btn-main-menu');
+  await screenIs(page, 'menu');
+  // Paused under the menu.
+  const steps = await page.evaluate(() => (window as unknown as { __game: { steps: number } }).__game.steps);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { __game: { steps: number } }).__game.steps)).toBe(steps);
+  await page.click('#menu-play');
+  await screenIs(page, 'game');
+  expect((await game(page)).tier).toBe(4);
+});
+
+test('Achievements and Daily rewards say coming soon; Settings from the menu has no reset and is shared', async ({ page }) => {
+  await makeSave(page);
+  await boot(page, '?seed=1');
+  await screenIs(page, 'menu');
+
+  await page.click('#menu-achievements');
+  await expect(page.locator('#soon-screen')).toBeVisible();
+  await expect(page.locator('#soon-title')).toHaveText('Achievements');
+  await expect(page.locator('#soon-screen')).toContainText('Coming soon');
+  await page.click('#soon-back');
+  await screenIs(page, 'menu');
+
+  await page.click('#menu-daily');
+  await expect(page.locator('#soon-title')).toHaveText('Daily rewards');
+  await expect(page.locator('#soon-screen')).toContainText('every day');
+  await page.screenshot({ path: `${SHOTS}/menu-soon.png` });
+  await page.click('#soon-back');
+
+  await page.click('#menu-settings');
+  await screenIs(page, 'settings');
+  await expect(page.locator('#btn-reset')).toBeHidden();
+  await expect(page.locator('#btn-sound')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#btn-sound');
+  await expect(page.locator('#btn-sound')).toHaveAttribute('aria-pressed', 'false');
+  await page.click('#btn-back');
+  await screenIs(page, 'menu');
+  const meta = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:meta') ?? 'null') as { settings: { sound: boolean } });
+  expect(meta.settings.sound).toBe(false);
+
+  // The setting carries into the game; Settings from the pause menu still has Reset.
+  await page.click('#menu-play');
+  await screenIs(page, 'game');
+  await page.click('#btn-pause');
+  await page.click('#btn-settings');
+  await expect(page.locator('#btn-sound')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#btn-reset')).toBeVisible();
+  await page.click('#btn-back');
+  await screenIs(page, 'pause');
+});

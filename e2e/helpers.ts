@@ -50,7 +50,7 @@ export interface GameApi {
   gameTime: number;
   steps: number;
   paused: boolean;
-  screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'odds' | 'summary';
+  screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'odds' | 'summary' | 'menu' | 'soon' | 'slots' | 'confirm-slot' | 'skins' | 'gallery' | 'external';
   runState: RunState;
   /** This run's coins (phase 3b). */
   coins: number;
@@ -219,13 +219,23 @@ export function snapshot(page: Page): Promise<Ball[]> {
   return page.evaluate(() => (window as unknown as Win).__game.ballsSnapshot());
 }
 
-/** Opens the game with a query string and waits until it runs. */
+/**
+ * Opens the game with a query string and waits until it runs. Phase 4f: adds `menu=0` (play slot 1 directly,
+ * no main menu) unless the query sets `menu` itself.
+ */
 export async function open(page: Page, query: string): Promise<void> {
-  await page.goto(`./${query}`);
+  await page.goto(`./${withMenuParam(query)}`);
   await page.waitForFunction(() => {
     const g = (window as unknown as Partial<Win>).__game;
     return !!g && g.frames > 3 && g.layout !== null;
   });
+}
+
+/** `query` with `menu=0` added unless it already sets `menu` (phase 4f). */
+export function withMenuParam(query: string): string {
+  if (/[?&]menu=/.test(query)) return query;
+  if (query === '' || query === '?') return '?menu=0';
+  return `${query}${query.startsWith('?') ? '&' : '?'}menu=0`;
 }
 
 /** Waits for `n` more rendered frames. */

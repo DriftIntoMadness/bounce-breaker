@@ -1,6 +1,7 @@
 import { BALL_CLASSES, type BallClassKey, TREE_NODES, type TreeNodeDef, type TreeNodeId } from '../config/balance';
 import { formatNumber } from '../game/format';
 import type { NodeState } from '../game/tree';
+import { MENU_STR } from '../text/menu';
 import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
 import { levelShort } from './runText';
@@ -262,7 +263,7 @@ export class TreeScreen {
   constructor(
     parent: HTMLElement,
     private readonly game: TreeScreenView,
-    private readonly handlers: { onClose(): void; onBuy(id: TreeNodeId): void; onPlay(): void; onNode?(): void },
+    private readonly handlers: { onClose(): void; onBuy(id: TreeNodeId): void; onPlay(): void; onNode?(): void; onMenu?(): void },
   ) {
     this.root = el('div', 'screen tree-screen', parent);
     this.root.id = 'tree-screen';
@@ -402,6 +403,16 @@ export class TreeScreen {
     this.panelHint.id = 'panel-hint';
 
     const foot = el('div', 'tree-foot', this.root);
+    // Phase 4f: back to the main menu, left of Play.
+    if (handlers.onMenu) {
+      const m = button('menu-btn tree-menu-btn', foot, '', handlers.onMenu);
+      m.id = 'tree-menu';
+      m.setAttribute('aria-label', MENU_STR.mainMenu);
+      m.title = MENU_STR.mainMenu;
+      // A house: compact, so Play keeps its width on small phones.
+      m.innerHTML =
+        '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 11L12 3l9 8M6 9v11h4v-6h4v6h4V9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    }
     this.playBtn = button('play-btn', foot, STR.playTier(levelShort(0)), handlers.onPlay);
     this.playBtn.id = 'tree-play';
   }

@@ -14,7 +14,7 @@ import {
   MIDAS_DAMAGE_PER_LEVEL,
   MINI_HP_BASE,
   MINI_HP_MAX,
-  OPENING_HITS_BASE,
+  OPENING_S,
   SEEKER_DAMAGE_PER_LEVEL,
   SEEKER_TURN_BASE_DEG,
   SEEKER_TURN_MAX_DEG,
@@ -214,8 +214,8 @@ export interface DerivedStats {
   seekerTurnDeg: number;
   /** Midas: coin multiplier on pixels it damages directly. */
   midasCoinMult: number;
-  /** Phase 4b: hits the run's first pixel needs (every hit capped at maxHp / this until the first break). */
-  openingHits: number;
+  /** Phase 4b: opening length (real seconds from the run's first ball; 0 = no opening). See run.openingLeft. */
+  openingSeconds: number;
 }
 
 export function makeDerived(): DerivedStats {
@@ -250,7 +250,7 @@ export function makeDerived(): DerivedStats {
     drillHpMult: 0,
     seekerTurnDeg: 0,
     midasCoinMult: 0,
-    openingHits: 1,
+    openingSeconds: 0,
   };
 }
 
@@ -315,11 +315,11 @@ export function bombCooldown(level: number): number {
 }
 
 /**
- * Opening hits at a First Break level (phase 4b): OPENING_HITS_BASE at level 0, linear down to exactly 1
- * at the node's max level (rounded to a whole number of hits, at least 1).
+ * Opening length (real seconds) at a First Break level (phase 4b): OPENING_S at level 0, linear down to
+ * exactly 0 (pixels break at once) at the node's max level.
  */
-export function openingHitsAt(level: number): number {
-  return Math.max(1, Math.round(nodeLerp(NODE_FIRST_BREAK, level, OPENING_HITS_BASE, 1)));
+export function openingSecondsAt(level: number): number {
+  return Math.max(0, nodeLerp(NODE_FIRST_BREAK, level, OPENING_S, 0));
 }
 
 /** Rounds away float noise (1.6 + 3 × 0.4 = 2.8000000000000003 → 2.8). */
@@ -358,7 +358,7 @@ export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedSt
   out.drillHpMult = nodeLerp(NODE_DRILL_TOUGHNESS, levels[NODE_DRILL_TOUGHNESS]!, DRILL_HP_MULT_BASE, DRILL_HP_MULT_MAX);
   out.seekerTurnDeg = nodeLerp(NODE_SEEKER_TURN, levels[NODE_SEEKER_TURN]!, SEEKER_TURN_BASE_DEG, SEEKER_TURN_MAX_DEG);
   out.midasCoinMult = nodeLerp(NODE_MIDAS_TOUCH, levels[NODE_MIDAS_TOUCH]!, MIDAS_COIN_MULT_BASE, MIDAS_COIN_MULT_MAX);
-  out.openingHits = openingHitsAt(levels[NODE_FIRST_BREAK]!);
+  out.openingSeconds = openingSecondsAt(levels[NODE_FIRST_BREAK]!);
   for (let c = 0; c < BALL_CLASSES.length; c++) {
     const def = BALL_CLASSES[c]!;
     const u = CLASS_UNLOCK_NODE[c]!;

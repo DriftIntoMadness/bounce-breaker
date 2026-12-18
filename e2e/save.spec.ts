@@ -44,7 +44,9 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   await page.locator('#chip-basic').tap();
   await summon(page, 3); // free basic + 2 paid
   await page.locator('#chip-heavy').tap(); // selection is saved
-  await page.waitForTimeout(1500); // let the balls break some pixels and wear a little
+  // The opening (~2.5 s) lets nothing break: wait until pixels break, then a little wear.
+  await until(page, 'g.pixelsLeft < g.pixelsTotal', 20_000);
+  await page.waitForTimeout(500);
 
   // Freeze, then force a save by hiding the page.
   await page.locator('#btn-pause').tap();

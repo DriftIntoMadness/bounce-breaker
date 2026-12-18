@@ -12,7 +12,7 @@ import {
   type TreeNodeId,
 } from '../config/balance';
 import { formatDamage, formatMult, formatPct, maxBuyCount, nodeEffect, type TreeTextView } from './treeText';
-import { nodeCostAt, nodeIndex, openingHitsAt } from '../game/tree';
+import { nodeCostAt, nodeIndex, openingSecondsAt } from '../game/tree';
 
 function view(levels: Partial<Record<TreeNodeId, number>>): TreeTextView {
   return {
@@ -131,11 +131,11 @@ describe('phase 4 number formatting (polish)', () => {
 
 describe('First Break text (phase 4b)', () => {
   const max = maxOf('firstBreak');
-  it('shows the opening hits now → next, "breaks at once" for the last level, and at max', () => {
-    expect(nodeEffect(view({}), 'firstBreak')).toBe(`First pixel: ${openingHitsAt(0)} hits → ${openingHitsAt(1)} hits`);
-    expect(nodeEffect(view({ firstBreak: max - 1 }), 'firstBreak')).toBe(`First pixel: ${openingHitsAt(max - 1)} hits → breaks at once`);
+  it('shows the opening seconds now → next, "breaks at once" for the last level, and at max', () => {
+    expect(nodeEffect(view({}), 'firstBreak')).toBe('Opening 2.5s → 2.0s');
+    expect(nodeEffect(view({ firstBreak: max - 1 }), 'firstBreak')).toBe('Opening 0.5s → breaks at once');
     expect(nodeEffect(view({ firstBreak: max }), 'firstBreak')).toBe('Breaks at once');
-    expect(openingHitsAt(max)).toBe(1);
+    expect(openingSecondsAt(max)).toBe(0);
   });
 });
 

@@ -89,11 +89,16 @@ export const TUTORIAL_BALL_HP = 20;
 // ---------------------------------------------------------------- weaker opening (phase 4b, docs/specs/phase4b-feel.md §2)
 
 /**
- * Until the run's first pixel breaks (`run.opened`), every damaging hit deals at most maxHp(cell) / openingHits,
- * so the first pixel needs about openingHits hits and the first ball bounces around a while. openingHits =
- * OPENING_HITS_BASE at First Break 0, linear down to exactly 1 (no cap, immediate breaks) at First Break max.
+ * Opening (phase 4b; timer since the owner's 2026-12-18 feedback): for openingSeconds of real time from the run's
+ * first ball (run.openingLeft) hits still chip pixels, but no pixel's HP can drop below OPENING_HP_FLOOR_FRAC × its
+ * max HP, so nothing breaks and balls do not wear. openingSeconds = OPENING_S at First Break 0, linear down to
+ * exactly 0 (breaks at once) at FIRST_BREAK_MAX.
  */
-export const OPENING_HITS_BASE = 6;
+export const OPENING_S = 2.5;
+/** Lowest HP a pixel can reach during the opening, as a fraction of its max HP (looks almost broken). */
+export const OPENING_HP_FLOOR_FRAC = 0.1;
+/** First Break node levels (opening OPENING_S → 0 s). */
+export const FIRST_BREAK_MAX = 5;
 
 // ---------------------------------------------------------------- economy
 
@@ -542,6 +547,6 @@ export const TREE_NODES: readonly TreeNodeDef[] = [
   // [LOGIC B: crit nodes] Crit Chance (from Power) → Crit Damage (needs Crit Chance 1). Provisional costs.
   { id: 'critChance', base: 25, growth: 1.5, max: CRIT_CHANCE_MAX_LEVEL, parent: 'power', parentLevel: 1 },
   { id: 'critDamage', base: 30, growth: 1.45, max: CRIT_DAMAGE_MAX_LEVEL, parent: 'critChance', parentLevel: 1 },
-  // phase 4b: First Break (Ball branch, needs Power 1): opening hits OPENING_HITS_BASE → 1 at max.
-  { id: 'firstBreak', base: 20, growth: 1.6, max: OPENING_HITS_BASE - 1, parent: 'power', parentLevel: 1 },
+  // phase 4b: First Break (Ball branch, needs Power 1): opening OPENING_S → 0 s at max.
+  { id: 'firstBreak', base: 20, growth: 1.6, max: FIRST_BREAK_MAX, parent: 'power', parentLevel: 1 },
 ];

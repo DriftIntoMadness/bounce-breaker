@@ -273,6 +273,7 @@ describe('progress, collapse, win (criterion 15)', () => {
   it('win: no coin bonus, banner 2.5 s, coins + earned at once, points once, tier + 1, best 0, summary; Next tier starts T + 1 with fresh coins', () => {
     const g = fresh();
     g.setTier(4);
+    g.setWeakOpening(false); // phase 4b opening: tested in opening.test.ts
     expect(g.board.totalMaxHp).toBeCloseTo(budget(4), 6);
     g.setBallCounts(7, 0);
     g.bestProgress = 40;

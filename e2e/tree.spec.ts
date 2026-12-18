@@ -275,7 +275,7 @@ test('tap buys exactly one level; the panel shows the hint and the text (phase 4
   // First Break (Ball branch, needs Power 1): its text says how many hits the first pixel needs.
   await expect(node(page, 'firstBreak')).toHaveAttribute('data-state', 'affordable');
   await node(page, 'firstBreak').tap();
-  await expect(page.locator('#panel-effect')).toHaveText(/^First pixel: \d+ hits → (\d+ hits|breaks at once)$|^Breaks at once$/);
+  await expect(page.locator('#panel-effect')).toHaveText(/^Opening \d\.\ds → (\d\.\ds|breaks at once)$|^Breaks at once$/);
   expect((await game(page)).tree['firstBreak' as keyof Awaited<ReturnType<typeof game>>['tree']]).toBe(1);
 });
 

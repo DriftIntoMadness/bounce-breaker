@@ -20,7 +20,7 @@ import {
 import { formatNumber } from '../game/format';
 import { critChance, critMult } from '../game/crit';
 import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_MIDAS, CLS_SEEKER } from '../game/economy';
-import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingHitsAt, type DerivedStats } from '../game/tree';
+import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingSecondsAt, type DerivedStats } from '../game/tree';
 import { STR } from '../text/strings';
 
 /** What the effect lines read from the game. */
@@ -195,8 +195,10 @@ export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
       return maxed ? e.blastRadiusMax(r(lv)) : e.blastRadius(r(lv), r(lv + 1));
     }
     case 'firstBreak': {
-      const now = openingHitsAt(lv);
-      return maxed || now <= 1 ? e.firstBreakMax : e.firstBreak(now, openingHitsAt(lv + 1));
+      // Opening timer (seconds); TODO(writer): move this line into strings.ts (e.firstBreak still formats hits).
+      const now = openingSecondsAt(lv);
+      const next = openingSecondsAt(lv + 1);
+      return maxed || now <= 0 ? e.firstBreakMax : `Opening ${now.toFixed(1)}s → ${next <= 0 ? 'breaks at once' : `${next.toFixed(1)}s`}`;
     }
     case 'recharge': {
       const c = (l: number): string => bombCooldown(l).toFixed(1);

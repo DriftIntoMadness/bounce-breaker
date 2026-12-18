@@ -18,6 +18,7 @@ import {
   TUTORIAL_BALL_HP,
   TUTORIAL_MAP,
   TUTORIAL_WEAR,
+  OPENING_HP_FLOOR_FRAC,
 } from '../config/balance';
 import { BallPool } from './balls';
 import { Rng } from '../core/rng';
@@ -126,10 +127,13 @@ export interface RunState {
    */
   realSince: number;
   /**
-   * Phase 4b weaker opening: false at run start, true after the run's first pixel break. While false every
-   * damaging hit is capped at maxHp(cell) / game.openingHits. Saved (missing = true).
+   * Phase 4b opening (timer): real-time-equivalent seconds left of the opening. Starts at game.openingSeconds,
+   * counts down like realSince from the run's first ball. While > 0 hits can't take a pixel below
+   * OPENING_HP_FLOOR_FRAC × its max HP (nothing breaks) and balls don't wear. Saved (missing = 0).
    */
-  opened: boolean;
+  openingLeft: number;
+  /** Phase 4b: the opening is over (openingLeft ≤ 0). */
+  readonly opened: boolean;
 }
 
 /** Result of the last finished run (summary screen; saved so a reload reopens it). */
@@ -313,7 +317,10 @@ export class Game implements HitSink {
     summonPulse: false,
     launched: false,
     realSince: 0,
-    opened: false,
+    openingLeft: 0,
+    get opened(): boolean {
+      return this.openingLeft <= 0;
+    },
   };
   /** Result of the last run while on its summary; null otherwise (cleared by startRun()). */
   lastRun: LastRunResult | null = null;
@@ -380,9 +387,9 @@ export class Game implements HitSink {
   critMult = critMult(0);
   /** "CRIT!" pops (ring buffer of CRIT_FX_CAPACITY); head = crits this session. */
   readonly critFx: CritFx = makeCritFx();
-  /** Phase 4b: hits the run's first pixel needs (from First Break; 1 = no weaker opening). See run.opened. */
-  get openingHits(): number {
-    return this.derived.openingHits;
+  /** Phase 4b: opening length in real seconds (from First Break; 0 = breaks at once). See run.openingLeft. */
+  get openingSeconds(): number {
+    return this.derived.openingSeconds;
   }
   /** Cached tierPriceScale(priceScaleTier) (recomputed when the tier changes). */
   private priceScale = 1;
@@ -546,7 +553,7 @@ export class Game implements HitSink {
     r.summonPulse = false;
     r.launched = false;
     r.realSince = 0;
-    r.opened = !this.weakOpening || this.derived.openingHits <= 1; // First Break maxed: no weaker opening
+    r.openingLeft = this.weakOpening ? this.derived.openingSeconds : 0; // First Break maxed: 0 = no opening
     // Phase 4b (owner): the Bomb starts each run on a full recharge; it counts down from the first ball (see step()).
     if (this.derived.bombUnlocked) this.bomb.startCooldown(this.derived.bombCooldown);
     this.bannerStepsLeft = 0;
@@ -591,7 +598,13 @@ export class Game implements HitSink {
   /** Tests / debug: false turns the weaker opening off (the current run counts as opened; later runs start opened). */
   setWeakOpening(on: boolean): void {
     this.weakOpening = on;
-    if (!on) this.run.opened = true;
+    if (!on) this.setOpeningLeft(0);
+  }
+
+  /** Phase 4b: sets run.openingLeft (save load, tests); balls wear again once it is 0. */
+  setOpeningLeft(s: number): void {
+    this.run.openingLeft = Number.isFinite(s) && s > 0 ? s : 0;
+    this.applyWear();
   }
 
   /** Test button: adds to this run's `coins` in any phase. */
@@ -610,7 +623,8 @@ export class Game implements HitSink {
   }
 
   private applyWear(): void {
-    this.classStats.wear = this.wearEnabled && (this.tier >= 1 || TUTORIAL_WEAR) ? 1 : 0;
+    // Phase 4b: no wear during the opening (the tutorial ball survives it).
+    this.classStats.wear = this.wearEnabled && (this.tier >= 1 || TUTORIAL_WEAR) && this.run.openingLeft <= 0 ? 1 : 0;
   }
 
   /**
@@ -821,6 +835,12 @@ export class Game implements HitSink {
     const phase = this.runPhase;
     if (phase === 'summary') return;
     if (phase === 'playing' && this.run.launched) this.run.realSince += STEP_S / this.autoSpeed;
+    // Phase 4b opening timer: real time (like realSince) from the first ball (also debug balls placed without a
+    // launch, ?balls=N); at 0 the run is opened and balls wear again.
+    if (this.run.openingLeft > 0 && phase === 'playing' && (this.run.launched || this.balls.count > 0)) {
+      this.run.openingLeft -= STEP_S / this.autoSpeed;
+      if (this.run.openingLeft < 1e-9) this.setOpeningLeft(0);
+    }
     if (phase === 'fail-banner') {
       // The run is over: nothing moves or earns; only the banner counts down.
       if (--this.bannerStepsLeft <= 0) this.finishRun();
@@ -874,10 +894,10 @@ export class Game implements HitSink {
       const w = board.width;
       writeCritFx(this.critFx, (i % w) + 0.5, ((i / w) | 0) + 0.5, this.gameTime);
     }
-    // Phase 4b weaker opening: until the run's first break every hit kind is capped (after the crit).
-    if (!this.run.opened && this.derived.openingHits > 1) {
-      const cap = board.maxHp[i]! / this.derived.openingHits;
-      if (damage > cap) damage = cap;
+    // Phase 4b opening: every hit kind (after the crit) stops at the HP floor, so nothing breaks yet.
+    if (this.run.openingLeft > 0) {
+      const room = board.hp[i]! - board.maxHp[i]! * OPENING_HP_FLOOR_FRAC;
+      if (damage > room) damage = room > 0 ? room : 0;
     }
     // [LOGIC A: midas] coins from pixels a Midas ball damages directly × midasCoinMult.
     const coinMult = kind === CLS_MIDAS ? this.cellCoinMult(i) * this.derived.midasCoinMult : this.cellCoinMult(i);
@@ -984,7 +1004,6 @@ export class Game implements HitSink {
     const board = this.board;
     board.pixelsLeft--;
     board.noteBroken(i);
-    this.run.opened = true;
     this.stats.pixelsBroken++;
     this.events.breaks++;
     if (board.pixelsLeft === 0) this.onClear();

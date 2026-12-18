@@ -268,3 +268,14 @@ Loading rules:
   - Bot estimate: about +1 box by tier 10, +5 by tier 30 and +28 by tier 60, so a total of roughly 48 boxes by tier 60 instead of 20. Pity counts boxes, so the first legendary would also arrive sooner (around tier 22).
 - **Proposed change: achievements also give a box.** Each achievement gives a box on top of its skin, which adds 19 boxes over the game, mostly in the first 2 hours. Without it, achievements reward only their skin, which is fine. With it, the early game feels generous. Shards and achievement boxes together put the first legendary inside the first hour for most players.
 - **Not proposed:** selling boxes or speeding them up with money. The lead's line is that boxes are earned by playing only.
+
+## Lead update (2026-12-18): main menu and save slots
+
+The owner asked another session ("Game menu and tutorial flow") for a main menu: first launch plays the tutorial, then **the tutorial box opens**, then the menu (Play → up to 3 save slots, Achievements, Skins, Gallery, Daily rewards, Settings). Skins screen in his words: "allow you to see the ball types you have unlocked at that moment. If you haven't unlocked a ball yet, it should not have a skin, should be black with a little lock on it until you unlock it." This changes, and overrides where it conflicts:
+
+- **Account-wide, not per slot.** Everything in D5 (`skins` and `achievements` blocks) lives in the shared meta key `bounce-breaker:meta` under our own sub-objects with their own version and migrations; the per-slot game save gets no new fields and no version bump. Achievement counters add up across all slots.
+- **"Unlocked" = unlocked in any slot** (for box rolls, the collection and the Skins screen). Read from the account-wide unlocked-classes list the menu session keeps in meta.
+- **Tutorial box** happens in the first-launch flow through the menu session's hook: we implement `openTutorialBox(done)` (our box opening screen, then `done()`). Tier 3 boxes stay on the run summary as in §2.
+- **Collection** opens from the menu's Skins screen: the menu session draws one tile per class (locked ones black with a lock); tapping an unlocked class calls our `openSkinCollection(classKey)`. No Skins button on the tree screen. We also expose `skinsBadgeCount()` (boxes waiting) for the menu.
+- **Achievements screen**: we build it (`openAchievements()`), so the menu's Achievements item opens it once it lands (coming soon until then).
+- **Old saves / migration**: when the meta has no `skins` block yet, create it from the existing save(s): the tutorial box if any slot has tier ≥ 1, D3 back-pay from the highest slot tier, `bossesBeaten` back-filled the same way, and lifetime stats summed over the slots.

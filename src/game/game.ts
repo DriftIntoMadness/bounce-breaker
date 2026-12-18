@@ -74,7 +74,10 @@ import {
   isNodeUnlocked,
   makeDerived,
   nextNodeCost,
+  NODE_BALL_PIXEL_UNLOCK,
+  NODE_BOMB_PIXEL_UNLOCK,
   NODE_COUNT,
+  NODE_GOLD_PIXEL_UNLOCK,
   NODE_ROOT,
   nodeIndex,
   nodeState,
@@ -381,6 +384,8 @@ export class Game implements HitSink {
   readonly specialFx: SpecialFx = makeSpecialFx();
   /** Free Basic balls spawned by ball pixels this run (also the summon-direction index of the next one). */
   specialBallsSpawned = 0;
+  /** Coins earned this run from gold pixels (their whole coins, × GOLD_COIN_MULT included). Stats for the sim; not saved. */
+  goldCoinsThisRun = 0;
   private blasts: BlastQueue = new BlastQueue(1);
   private readonly spawns = new SpawnQueue(16);
 
@@ -537,7 +542,8 @@ export class Game implements HitSink {
   startRun(): void {
     this.useMap(this.mapIdFor(this.tier));
     this.board.rebuild(this.tier);
-    placeSpecials(this.board, this.tier); // [LOGIC B: specials]
+    placeSpecials(this.board, this.tier, this.derived); // [LOGIC B: specials] shares from the tree (phase 4c §8)
+    this.goldCoinsThisRun = 0;
     this.specialBallsSpawned = 0;
     this.spawns.count = 0;
     this.blasts.clear();
@@ -877,6 +883,7 @@ export class Game implements HitSink {
     board.lastHit[i] = this.gameTime;
     board.markDirty(i);
     this.earn(r.coins);
+    if (board.special[i] === SPECIAL_GOLD) this.goldCoinsThisRun += r.coins;
     let flags = r.removed >= HP_EPSILON ? HIT_DAMAGED : 0;
     if (r.broke) {
       flags |= HIT_BROKE;
@@ -948,6 +955,7 @@ export class Game implements HitSink {
       hp[i] = r.hpAfter;
       board.markDirty(i);
       this.earn(r.coins);
+      if (board.special[i] === SPECIAL_GOLD) this.goldCoinsThisRun += r.coins;
       if (r.broke) this.pixelBroke(i);
     }
   }
@@ -1146,6 +1154,21 @@ export class Game implements HitSink {
     return 'bought';
   }
 
+  /**
+   * Debug (URL `specials=1`, phase 4c preview 3): owns the three special pixel Unlock nodes (at least level 1, Chance
+   * levels kept) and places the special pixels on the current picture now (live pixels only). Returns pixels placed.
+   */
+  debugUnlockSpecials(): number {
+    for (const i of [NODE_GOLD_PIXEL_UNLOCK, NODE_BALL_PIXEL_UNLOCK, NODE_BOMB_PIXEL_UNLOCK]) if (this.tree[i]! < 1) this.tree[i] = 1;
+    this.refreshDerived();
+    placeSpecials(this.board, this.tier, this.derived);
+    const b = this.board;
+    for (let i = 0; i < b.special.length; i++) if (!(b.hp[i]! > 0)) b.special[i] = SPECIAL_NONE;
+    let n = 0;
+    for (let i = 0; i < b.special.length; i++) if (b.special[i] !== SPECIAL_NONE) n++;
+    return n;
+  }
+
   /** Debug (URL `force=<key>`): every Summon spawns this class while it is unlocked; null / unknown = roll. Returns the id set (−1 = roll). */
   setForceClass(cls: string | null): number {
     const c = cls === null ? -1 : classId(cls);
@@ -1205,7 +1228,7 @@ export class Game implements HitSink {
     this.startRun();
     this.useMap(mapId);
     this.board.setTier(this.tier);
-    placeSpecials(this.board, this.tier); // [LOGIC B: specials] recomputed, not saved
+    placeSpecials(this.board, this.tier, this.derived); // [LOGIC B: specials] recomputed (same tree as at run start), not saved
     this.board.loadHp(hp);
   }
 

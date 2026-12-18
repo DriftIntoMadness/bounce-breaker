@@ -578,6 +578,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     game.setTier(params.tier);
     intro = true;
   }
+  // Phase 4c preview 3 debug: ?specials=1 owns the three special pixel Unlock nodes (and places them now).
+  if (new URLSearchParams(search).get('specials') === '1') game.debugUnlockSpecials();
   if (!params.wear) game.setWear(false);
   // ?bank=N sets the skill points, ?coins=N this run's coins (phase 3b).
   if (params.bank !== null) game.setSkillPoints(params.bank);

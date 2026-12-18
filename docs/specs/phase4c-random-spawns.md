@@ -175,3 +175,61 @@ The P-target texts did not change.
 - `game.summonPrice`, `game.spawnChance`, `game.spawnFx` (cls, time; written for paid and free Summon balls, not for minis or ball-pixel balls), `game.forceClass` / `setForceClass(key)`, `BALL_CLASSES[c].rarity`, `RARITIES` as in §4. `classChanceAt(cls, level)` (spawn.ts) gives a class's own chance at a Chance level (tree text uses it).
 - `?force=<key>` is stored for any buyable class and applies only while that class is unlocked (so QA can pass it before buying the unlock in the tree).
 - The class picker row's slot is still reserved by `src/ui/layout.ts` (`chipBasic` / `chipHeavy` rects) and its CSS is still in `src/style.css`: both are for the screens engineer.
+
+## Designer notes (preview 3, 2026-12-18)
+
+Special pixels are unlocked and scaled in the tree (§8). Built as specified; `npm run sim` P1–P8 all pass.
+
+### Final numbers (`src/config/balance.ts`)
+
+| Node | Name | Parent (level) | Reach Level | Max | Cost | Effect |
+|---|---|---|---|---|---|---|
+| `goldPixelUnlock` | Gold Pixels | Coin Value (1) | 1 | 1 | 20 | gold pixels 0.3% of every picture (×10 coins) |
+| `goldPixelChance` | More Gold | Gold Pixels (1) | – | 5 | 60 × 1.6^level (60, 96, 154, 246, 393) | +0.1% per level → 0.8% |
+| `ballPixelUnlock` | Ball Pixels | Extra Ball (1) | 2 | 1 | 50 | ball pixels 0.15% (each drops a free Basic ball) |
+| `ballPixelChance` | More Balls | Ball Pixels (1) | – | 5 | 100 × 1.6^level (100 … 655) | +0.05% per level → 0.4% |
+| `bombPixelUnlock` | Bomb Pixels | Bomb (1) | 3 | 1 | 100 | bomb pixels 0.5% (blast their 8 neighbours) |
+| `bombPixelChance` | More Bombs | Bomb Pixels (1) | – | 5 | 150 × 1.6^level (150 … 983) | +0.2% per level → 1.5% |
+
+- Count per kind = 0 while locked, else max(1, round(share × the picture's pixels)); the tutorial follows the same rule (so a fresh save has none anywhere). A "More" level without its Unlock gives nothing (a hand-edited save cannot leak specials).
+- Placement: same (map, tier) hash as before, lowest hashes → ball, then gold, then bomb pixels; the counts come from `game.derived` (`ballPixelShare` / `goldPixelShare` / `bombPixelShare`). Recomputed at run start and after a load. The tree can only be bought on the summary, so a reload mid-run gives the same cells as the run start. Allocation-free per step (placement runs only at run start / load).
+- Ball pixels hang under Extra Ball (free balls), not Toughness. Side effect: the Coins branch is now 2 columns wide (Cheaper Balls and Gold Pixels under Coin Value) and moved to its own row under the Ball branch.
+- Save: no version bump. The tree is saved by node id; missing ids load as 0, so old saves start with all three kinds locked and are granted nothing (unit test).
+- Tutorial points 32 → 40 (`TUTORIAL_POINTS`): tier 1 lost its 3–5 free ball pixels and 1 gold pixel and took 48–54 s (P2 asks 35–50 s for the bot).
+- Debug: `?specials=1` owns the three Unlocks (Chance levels kept) and places the pixels at once (`game.debugUnlockSpecials()`); `e2e/fx.spec.ts` uses it.
+- Tree text: Unlock "Gold pixels appear on every map (0.3% of the picture): ×10 coins", "More" nodes "Gold pixels 0.3% → 0.4% of the picture" (max: "Gold pixels 0.8% of the picture"). Names and lines are provisional for the writer (`src/text/strings.ts`): "More Ball Pixels" / "More Bomb Pixels" did not fit a tree node at 360 px, hence "More Balls" / "More Bombs".
+
+### Cost tuning (what I tried)
+
+| Try | Unlocks | "More" nodes | Tutorial pts | Result |
+|---|---|---|---|---|
+| 1 | 20 / 150 / 300 | 40 / 120 / 200 × 1.8 | 32 | P2 FAIL (tier 1 48–54 s); tier 30 52–60 min |
+| 2 | 20 / 80 / 150 | 40 / 80 / 120 × 1.8 | 60 | P3 FAIL (tier 1 36–41 s, now faster than tiers 7–9) |
+| 3 | 20 / 50 / 100 | 40 / 80 / 120 × 1.5 | 45 | P3 FAIL on one seed (T7–9 median 40 = T1 40) |
+| 4 | same + Power growth 1.125 → 1.12 | | 45 | P5 FAIL (tier 30 at 33–35 min): Power is the late game's lever, left alone |
+| 5 | 20 / 50 / 100 | 25 / 40 / 60 × 1.5 | 45 | P3 FAIL (T7–9 median 43–48 s): the cheapest-first bot spends early points on "More" nodes instead of Power |
+| **final** | **20 / 50 / 100** | **60 / 100 / 150 × 1.6** | **40** | **all pass** |
+
+Lesson: at these small shares the "More" nodes are worth less than Power per point early, so they must not be the cheapest thing in the tree before tier ~6. The Unlocks are cheap (the "wow" of new pixels on the map), the "More" nodes are a mid-game buy.
+
+### Sim, before / after (seeds 1–5)
+
+| | Before (preview 1, specials free) | After (preview 3) |
+|---|---|---|
+| P1 tutorial bot / lazy | 0:06–0:07 / 0:39 | 0:07–0:08 / 0:40 |
+| P2 tier 1 | W 43–49 s | W 39–43 s |
+| P3 tiers 1–9 | 1.00 runs/tier, 23–49 s, T7–9 med 33–38 | 1.00 runs/tier, 23–56 s, T7–9 med 36–39 (< T1 39–43) |
+| P4 first fail | 12 (all seeds) | 12 (all seeds) |
+| P5 tier 30 / runs 13–30 | 50:02–51:17 / 1.78–1.83 | 53:02–57:16 / 1.78–1.83 |
+| P6 runs 31–40 / tier 33 | 5.9–6.4 / 74–78 min | 5.5–6.7 / 78–85 min |
+| P7 runs 30–180 s | 96–97% | 96–97% (min 23 s) |
+| P8 fails followed by a purchase | 39–41 of 57–61, streak ≤ 3 | 39–43 of 56–60, streak ≤ 2 |
+| Gold share of run coins, tier 10 / 20 / 30 | ~3–6% (phase 4 note) | 6.0% / 6.8–7.5% / 5.8–6.1% |
+| Free balls from ball pixels per run, tier 5 / 10 / 20 / 30 | ~1 (phase 4 note) | 0.3 / 1.7 / 4.0 / 3.5–4.2 |
+| Special nodes bought by the tree bot | – | Gold Pixels after tier 2 (~1:30), Ball Pixels after tier 5 (~3:00), Bomb Pixels after tier 8 (~5:00); More Gold / Balls / Bombs maxed after tiers 12 / 12 / 13 (11–18 min) |
+
+### Player check (5 minutes on a bus)
+
+- The first tree visit (40 points) can already buy Coin Value 1 + Gold Pixels (26): the first special pixel appears on the second map in the first 2 minutes. Ball pixels arrive around minute 3, bomb pixels around minute 5: one new "toy" on the map every couple of minutes, between the class unlocks.
+- Quit risk: tiers 10–12 got ~10 s slower (64–78 s with the ×3 speed-up) and tier 30 arrives 3–6 min later than before. Still inside every target; watch whether the owner feels the Level 4 wall more.
+- Quit risk (small): a player who spends the first points on Gold Pixels instead of Power plays tier 1 a bit slower; it is still one run.

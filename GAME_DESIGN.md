@@ -55,7 +55,7 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 - **Tier** is one global number: tier 0 = the heart tutorial (`p0`), then tiers 1, 2, 3, … Each map owns 3 consecutive tiers and is one **Level**: Level 1 = Gift (tiers 1–3), Level 2 = Flower (4–6), then Panda, Car, Picture, Snowglobe, Monitor, Strawberry, Duck, Dinosaur, Sunflower, Burger & fries, Mouth, Skull, Penguin, Guitar (Level 16 = tiers 46–48). Shown as "Level 1 - Gift - Tier 2" (tutorial: "Tutorial"). After tier 48 the maps loop and the Level number keeps counting (Level 17 - Gift - Tier 1) with ever higher HP. The potion is no longer played.
 - You always play your highest unlocked tier; there is no map choice (a failed run on your tier always pays at least as well as replaying an easier one).
 - **Tier HP**: every map gets the same total HP at the same tier, so difficulty does not depend on how big the art is. Total HP = 900 × 2.1^(T−1) up to tier 30 (phase 4b: was 2.0), then ×1.75 per tier, and Tier 3 of each level is a **boss**: from Level 4 on its HP is multiplied by 1 + 1.5 × 0.7^(L − 4) (×2.5 at tier 12, ×2.05 at 15, … ×1.15 at 30, fading toward ×1; phase 4b: decay 0.75 → 0.7; phase 3b: lowered from a ×4 peak so the tier after a boss is not a 15-s victory lap); before Level 4 there is no boss extra. The player's lead over the tier HP shrinks as tiers climb, so a shrinking boss extra keeps each boss at about one or two failed runs, with the first real wall at tier 12 (Level 4 boss). Tiers above 1000 are clamped (keeps HP a finite number). Each pixel gets a share in proportion to its palette HP. Tier 0 uses plain palette HP. HP is never shown.
-- The tutorial (tier 0) cannot be lost: its balls wear out after only 20 bounces (the lesson; phase 4b: 12 → 20; balls do not wear during the opening), and when you would be out of balls and coins you get a free ball. It is cleared in about 5 s by the bot (36 s with the free ball only) and pays 32 skill points (phase 4b: 25) for the first tree upgrades.
+- The tutorial (tier 0) cannot be lost: its balls wear out after only 20 bounces (the lesson; phase 4b: 12 → 20; balls do not wear during the opening), and when you would be out of balls and coins you get a free ball. It is cleared in about 5 s by the bot (36 s with the free ball only) and pays 40 skill points (phase 4b: 25, 4c: 32, preview 3: 40) for the first tree upgrades.
 
 ## Weaker opening and First Break (phase 4b)
 
@@ -144,6 +144,12 @@ Values (phase 3b, costs in skill points; tuned in `src/config/balance.ts`). Skil
 | Splitter / Midas Unlock | unlocks the class | 100 / 200 | – | 1 | Coin Value 1 + Reach Level 5 / 7 |
 | Class upgrades (2 per class) | see the class table | 30–250 | 1–1.8 | 1–10 | its Unlock |
 | Bouncy / Burning / Drill / Splitter / Seeker / Midas / Explosive / Heavy Chance (phase 4c) | that class's spawn chance +1% (uncommon, rare) or +0.5% (epic, legendary) | 30 / 60 / 90 / 120 / 150 / 180 / 240 / 300 | 1.6 | 7 / 7 / 7 / 4 / 4 / 4 / 6 / 4 | its Unlock |
+| Gold Pixels (phase 4c preview 3) | gold pixels appear: 0.3% of every picture | 20 | – | 1 | Coin Value 1 + Reach Level 1 |
+| More Gold | gold pixels 0.3% → 0.8% of the picture (+0.1% per level) | 60 | 1.6 | 5 | Gold Pixels |
+| Ball Pixels | ball pixels appear: 0.15% of every picture | 50 | – | 1 | Extra Ball 1 + Reach Level 2 |
+| More Balls | ball pixels 0.15% → 0.4% (+0.05% per level) | 100 | 1.6 | 5 | Ball Pixels |
+| Bomb Pixels | bomb pixels appear: 0.5% of every picture | 100 | – | 1 | Bomb 1 + Reach Level 3 |
+| More Bombs | bomb pixels 0.5% → 1.5% (+0.2% per level) | 150 | 1.6 | 5 | Bomb Pixels |
 
 Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.3) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Phase 4c: Heavy is a Level 9 legendary now, so Toughness, Speed and Cheaper Balls got cheaper growths (1.45 / 1.45 / 1.35) and arrive by tiers 5–10 instead; that keeps tiers 4–9 getting faster without Heavy.
 
@@ -162,7 +168,7 @@ Rule for future classes: every class gets one unlock node and 1–3 nodes that m
 - **Coins are per run** (phase 3b): every run starts with 0 coins (`RUN_START_COINS`); coins earned go in at once and only buy balls. A run in progress is saved with its coins.
 - **Skill points** (phase 3b): saved, never reset (only Reset progress). Paid once at the end of every run (win, fail or End run), shown on the run summary:
   - Tier T ≥ 1: max(1, round(120 × (HP(T) / boss(T) / 900)^0.46 × (p / 100)^1.5 × (1.5 if cleared))), p = % of pixels broken, boss(T) = the boss HP multiplier (a boss pays like a normal tier of its number, so its extra HP is not extra pay). That is ×1.41 per tier; a fail at 50% pays 35% of a 100% run, a clear 1.5×. Examples (phase 4c): tier 1 clear 180, tier 10 clear 3,884, tier 12 boss fails 2.4k–3.4k, tier 20 clear 118k, tier 30 clear 3.6M. (Phase 4c raised the base 82 → 120 and lowered the exponent 0.48 → 0.46: more points early, about the same late.)
-  - Tutorial clear: 25 points (the first few nodes cost 4–8).
+  - Tutorial clear: 40 points (`TUTORIAL_POINTS`; the first few nodes cost 4–8, Coin Value 1 + Gold Pixels 26).
   - No farming: a lower tier always pays less than the same result one tier up (and the next run is always the highest unlocked tier).
 - **Win**: when the last pixel breaks (no coin clear bonus since phase 3b: coins reset at the next run, so the clear pays skill points ×1.5 instead), the banner "Tier T cleared!" shows for 2.5 s, then the run summary; the next tier unlocks.
 - **Fail**: the run fails when no ball is alive, no free ball is left, your coins cannot pay for the next ball, and no bomb is flying (a ready Bomb fires at once instead). Never during collapse or a clear banner. Banner "Out of balls!" for 1.5 s, then the run summary. The tier stays. The tutorial cannot fail (free ball instead).
@@ -174,13 +180,19 @@ Rule for future classes: every class gets one unlock node and 1–3 nodes that m
 - No offline earnings: the game simply stops while closed and continues where it was (a run in progress is saved).
 - Temporary "+100T (test)" button at the top adds 100 trillion coins to the run and a large number of skill points (removed before release).
 
-## Special pixels (phase 4)
+## Special pixels (phase 4; unlocked in the tree since phase 4c preview 3)
 
-Placed by a hash of (map, tier) on solid pixels at least 2 cells from the start (same every time; not saved).
+Owner (2026-12-18): every special pixel kind is unlocked and scaled through the skill tree, with low shares ("it should not overwhelm the whole map"). **No special pixels on any map, the tutorial included, until that kind's Unlock node is bought.** Each kind has an Unlock node and a "more of them" node (5 levels) that raises the share of a picture's pixels of that kind. An unlocked kind always gets at least 1 pixel per picture: count = max(1, round(share × pixels)). All three at max ≈ 2.7% of a picture.
 
-- **Ball pixel** (3–5 per picture, tutorial 1): breaking it spawns one free Basic ball there. Counts toward the 300 maximum, not toward the price. About 1 spawned per run in the sim.
-- **Gold pixel** (0.5% of pixels, at least 1; tutorial 1): 10× coins. 3–6% of run coins in the sim: a surprise, never the main income.
-- **Bomb pixel** (1% of pixels, from Level 2): when broken, deals the breaking hit's damage to its 8 neighbours (chains into other bomb pixels).
+Placed by a hash of (map, tier) on solid pixels off the outer ring and at least 3 cells (Chebyshev > 2) from the start; the counts come from the tree. Recomputed at every run start and after a reload (not saved; the tree only changes between runs, so a reload gives the same cells). Never the game Rng.
+
+| Kind | Effect | Unlock (parent, Level, cost) | Share at Unlock → max | "More" node (cost 1.6^level) |
+|---|---|---|---|---|
+| **Gold pixel** | 10× coins | Gold Pixels (Coin Value 1, Level 1, 20) | 0.3% → 0.8% | More Gold (60) |
+| **Ball pixel** | breaking it spawns one free Basic ball there; counts toward the 300 maximum, not toward the price | Ball Pixels (Extra Ball 1, Level 2, 50) | 0.15% → 0.4% | More Balls (100) |
+| **Bomb pixel** | when broken, deals the breaking hit's damage to its 8 neighbours (chains into other bomb pixels) | Bomb Pixels (Bomb 1, Level 3, 100) | 0.5% → 1.5% | More Bombs (150) |
+
+In the sim (tree bot, cheapest first) Gold Pixels is bought after tier 2 (~1:30), Ball Pixels after tier 5 (~3:00), Bomb Pixels after tier 8 (~5:00); every "More" node is maxed by tiers 12–13 (11–18 min). Gold pixels then pay 6–7.5% of run coins (tiers 10–30): a surprise, never the main income. Ball pixels drop 0.3 free balls per run around tier 5, ~1.7 around tier 10 and ~4 from tier 20. Old saves start with all three locked (nothing granted). Debug: `?specials=1` owns the three Unlocks.
 
 ## Critical hits (phase 4)
 
@@ -190,7 +202,7 @@ Every direct ball hit rolls a crit: Crit Chance 0.1% at level 1 → 1% at level 
 
 `npm run sim` plays the real game logic headless for seeds 1 to 5 from a fresh save, until 150 real minutes or tier 41. All times are **real** time: each game step counts 1/autoSpeed (the ×3/×5 speed-up), plus 4 s per run for the summary and tree.
 
-**Run bot** (phase 3b, `src/game/bot.ts`), every 0.5 s of game time: tap Summon while affordable (free balls first; phase 4c: each paid summon rolls its class like a player's), at most 10 per tick; then launch the Bomb if ready. Coins are per run, so it spends freely; it never buys during the collapse (with balls alive) or the win banner and never ends a run early. **Tree bot**, after every run: buy the cheapest available node with skill points (Chance nodes included) until nothing is affordable, then Next tier / Try again. The sim also prints, per seed, the Basic share of rolled summons around tiers 10 / 20 / 30 and the spawn count per class. A **lazy** scenario plays the tutorial tapping Summon only when no ball is alive.
+**Run bot** (phase 3b, `src/game/bot.ts`), every 0.5 s of game time: tap Summon while affordable (free balls first; phase 4c: each paid summon rolls its class like a player's), at most 10 per tick; then launch the Bomb if ready. Coins are per run, so it spends freely; it never buys during the collapse (with balls alive) or the win banner and never ends a run early. **Tree bot**, after every run: buy the cheapest available node with skill points (Chance and special pixel nodes included) until nothing is affordable, then Next tier / Try again. The sim also prints, per seed, the Basic share of rolled summons around tiers 10 / 20 / 30, the spawn count per class, the share of run coins from gold pixels around tiers 10 / 20 / 30, free balls from ball pixels per run, and when each special pixel node was first bought and maxed. A **lazy** scenario plays the tutorial tapping Summon only when no ball is alive.
 
 | # | Target |
 |---|---|
@@ -203,7 +215,9 @@ Every direct ball hit rolls a crit: Crit Chance 0.1% at level 1 → 1% at level 
 | P7 | No run outside the tutorial shorter than 20 s; at least 80% of runs 30–180 s and 95% at most 300 s |
 | P8 | At least 50% of failed runs are followed by at least one tree purchase; never 5 failed runs in a row without one (a fail always pays skill points, but late in the game one fail is not always enough for a node) |
 
-Real sim (2026-12-18, phase 4c random spawns: one price per summon 4 × 1.11^n, rarity unlocks L2–L9, class strengths retuned, skill points 120 × HP^0.46, cheaper Toughness / Speed / Cheaper Balls): tutorial 0:05, lazy 0:36; tier 1 won first try in 42–47 s; tiers 2–9 one run each in 20–47 s (tiers 7–9 median 34–37 s: faster than tier 1); **first fail at tier 12 in every seed** (boss, 3 runs); tier 30 at 48:54–50:48; tiers 13–30 1.78–1.89 runs per tier; tiers 31–40 5.9–6.1 runs per tier, tier 33 at 74–77 min; runs min 20 / median 93 / max 180 s, 94–96% in 30–180 s; 81% reach ×3; ~67% of fails followed by a purchase, longest no-purchase streak 3. Basic share of rolled summons: ~65–70% at tier 10, ~29–34% at tier 20, ~22–23% at tier 30. Paid spawns per seed (150 min): about 4,100 Basic, 2,100–2,300 each uncommon, 1,050–1,150 each rare, ~650 Explosive, ~350 Heavy. All P1–P8 pass; the targets did not change.
+Real sim (2026-12-18, phase 4c preview 3: special pixels unlocked in the tree, tutorial pays 40 points): tutorial 0:07–0:08, lazy 0:40; tier 1 won first try in 39–43 s; tiers 2–9 one run each in 23–56 s (tiers 7–9 median 36–39 s: faster than tier 1); **first fail at tier 12 in every seed**; tier 30 at 53:02–57:16; tiers 13–30 1.78–1.83 runs per tier; tiers 31–40 5.5–6.7 runs per tier, tier 33 at 78–85 min; runs min 23 / median 95 / max 165 s, 96–97% in 30–180 s; 83% reach ×3; ~70% of fails followed by a purchase, longest no-purchase streak 2. Gold pixels 6.0% / 6.8–7.5% / 5.8–6.1% of run coins at tiers 10 / 20 / 30. All P1–P8 pass; the targets did not change.
+
+Previous (phase 4c random spawns: one price per summon 4 × 1.11^n, rarity unlocks L2–L9, class strengths retuned, skill points 120 × HP^0.46, cheaper Toughness / Speed / Cheaper Balls): tutorial 0:05, lazy 0:36; tier 1 won first try in 42–47 s; tiers 2–9 one run each in 20–47 s (tiers 7–9 median 34–37 s: faster than tier 1); **first fail at tier 12 in every seed** (boss, 3 runs); tier 30 at 48:54–50:48; tiers 13–30 1.78–1.89 runs per tier; tiers 31–40 5.9–6.1 runs per tier, tier 33 at 74–77 min; runs min 20 / median 93 / max 180 s, 94–96% in 30–180 s; 81% reach ×3; ~67% of fails followed by a purchase, longest no-purchase streak 3. Basic share of rolled summons: ~65–70% at tier 10, ~29–34% at tier 20, ~22–23% at tier 30. Paid spawns per seed (150 min): about 4,100 Basic, 2,100–2,300 each uncommon, 1,050–1,150 each rare, ~650 Explosive, ~350 Heavy. All P1–P8 pass; the targets did not change.
 
 Previous (phase 4b: weaker opening, First Break, Bomb starts on a full recharge, ball ladder 4 × 1.12^n, tier HP ×2.1, collapse 2 s): tutorial 0:05, lazy 0:36; tier 1 won first try in 37–40 s; tiers 2–9 one run each in 21–35 s (tiers 7–9 median 24–26 s: faster than tier 1); **first fail at tier 12 in every seed**; tier 30 at 48–51 min; tiers 13–30 1.78–1.83 runs per tier; tiers 31–40 about 6 runs per tier, tier 33 at 69–70 min; runs min 21 / median 89 / max 137 s, 92–95% in 30–180 s; 82% reach ×3; ~70% of fails followed by a purchase, longest no-purchase streak 3. All P1–P8 pass.
 

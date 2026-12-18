@@ -190,6 +190,13 @@ export const STR = {
     midasChance: 'Midas Chance',
     explosiveChance: 'Explosive Chance',
     heavyChance: 'Heavy Chance',
+    // Phase 4c preview 3: special pixels
+    goldPixelUnlock: 'Gold Pixels',
+    goldPixelChance: 'More Gold',
+    ballPixelUnlock: 'Ball Pixels',
+    ballPixelChance: 'More Balls',
+    bombPixelUnlock: 'Bomb Pixels',
+    bombPixelChance: 'More Bombs',
   } satisfies Record<TreeNodeId, string>,
 
   /** Effect lines; numbers come in formatted (treeText.ts). */
@@ -248,7 +255,24 @@ export const STR = {
       midasChance: 'Midas spawn chance',
       explosiveChance: 'Explosive spawn chance',
       heavyChance: 'Heavy spawn chance',
+      // Phase 4c preview 3: share of a picture's pixels ("Gold pixels 0.3% → 0.4% of the picture")
+      goldPixelChance: 'Gold pixels',
+      ballPixelChance: 'Ball pixels',
+      bombPixelChance: 'Bomb pixels',
     } satisfies Partial<Record<TreeNodeId, string>>,
+    /** Phase 4c preview 3: appended to the special pixel share lines ("Gold pixels 0.3% → 0.4% of the picture"). */
+    ofPicture: ' of the picture',
+    /** Phase 4c preview 3: Unlock lines of the special pixels (share = "0.3%"). */
+    specialUnlock: {
+      goldPixelUnlock: (share: string): string => `Gold pixels appear on every map (${share} of the picture): ×10 coins`,
+      ballPixelUnlock: (share: string): string => `Ball pixels appear on every map (${share} of the picture): each drops a free ball`,
+      bombPixelUnlock: (share: string): string => `Bomb pixels appear on every map (${share} of the picture): they blast their neighbours`,
+    },
+    specialUnlocked: {
+      goldPixelUnlock: 'Gold pixels unlocked',
+      ballPixelUnlock: 'Ball pixels unlocked',
+      bombPixelUnlock: 'Bomb pixels unlocked',
+    },
     /** Units of the phase 4 stats (numbers come in formatted). */
     pct: (n: string): string => `${n}%`,
     times: (n: string): string => `×${n}`,

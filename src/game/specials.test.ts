@@ -3,14 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   GOLD_COIN_MULT,
   MAX_BALLS,
-  SPECIAL_BALL_MAX,
-  SPECIAL_BALL_MIN,
-  SPECIAL_BOMB_FRACTION,
-  SPECIAL_GOLD_FRACTION,
-  SPECIAL_GOLD_MIN,
+  SPECIAL_CHANCE_LEVELS,
+  SPECIAL_MIN_COUNT,
+  SPECIAL_SHARE,
   SPECIAL_START_CLEAR,
-  TUTORIAL_SPECIAL_BALLS,
-  TUTORIAL_SPECIAL_GOLD,
+  TREE_NODES,
 } from '../config/balance';
 import { Board } from './board';
 import { botTurn, makeBotAction } from './bot';
@@ -21,6 +18,9 @@ import { applySave, parseSave, saveToJson } from './save';
 import {
   BlastQueue,
   placeSpecials,
+  specialCount,
+  specialCounts,
+  type SpecialShares,
   SPECIAL_BALL,
   SPECIAL_BOMB,
   SPECIAL_FX_CAPACITY,
@@ -29,6 +29,7 @@ import {
   specialCandidate,
 } from './specials';
 import { makeGame } from './testing';
+import { computeDerived, freshTreeLevels, makeDerived, nodeIndex } from './tree';
 
 const all = loadLevelPictures();
 
@@ -56,47 +57,124 @@ function blockGame(hp = 10): Game {
   return g;
 }
 
+/** Derived stats (shares) for the given tree levels by node id. */
+function sharesFor(levels: Record<string, number>): SpecialShares {
+  const t = freshTreeLevels();
+  for (const [id, lv] of Object.entries(levels)) t[nodeIndex(id)] = lv;
+  return computeDerived(t, makeDerived());
+}
+const LOCKED = sharesFor({});
+const BASE = sharesFor({ goldPixelUnlock: 1, ballPixelUnlock: 1, bombPixelUnlock: 1 });
+const MAX = sharesFor({
+  goldPixelUnlock: 1,
+  ballPixelUnlock: 1,
+  bombPixelUnlock: 1,
+  goldPixelChance: SPECIAL_CHANCE_LEVELS,
+  ballPixelChance: SPECIAL_CHANCE_LEVELS,
+  bombPixelChance: SPECIAL_CHANCE_LEVELS,
+});
+
+/** Sets tree levels on a game (by id) and refreshes its derived stats. */
+function setLevels(g: Game, levels: Record<string, number>): void {
+  for (const [id, lv] of Object.entries(levels)) g.tree[nodeIndex(id)] = lv;
+  g.refreshDerived();
+}
+const ALL_UNLOCKED = { goldPixelUnlock: 1, ballPixelUnlock: 1, bombPixelUnlock: 1 };
+
+describe('counts per tree level (phase 4c §8)', () => {
+  it('shares: 0 while locked; base at Unlock; + perLevel per Chance level; max = gold 0.8%, ball 0.4%, bomb 1.5%', () => {
+    expect([LOCKED.goldPixelShare, LOCKED.ballPixelShare, LOCKED.bombPixelShare]).toEqual([0, 0, 0]);
+    // A Chance level without the Unlock gives nothing (cannot happen in play; a bad save must not leak specials).
+    const chanceOnly = sharesFor({ goldPixelChance: 3, ballPixelChance: 3, bombPixelChance: 3 });
+    expect([chanceOnly.goldPixelShare, chanceOnly.ballPixelShare, chanceOnly.bombPixelShare]).toEqual([0, 0, 0]);
+    expect([BASE.goldPixelShare, BASE.ballPixelShare, BASE.bombPixelShare]).toEqual([0.003, 0.0015, 0.005]);
+    expect(sharesFor({ goldPixelUnlock: 1, goldPixelChance: 1 }).goldPixelShare).toBe(0.004);
+    expect(sharesFor({ ballPixelUnlock: 1, ballPixelChance: 1 }).ballPixelShare).toBe(0.002);
+    expect(sharesFor({ bombPixelUnlock: 1, bombPixelChance: 1 }).bombPixelShare).toBe(0.007);
+    expect([MAX.goldPixelShare, MAX.ballPixelShare, MAX.bombPixelShare]).toEqual([0.008, 0.004, 0.015]);
+    expect(SPECIAL_SHARE.gold.base + SPECIAL_SHARE.gold.perLevel * SPECIAL_CHANCE_LEVELS).toBeCloseTo(0.008, 12);
+  });
+
+  it('the six nodes: Unlocks under Coin Value / Extra Ball / Bomb at Levels 1 / 2 / 3, Chance nodes 5 levels', () => {
+    const def = (id: string) => TREE_NODES.find((n) => n.id === id)!;
+    expect([def('goldPixelUnlock').parent, def('goldPixelUnlock').minLevel, def('goldPixelUnlock').max]).toEqual(['coinValue', 1, 1]);
+    expect([def('ballPixelUnlock').parent, def('ballPixelUnlock').minLevel, def('ballPixelUnlock').max]).toEqual(['extraBall', 2, 1]);
+    expect([def('bombPixelUnlock').parent, def('bombPixelUnlock').minLevel, def('bombPixelUnlock').max]).toEqual(['bombUnlock', 3, 1]);
+    for (const k of ['gold', 'ball', 'bomb']) {
+      expect(def(`${k}PixelChance`).parent).toBe(`${k}PixelUnlock`);
+      expect(def(`${k}PixelChance`).max).toBe(5);
+    }
+  });
+
+  it('specialCount: 0 when locked, at least 1 when unlocked, else round(share × pixels)', () => {
+    expect(specialCount(0, 5000)).toBe(0);
+    expect(specialCount(0.0015, 100)).toBe(SPECIAL_MIN_COUNT);
+    expect(specialCount(0.003, 2000)).toBe(6);
+    expect(specialCount(0.015, 2000)).toBe(30);
+    expect(specialCount(0.003, 0)).toBe(0);
+  });
+
+  it('every picture, tutorial included: none while locked; ≥ 1 of each at base; counts grow with the Chance levels', () => {
+    for (const pic of all) {
+      const b = new Board(pic);
+      for (const tier of pic.id === 'p0' ? [0] : [1, 4, 7, 30]) {
+        expect(placeSpecials(b, tier, LOCKED)).toBe(0);
+        expect(countKinds(b)).toEqual([0, 0, 0]);
+        placeSpecials(b, tier, BASE);
+        const base = countKinds(b);
+        const want = specialCounts(pic.pixelCount, BASE, { ball: 0, gold: 0, bomb: 0 });
+        expect(base).toEqual([want.ball, want.gold, want.bomb]);
+        for (const n of base) expect(n).toBeGreaterThanOrEqual(1);
+        placeSpecials(b, tier, MAX);
+        const max = countKinds(b);
+        const wantMax = specialCounts(pic.pixelCount, MAX, { ball: 0, gold: 0, bomb: 0 });
+        expect(max).toEqual([wantMax.ball, wantMax.gold, wantMax.bomb]);
+        for (let k = 0; k < 3; k++) expect(max[k]).toBeGreaterThanOrEqual(base[k]!);
+        // all three at max stay a small share of the picture (≈ 2.7%, + the 1-pixel minimums on tiny pictures)
+        expect(max[0]! + max[1]! + max[2]!).toBeLessThanOrEqual(Math.max(3, Math.ceil(0.028 * pic.pixelCount)));
+      }
+    }
+  });
+
+  it('only the unlocked kinds appear', () => {
+    const pic = all.find((p) => p.id !== 'p0')!;
+    const b = new Board(pic);
+    placeSpecials(b, 1, sharesFor({ goldPixelUnlock: 1 }));
+    const [ball, gold, bomb] = countKinds(b);
+    expect([ball, bomb]).toEqual([0, 0]);
+    expect(gold).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('placement', () => {
-  it('is deterministic per (mapId, tier) and independent of the game state', () => {
+  it('is deterministic per (mapId, tier, tree levels) and independent of the game state', () => {
     for (const pic of all) {
       const a = new Board(pic);
       const b = new Board(pic);
       for (const tier of [0, 1, 4, 7, 30]) {
-        placeSpecials(a, tier);
-        placeSpecials(b, tier);
-        expect(Array.from(a.special)).toEqual(Array.from(b.special));
+        for (const sh of [BASE, MAX]) {
+          placeSpecials(a, tier, sh);
+          placeSpecials(b, tier, sh);
+          expect(Array.from(a.special)).toEqual(Array.from(b.special));
+        }
       }
     }
     const b = new Board(all[1]!);
-    placeSpecials(b, 1);
+    placeSpecials(b, 1, BASE);
     const t1 = Array.from(b.special);
-    placeSpecials(b, 2);
+    placeSpecials(b, 2, BASE);
     expect(Array.from(b.special)).not.toEqual(t1);
-  });
-
-  it('counts: tutorial 1 ball + 1 gold; tier ≥ 1 ball 3–5, gold ≈ 0.5% (≥ 1), bomb pixels only from Level 2', () => {
-    const tut = new Board(all.find((p) => p.id === 'p0')!);
-    placeSpecials(tut, 0);
-    expect(countKinds(tut)).toEqual([TUTORIAL_SPECIAL_BALLS, TUTORIAL_SPECIAL_GOLD, 0]);
-    for (const pic of all) {
-      if (pic.id === 'p0') continue;
-      const b = new Board(pic);
-      placeSpecials(b, 1);
-      const [ball, gold, bomb] = countKinds(b);
-      expect(ball).toBeGreaterThanOrEqual(SPECIAL_BALL_MIN);
-      expect(ball).toBeLessThanOrEqual(SPECIAL_BALL_MAX);
-      expect(gold).toBe(Math.max(SPECIAL_GOLD_MIN, Math.round(SPECIAL_GOLD_FRACTION * pic.pixelCount)));
-      expect(bomb).toBe(0);
-      placeSpecials(b, 4); // Level 2
-      expect(countKinds(b)[2]).toBe(Math.round(SPECIAL_BOMB_FRACTION * pic.pixelCount));
-    }
+    placeSpecials(b, 1, MAX);
+    expect(Array.from(b.special)).not.toEqual(t1);
+    placeSpecials(b, 1, BASE);
+    expect(Array.from(b.special)).toEqual(t1);
   });
 
   it('only on pixels, never on the outer ring, never near the start cell', () => {
     for (const pic of all) {
       const b = new Board(pic);
       for (const tier of [0, 4, 31]) {
-        placeSpecials(b, tier);
+        placeSpecials(b, tier, MAX);
         for (let i = 0; i < b.special.length; i++) {
           if (b.special[i] === SPECIAL_NONE) continue;
           const c = i % b.width;
@@ -109,9 +187,18 @@ describe('placement', () => {
     }
   });
 
-  it('every run start places them; a reload of a run in progress recomputes them (broken ones stay gone)', () => {
+  it('a fresh game (no unlocks) has no special pixels, tutorial and tier 4 alike', () => {
+    const g = new Game(all);
+    expect(g.tier).toBe(0);
+    expect(g.board.special.every((k) => k === SPECIAL_NONE)).toBe(true);
+    g.setTier(4);
+    expect(g.board.special.every((k) => k === SPECIAL_NONE)).toBe(true);
+  });
+
+  it('every run start places them from the tree; a reload of a run in progress recomputes them (broken ones stay gone)', () => {
     const g = new Game(all);
     g.setWeakOpening(false);
+    setLevels(g, { ...ALL_UNLOCKED, goldPixelChance: 2 });
     g.setTier(4);
     const placed = Array.from(g.board.special);
     expect(placed.some((k) => k !== SPECIAL_NONE)).toBe(true);
@@ -126,9 +213,43 @@ describe('placement', () => {
     for (let k = 0; k < placed.length; k++) if (k !== i && h.board.hp[k]! > 0) expect(h.board.special[k]).toBe(placed[k]);
   });
 
+  it('old saves (no special nodes in the tree) load with all three kinds locked; nothing granted', () => {
+    const g = new Game(all);
+    setLevels(g, ALL_UNLOCKED);
+    g.setTier(10);
+    const json = JSON.parse(saveToJson(g, 0)) as { tree: Record<string, number> };
+    for (const id of Object.keys(json.tree)) if (/Pixel/.test(id)) delete json.tree[id];
+    const h = new Game(all);
+    applySave(h, parseSave(JSON.stringify(json)).data!);
+    expect(h.tier).toBe(10);
+    for (const id of ['goldPixelUnlock', 'goldPixelChance', 'ballPixelUnlock', 'ballPixelChance', 'bombPixelUnlock', 'bombPixelChance']) {
+      expect(h.tree[nodeIndex(id)]).toBe(0);
+    }
+    expect([h.derived.goldPixelShare, h.derived.ballPixelShare, h.derived.bombPixelShare]).toEqual([0, 0, 0]);
+    expect(h.board.special.every((k) => k === SPECIAL_NONE)).toBe(true);
+    // and a save with the nodes keeps them
+    const k = new Game(all);
+    applySave(k, parseSave(saveToJson(g, 0)).data!);
+    expect(k.tree[nodeIndex('bombPixelUnlock')]).toBe(1);
+    expect(k.board.special.some((x) => x !== SPECIAL_NONE)).toBe(true);
+  });
+
+  it('debugUnlockSpecials (?specials=1) owns the three Unlocks and places them on the live pixels now', () => {
+    const g = new Game(all);
+    g.setTier(4);
+    expect(g.board.special.every((k) => k === SPECIAL_NONE)).toBe(true);
+    const n = g.debugUnlockSpecials();
+    expect(n).toBeGreaterThan(0);
+    expect(countKinds(g.board).every((k) => k >= 1)).toBe(true);
+    for (const id of ['goldPixelUnlock', 'ballPixelUnlock', 'bombPixelUnlock']) expect(g.tree[nodeIndex(id)]).toBe(1);
+    g.setTier(4); // and every later run start places them too
+    expect(countKinds(g.board).every((k) => k >= 1)).toBe(true);
+  });
+
   it('the bots and sim stay deterministic with specials (same seed, same result)', () => {
     const run = (): number[] => {
       const g = new Game(all);
+      setLevels(g, ALL_UNLOCKED);
       g.setTier(4);
       const a = makeBotAction();
       let t = 0;

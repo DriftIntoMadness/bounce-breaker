@@ -42,6 +42,8 @@ import {
   HEAVY_IMPACT_PER_LEVEL,
   HEAVY_SPEED_MULT,
   POWER_MULT_PER_LEVEL,
+  SPECIAL_SHARE,
+  type SpecialShareDef,
   SPEED_PER_LEVEL,
   TOUGHNESS_PER_LEVEL,
   TREE_NODES,
@@ -103,6 +105,13 @@ export const NODE_MIDAS_UNLOCK = idx('midasUnlock');
 export const NODE_MIDAS_TOUCH = idx('midasTouch');
 export const NODE_MIDAS_DAMAGE = idx('midasDamage');
 export const NODE_FIRST_BREAK = idx('firstBreak');
+// Phase 4c preview 3: special pixels
+export const NODE_GOLD_PIXEL_UNLOCK = idx('goldPixelUnlock');
+export const NODE_GOLD_PIXEL_CHANCE = idx('goldPixelChance');
+export const NODE_BALL_PIXEL_UNLOCK = idx('ballPixelUnlock');
+export const NODE_BALL_PIXEL_CHANCE = idx('ballPixelChance');
+export const NODE_BOMB_PIXEL_UNLOCK = idx('bombPixelUnlock');
+export const NODE_BOMB_PIXEL_CHANCE = idx('bombPixelChance');
 
 /** Unlock node index per class id (−1: always unlocked if buyable, or never sold). */
 export const CLASS_UNLOCK_NODE: readonly number[] = BALL_CLASSES.map((c) => (c.unlockNode === null ? -1 : idx(c.unlockNode)));
@@ -216,6 +225,10 @@ export interface DerivedStats {
   midasCoinMult: number;
   /** Phase 4b: opening length (real seconds from the run's first ball; 0 = no opening). See run.openingLeft. */
   openingSeconds: number;
+  /** Phase 4c preview 3: share of a picture's pixels that are ball / gold / bomb pixels (0 = locked). See specials.ts. */
+  ballPixelShare: number;
+  goldPixelShare: number;
+  bombPixelShare: number;
 }
 
 export function makeDerived(): DerivedStats {
@@ -251,6 +264,9 @@ export function makeDerived(): DerivedStats {
     seekerTurnDeg: 0,
     midasCoinMult: 0,
     openingSeconds: 0,
+    ballPixelShare: 0,
+    goldPixelShare: 0,
+    bombPixelShare: 0,
   };
 }
 
@@ -322,6 +338,15 @@ export function openingSecondsAt(level: number): number {
   return Math.max(0, nodeLerp(NODE_FIRST_BREAK, level, OPENING_S, 0));
 }
 
+/**
+ * Share of a picture's pixels of one special kind (phase 4c preview 3): 0 while its Unlock node is not owned,
+ * else base + perLevel × its Chance level (0.3% → 0.8% for gold over 5 levels).
+ */
+export function specialShareAt(def: SpecialShareDef, unlockLevel: number, chanceLevel: number): number {
+  if (unlockLevel < 1) return 0;
+  return round9(def.base + def.perLevel * Math.max(0, chanceLevel));
+}
+
 /** Rounds away float noise (1.6 + 3 × 0.4 = 2.8000000000000003 → 2.8). */
 function round9(x: number): number {
   return Math.round(x * 1e9) / 1e9;
@@ -359,6 +384,9 @@ export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedSt
   out.seekerTurnDeg = nodeLerp(NODE_SEEKER_TURN, levels[NODE_SEEKER_TURN]!, SEEKER_TURN_BASE_DEG, SEEKER_TURN_MAX_DEG);
   out.midasCoinMult = nodeLerp(NODE_MIDAS_TOUCH, levels[NODE_MIDAS_TOUCH]!, MIDAS_COIN_MULT_BASE, MIDAS_COIN_MULT_MAX);
   out.openingSeconds = openingSecondsAt(levels[NODE_FIRST_BREAK]!);
+  out.ballPixelShare = specialShareAt(SPECIAL_SHARE.ball, levels[NODE_BALL_PIXEL_UNLOCK]!, levels[NODE_BALL_PIXEL_CHANCE]!);
+  out.goldPixelShare = specialShareAt(SPECIAL_SHARE.gold, levels[NODE_GOLD_PIXEL_UNLOCK]!, levels[NODE_GOLD_PIXEL_CHANCE]!);
+  out.bombPixelShare = specialShareAt(SPECIAL_SHARE.bomb, levels[NODE_BOMB_PIXEL_UNLOCK]!, levels[NODE_BOMB_PIXEL_CHANCE]!);
   for (let c = 0; c < BALL_CLASSES.length; c++) {
     const def = BALL_CLASSES[c]!;
     const u = CLASS_UNLOCK_NODE[c]!;

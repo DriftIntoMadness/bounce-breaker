@@ -138,7 +138,6 @@ function parseLastRun(o: unknown): LastRunResult | null {
     endProgress: Math.min(100, nonNeg(o.endProgress)),
     bestProgress: Math.min(100, nonNeg(o.bestProgress)),
     earned: nonNeg(o.earned),
-    clearBonus: nonNeg(o.clearBonus),
     pointsEarned: nonNeg(o.pointsEarned),
     pointsAfter: nonNeg(o.pointsAfter),
   };
@@ -178,7 +177,6 @@ export function serializeSave(game: Game, now: number): SaveDataV5 {
       endProgress: r.endProgress,
       bestProgress: best,
       earned: r.earned,
-      clearBonus: r.clearBonus,
       pointsEarned,
       pointsAfter: skillPoints,
     };
@@ -404,7 +402,7 @@ function bool(x: unknown): boolean {
  * Second half of the loading rules (save v5): puts a parsed save into
  * `game`, field by field. Missing or bad fields take fresh defaults; unknown
  * tree ids are ignored; levels clamped to 0..max; a run whose tier, map or
- * hp length does not match is dropped (coins kept). Run null: tier 0 starts
+ * hp length does not match is dropped with its coins (skill points kept). Run null: tier 0 starts
  * the tutorial run; otherwise the game waits on the summary/tree. Never throws.
  */
 export function applySave(game: Game, data: Obj): void {

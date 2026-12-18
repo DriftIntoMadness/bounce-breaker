@@ -66,7 +66,7 @@ export interface GameApi {
   ballsAlive: { basic: number; heavy: number };
   ballHp: number;
   budget: number;
-  run: { earned: number; freeLeft: number; boughtBasic: number; boughtHeavy: number; alive: number; lastBombGrace: number | null };
+  run: { earned: number; freeLeft: number; boughtBasic: number; boughtHeavy: number; alive: number };
   events: { ballsBroken: number; runEnds: number };
   stats: { runs: number; runsFailed: number; ballsBroken: number };
   selected: 'basic' | 'heavy';
@@ -354,10 +354,14 @@ export async function runWithHeavy(page: Page, extra = '', save = false): Promis
     await buy(page, 'power');
   }
   await buy(page, 'heavyUnlock');
-  const saves = (await game(page)).saves;
   await play(page);
-  // With saving on: wait for the save of the new run (autosave within 1 s).
-  if (save) await until(page, `g.saves > ${saves}`, 5000);
+  // Phase 3b: ?bank=N funds the tree (skill points); coins start over every run, so give this run coins
+  // for Heavy balls with the test button (+100T coins).
+  await page.locator('#btn-test-coins').tap();
+  await until(page, 'g.coins >= 1e12', 5000);
+  const saves = (await game(page)).saves;
+  // With saving on: wait for a save after the coins were added (purchase saves within 1 s, autosave every 10 s).
+  if (save) await until(page, `g.saves > ${saves}`, 12_000);
 }
 
 /** Reopens the saved game (e.g. `?seed=1&coins=1000` to give the restored run a wallet). */

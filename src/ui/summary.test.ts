@@ -6,7 +6,7 @@ describe('summaryFromLastRun (reload on the summary)', () => {
   it('rebuilds the summary content from the saved last run; the skill points stay live', () => {
     let coins = 45678;
     const v = summaryFromLastRun(
-      { won: false, endProgress: 90.4, bestProgress: 92, earned: 12345, clearBonus: 0, pointsEarned: 9 },
+      { won: false, endProgress: 90.4, bestProgress: 92, earned: 12345, pointsEarned: 9 },
       () => coins,
       () => true,
     );
@@ -22,11 +22,12 @@ describe('summaryFromLastRun (reload on the summary)', () => {
     expect(v.anyNodeAffordable()).toBe(true);
   });
 
-  it('a won last run: cleared title and the bonus line', () => {
-    const v = summaryFromLastRun({ won: true, endProgress: 100, bestProgress: 0, earned: 900, clearBonus: 450, pointsEarned: 30 }, () => 900, () => false);
+  it('a won last run: cleared title, no coin clear bonus (phase 3b: a clear pays skill points)', () => {
+    const v = summaryFromLastRun({ won: true, endProgress: 100, bestProgress: 0, earned: 900, pointsEarned: 30 }, () => 900, () => false);
     const m = summaryModel(v, { tier: 1, mapId: 'p1', pixelsTotal: 811, pixelsLeft: 0 });
     expect(m.title).toBe(`${levelShort(1)} cleared!`);
-    expect(m.bonus).toBe('incl. clear bonus +450');
+    expect(m.bonus).toBeNull();
+    expect(m.points).toBe('Skill points +30');
     expect(m.next).toBe('Next tier');
   });
 });

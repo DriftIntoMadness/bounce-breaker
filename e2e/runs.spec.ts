@@ -1,11 +1,9 @@
 import type { Page } from '@playwright/test';
 import {
   CLEAR_BANNER_S,
-  CLEAR_BONUS_FRACTION,
   TUTORIAL_POINTS,
   OUT_OF_BALLS_BANNER_S,
   TIERS_PER_MAP,
-  TUTORIAL_CLEAR_BONUS_FRACTION,
 } from '../src/config/balance';
 import { endRun, expect, frames, game, open, SHOTS, summon, syncSummon, test, until, type Rect } from './helpers';
 
@@ -56,7 +54,7 @@ function watchRun(page: Page, timeoutMs: number) {
   }, timeoutMs);
 }
 
-/** Like a player mashing Summon: every frame, buys a basic ball when free or affordable. Stops at a banner or the grace. */
+/** Like a player mashing Summon: every frame, buys a basic ball when free or affordable. Stops at a banner. */
 function mashUntil(page: Page, stopWhen: 'fail-banner', timeoutMs: number) {
   return page.evaluate(
     async ({ stopWhen, timeoutMs }) => {
@@ -64,16 +62,22 @@ function mashUntil(page: Page, stopWhen: 'fail-banner', timeoutMs: number) {
         runState: string;
         coins: number;
         nextPrice: { basic: number | null };
-        run: { freeLeft: number; lastBombGrace: number | null };
+        run: { freeLeft: number };
         events: { ballsBroken: number };
         gameTime: number;
       };
       const g = (window as unknown as { __game: G }).__game;
+      // A fail banner the page already saw before this call (see watchFailBanner).
+      const fw = (window as unknown as { __failWatch?: { at: number; endAt: number; text: string } }).__failWatch;
       const b = document.getElementById('btn-summon')!;
       const t0 = performance.now();
       let id = 100;
       while (performance.now() - t0 < timeoutMs) {
         await new Promise((r) => requestAnimationFrame(r));
+        if (fw && fw.at >= 0) {
+          while (fw.endAt < 0) await new Promise((r) => requestAnimationFrame(r));
+          return { ok: stopWhen === 'fail-banner', at: fw.at, broken: g.events.ballsBroken, endAt: fw.endAt, text: fw.text };
+        }
         if (g.runState === 'fail-banner') {
           const at = g.gameTime;
           const text = document.getElementById('banner-title')?.textContent ?? '';
@@ -95,13 +99,37 @@ function mashUntil(page: Page, stopWhen: 'fail-banner', timeoutMs: number) {
   );
 }
 
+/**
+ * Starts a frame-by-frame watcher in the page that records the first fail banner (game time at its
+ * start and end, its title) into window.__failWatch, so a banner that starts and ends between two
+ * test round trips at x16 is still measured (mashUntil reads it).
+ */
+function watchFailBanner(page: Page) {
+  return page.evaluate(() => {
+    const g = (window as unknown as { __game: { runState: string; gameTime: number } }).__game;
+    const w = { at: -1, endAt: -1, text: '' };
+    (window as unknown as { __failWatch: typeof w }).__failWatch = w;
+    const tick = (): void => {
+      if (w.at < 0 && g.runState === 'fail-banner') {
+        w.at = g.gameTime;
+        w.text = document.getElementById('banner-title')?.textContent ?? '';
+      } else if (w.at >= 0 && g.runState !== 'fail-banner') {
+        w.endAt = g.gameTime;
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
 function expectBig(r: Rect | null, w: number, h: number): void {
   expect(r).not.toBeNull();
   expect(r!.w).toBeGreaterThanOrEqual(w);
   expect(r!.h).toBeGreaterThanOrEqual(h);
 }
 
-test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary, Next tier starts Level 1 - Gift - Tier 1 (criteria 5, 15, 17)', async ({ page }) => {
+test('tutorial win: no coin bonus (points instead), "Tutorial cleared!" for the banner time, summary, Next tier starts Level 1 - Gift - Tier 1 (criteria 5, 15, 17)', async ({ page }) => {
   test.setTimeout(90_000);
   // wear=0: 40 balls clear the heart without anyone pressing Summon (tutorial wear has its own test).
   await open(page, '?seed=1&nosave=1&balls=40&wear=0');
@@ -111,11 +139,9 @@ test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary
   expect(r.state).toBe('summary');
   expect(r.bannerState).toBe('won-banner');
   expect(r.bannerText).toBe('Tutorial cleared!');
-  expect(r.bonusText).toMatch(/^\+\d/);
+  expect(r.bonusText).toBe(''); // phase 3b: no coin clear bonus (coins reset at the run start)
   expect(r.endAt - r.bannerAt).toBeGreaterThan(CLEAR_BANNER_S - 0.1);
   expect(r.endAt - r.bannerAt).toBeLessThan(CLEAR_BANNER_S + 0.15);
-  // Bonus = fraction × the tutorial's total HP × coin multiplier, part of the coin jump at the clear.
-  expect(r.jump).toBeGreaterThanOrEqual(TUTORIAL_CLEAR_BONUS_FRACTION * r.budget * r.coinMult - 1e-6);
   // Coins += everything earned while watching (nothing was bought).
   expect(r.coinsAfter - r.coinsBefore).toBeCloseTo(r.earned, 6);
 
@@ -129,7 +155,7 @@ test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary
   await expect(page.locator('#summary-broken')).toHaveText(/^Broken (\d+) \/ \1 \(100%\)$/);
   await expect(page.locator('#summary-best')).toBeHidden();
   await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
-  await expect(page.locator('#summary-bonus')).toHaveText(/^incl\. clear bonus \+\d/);
+  await expect(page.locator('#summary-bonus')).toHaveCount(0);
   // The tutorial clear pays TUTORIAL_POINTS skill points (phase 3b), shown big, and the total.
   expect(g.pointsEarned).toBe(TUTORIAL_POINTS);
   await expect(page.locator('#summary-points')).toHaveText(`Skill points +${TUTORIAL_POINTS}`);
@@ -153,17 +179,17 @@ test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary
   await expect(page.locator('#progress-text')).toHaveText('0% · Level 1 - Gift - Tier 1');
 });
 
-test('tier 1 win: "Level 1 - Tier 1 cleared!" + bonus, summary with clear bonus, Next tier → tier 2 on the same map (criterion 15)', async ({ page }) => {
+test('tier 1 win: "Level 1 - Tier 1 cleared!", summary with skill points, Next tier → tier 2 on the same map (criterion 15)', async ({ page }) => {
   test.setTimeout(90_000);
   await open(page, '?seed=1&nosave=1&tier=1&balls=300&wear=0&speed=4');
   const r = await watchRun(page, 60_000);
   expect(r.bannerState).toBe('won-banner');
   expect(r.bannerText).toBe('Level 1 - Tier 1 cleared!');
-  expect(r.jump).toBeGreaterThanOrEqual(CLEAR_BONUS_FRACTION * r.budget * r.coinMult - 1e-6);
+  expect(r.bonusText).toBe('');
   expect(r.coinsAfter - r.coinsBefore).toBeCloseTo(r.earned, 6);
   await expect(page.locator('#summary-title')).toHaveText('Level 1 - Tier 1 cleared!');
   await expect(page.locator('#summary-map')).toHaveText('Level 1 - Gift - Tier 1');
-  await expect(page.locator('#summary-bonus')).toBeVisible();
+  await expect(page.locator('#summary-points')).toHaveText(/^Skill points \+\d/);
   await page.screenshot({ path: `${SHOTS}/summary-win.png` });
   await page.locator('#btn-summary-next').tap();
   await until(page, 'g.runState === "playing"', 5000);
@@ -246,7 +272,7 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, skill 
   await expect(page.locator('#summary-broken')).toHaveText(/^Broken \d+ \/ \d+ \(\d+%\)$/);
   await expect(page.locator('#summary-best')).toHaveText(/^Best: \d+%$/);
   await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
-  await expect(page.locator('#summary-bonus')).toBeHidden();
+  await expect(page.locator('#summary-bonus')).toHaveCount(0);
   await expect(page.locator('#btn-summary-next')).toHaveText('Try again');
   expectBig(g.layout.buttons.summaryUpgrade, 140, 56);
   expectBig(g.layout.buttons.summaryNext, 140, 56);
@@ -272,6 +298,9 @@ test('balls wear through 4 stages and break; a run with no upgrades fails "Out o
   await open(page, '?seed=1&nosave=1&tier=20&speed=16');
   const g0 = await game(page);
   expect(g0.ballHp).toBeGreaterThan(0);
+  // The run can fail right after the first ball breaks (nothing affordable at tier 20): watch for its banner
+  // from now on, frame by frame.
+  await watchFailBanner(page);
   // Wear stages: summon in the page and sample every ball's HP / max from that same task until one breaks
   // (at x16 a few frames are enough to wear a fresh ball past stage 0).
   const stages = await page.evaluate(async () => {
@@ -295,7 +324,7 @@ test('balls wear through 4 stages and break; a run with no upgrades fails "Out o
   expect((await game(page)).events.ballsBroken).toBeGreaterThanOrEqual(1);
   expect((await game(page)).stats.ballsBroken).toBeGreaterThanOrEqual(1);
 
-  const before = await game(page);
+  const before = g0;
   const r = await mashUntil(page, 'fail-banner', 80_000);
   expect(r.ok, 'the run failed').toBe(true);
   // The banner is set in the frame after the fail step; banner time ± one frame of steps at x16.

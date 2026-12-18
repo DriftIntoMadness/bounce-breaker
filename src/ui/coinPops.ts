@@ -14,6 +14,8 @@ export const COIN_POP_S = POP_RISE_S + POP_FLY_S;
 export const MERGE_AGE_S = 0.2;
 /** Scale of the text when it reaches the counter. */
 const END_SCALE = 0.55;
+/** A merged pop-up's text is refreshed at most this often (real s), so merges never make strings every frame. */
+export const LABEL_REFRESH_S = 0.1;
 /** Distinct formatted amounts kept; the cache is emptied when it grows past this. */
 const TEXT_CACHE_MAX = 512;
 
@@ -62,6 +64,9 @@ export class CoinPops {
   readonly born = new Float64Array(MAX_COIN_POPS).fill(-1);
   readonly amount = new Float64Array(MAX_COIN_POPS);
   readonly text: string[] = new Array<string>(MAX_COIN_POPS).fill('');
+  /** Amount changed by a merge since the text was made; real time the text was made. */
+  private readonly stale = new Uint8Array(MAX_COIN_POPS);
+  private readonly labelAt = new Float64Array(MAX_COIN_POPS);
   /** Live pop-ups. */
   count = 0;
   /** Amounts not shown at all (kept for the debug API; merging means this stays 0). */
@@ -132,7 +137,7 @@ export class CoinPops {
       if (target >= 0) {
         const a = this.amount[target]! + amount;
         this.amount[target] = a;
-        this.text[target] = this.label(a);
+        this.stale[target] = 1;
         this.merged++;
         continue;
       }
@@ -143,9 +148,24 @@ export class CoinPops {
       this.born[slot] = now;
       this.amount[slot] = amount;
       this.text[slot] = this.label(amount);
+      this.stale[slot] = 0;
+      this.labelAt[slot] = now;
       this.count++;
       this.spawned++;
     }
+  }
+
+  /**
+   * Text to draw for pop-up i: refreshed after a merge, at most every
+   * LABEL_REFRESH_S, and only when the shown value changed (cached strings).
+   */
+  textFor(i: number, now: number): string {
+    if (this.stale[i] === 1 && now - this.labelAt[i]! >= LABEL_REFRESH_S) {
+      this.stale[i] = 0;
+      this.labelAt[i] = now;
+      this.text[i] = this.label(this.amount[i]!);
+    }
+    return this.text[i]!;
   }
 
   /** "+X" for an amount, cached by the value it shows (shownValue). */
@@ -193,4 +213,22 @@ export function popAlpha(age: number): number {
   if (age >= COIN_POP_S) return 0;
   if (f <= 0.7) return 1;
   return (1 - f) / 0.3;
+}
+
+/** The canvas calls drawPopText makes (CanvasRenderingContext2D satisfies it; tests pass a recorder). */
+export interface PopTextCtx {
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  strokeText(text: string, x: number, y: number): void;
+  fillText(text: string, x: number, y: number): void;
+}
+
+/**
+ * Draws one outlined "+X" centred at (x, y) device px, scaled by `scale`.
+ * Always sets its own full transform, so nothing leaks from one pop-up to
+ * the next; the caller resets the transform after the last one.
+ */
+export function drawPopText(ctx: PopTextCtx, text: string, x: number, y: number, scale: number): void {
+  ctx.setTransform(scale, 0, 0, scale, Math.round(x), Math.round(y));
+  ctx.strokeText(text, 0, 0);
+  ctx.fillText(text, 0, 0);
 }

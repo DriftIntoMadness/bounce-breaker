@@ -3,7 +3,6 @@ import {
   BOMB_HALF_SIZE,
   BOMB_SPEED_MULT,
   CLEAR_BANNER_S,
-  CLEAR_BONUS_FRACTION,
   COLLAPSE_RATE,
   HP_EPSILON,
   MAX_BALLS,
@@ -12,7 +11,6 @@ import {
   RUN_START_COINS,
   STEP_HZ,
   TUTORIAL_BALL_HP,
-  TUTORIAL_CLEAR_BONUS_FRACTION,
   TUTORIAL_MAP,
   TUTORIAL_WEAR,
 } from '../config/balance';
@@ -73,11 +71,15 @@ export interface GameSettings {
 
 /** The run in progress (or the one just finished, while in 'summary'). */
 export interface RunState {
-  /** Coins earned this run (incl. clear bonus), for the summary; already in `coins`. */
+  /** Coins earned this run, for the summary; already in `coins`. */
   earned: number;
   /** Skill points this run paid (0 until the run ends; set with lastRun, already in `skillPoints`). */
   pointsEarned: number;
-  /** Clear bonus (0 unless won). */
+  /**
+   * @deprecated Always 0 since phase 3b: coins reset at every run start, so a
+   * coin clear bonus could never be spent; a clear pays skill points instead
+   * (POINTS_CLEAR_MULT). Kept until the UI stops reading it.
+   */
   clearBonus: number;
   /** Free basic balls left this run. */
   freeLeft: number;
@@ -88,11 +90,6 @@ export interface RunState {
   won: boolean;
   /** Progress % at run end. */
   endProgress: number;
-  /**
-   * @deprecated Always null since phase 3 (the bomb auto-fires, so there is no
-   * "Last bomb!" grace). Kept so old code and saves still type-check/load.
-   */
-  lastBombGrace: number | null;
   /** True when no living balls but a ball is affordable (Summon pulses). */
   summonPulse: boolean;
   /** True once the run's first ball (paid or free) was launched; `realSince` counts from then. */
@@ -113,7 +110,6 @@ export interface LastRunResult {
   /** Best progress on that tier after the run. */
   bestProgress: number;
   earned: number;
-  clearBonus: number;
   /** Skill points the run paid (phase 3b). */
   pointsEarned: number;
   /** `skillPoints` after the run (incl. pointsEarned). */
@@ -256,7 +252,6 @@ export class Game implements HitSink {
     boughtHeavy: 0,
     won: false,
     endProgress: 0,
-    lastBombGrace: null,
     summonPulse: false,
     launched: false,
     realSince: 0,
@@ -438,7 +433,6 @@ export class Game implements HitSink {
     r.boughtHeavy = 0;
     r.won = false;
     r.endProgress = 0;
-    r.lastBombGrace = null;
     r.summonPulse = false;
     r.launched = false;
     r.realSince = 0;
@@ -485,10 +479,6 @@ export class Game implements HitSink {
   addCoins(n: number): void {
     if (Number.isFinite(n) && n > 0) this.coins += n;
   }
-  /** @deprecated Alias of addCoins, kept only because src/ui/runView.ts still declares it. */
-  addBank(n: number): void {
-    this.addCoins(n);
-  }
   /** Test button: adds to `skillPoints` in any phase. */
   addSkillPoints(n: number): void {
     if (Number.isFinite(n) && n > 0) this.skillPoints += n;
@@ -522,7 +512,6 @@ export class Game implements HitSink {
       this.stats.runsFailed++;
       if (r.endProgress > this.bestProgress) this.bestProgress = r.endProgress;
     }
-    r.lastBombGrace = null;
     r.summonPulse = false;
     this.balls.clear();
     this.owned.fill(0);
@@ -535,7 +524,6 @@ export class Game implements HitSink {
       endProgress: r.endProgress,
       bestProgress: this.bestProgress,
       earned: r.earned,
-      clearBonus: r.clearBonus,
       pointsEarned: r.pointsEarned,
       pointsAfter: this.skillPoints,
     };
@@ -546,7 +534,6 @@ export class Game implements HitSink {
   private startFail(): void {
     this.run.won = false;
     this.run.endProgress = this.progress;
-    this.run.lastBombGrace = null;
     this.runPhase = 'fail-banner';
     this.bannerStepsLeft = FAIL_BANNER_STEPS;
   }
@@ -588,12 +575,10 @@ export class Game implements HitSink {
     if (noBalls && affordable) this.selectAffordable();
     r.summonPulse = noBalls && affordable;
     if (this.board.collapsing || this.board.pixelsLeft === 0) {
-      r.lastBombGrace = null;
       return;
     }
     const out = noBalls && !affordable && !this.bomb.active;
     if (!out) {
-      r.lastBombGrace = null;
       return;
     }
     if (this.bombState === 'ready') {
@@ -659,10 +644,6 @@ export class Game implements HitSink {
   }
   get bannerVisible(): boolean {
     return this.runPhase === 'won-banner' || this.runPhase === 'fail-banner';
-  }
-  /** Clear bonus of the run (banner "+<bonus>"). */
-  get bannerBonus(): number {
-    return this.run.clearBonus;
   }
   /** Living balls. */
   get totalBalls(): number {
@@ -810,21 +791,12 @@ export class Game implements HitSink {
     if (board.pixelsLeft === 0) this.onClear();
   }
 
-  /** Clear bonus of the current tier before the coin multiplier (tier 0: the tutorial fraction). */
-  get clearBonusBase(): number {
-    const f = this.tier === 0 ? TUTORIAL_CLEAR_BONUS_FRACTION : CLEAR_BONUS_FRACTION;
-    return f * this.board.totalMaxHp;
-  }
-
+  /** The last pixel broke: → 'won-banner'. No coin bonus (phase 3b): the clear pays skill points at the run end. */
   private onClear(): void {
     if (this.runPhase !== 'playing') return;
-    const bonus = this.clearBonusBase * this.derived.coinMult;
-    this.earn(bonus);
     const r = this.run;
-    r.clearBonus = bonus;
     r.won = true;
     r.endProgress = 100;
-    r.lastBombGrace = null;
     r.summonPulse = false;
     this.runPhase = 'won-banner';
     this.bannerTier = this.tier;
@@ -915,7 +887,6 @@ export class Game implements HitSink {
     this.lastSummonAngleDeg = directionScreenAngle(this.dir);
     this.bomb.launch(board.startX, board.startY, this.dir);
     this.stats.bombsLaunched++;
-    this.run.lastBombGrace = null;
     return 'launched';
   }
 

@@ -7,7 +7,6 @@ import {
   MAX_BALLS,
   STEP_HZ,
   TREE_NODES,
-  TUTORIAL_CLEAR_BONUS_FRACTION,
 } from '../config/balance';
 import { Bomb, explode, type BombSink } from './bomb';
 import { makeDirection, summonDirection, type Direction } from './direction';
@@ -162,8 +161,7 @@ describe('explosion (criterion 26)', () => {
     expect(g.pixelsLeft).toBe(0);
     expect(g.bannerVisible).toBe(true);
     expect(g.stats.picturesCleared).toBe(1);
-    const bonus = TUTORIAL_CLEAR_BONUS_FRACTION * g.board.totalMaxHp; // single-picture test game = tier 0
-    expect(g.coins).toBeCloseTo(2 * (1 * COINS_PER_DAMAGE + 1 * BREAK_BONUS_MULT) + bonus, 9);
+    expect(g.coins).toBeCloseTo(2 * (1 * COINS_PER_DAMAGE + 1 * BREAK_BONUS_MULT), 9); // no coin clear bonus (phase 3b)
     expect(g.bombState).toBe('cooling');
   });
 
@@ -243,7 +241,7 @@ describe('explosion (criterion 26)', () => {
     g.bomb.launch(4.5, 4.5, dir(1, 1, 10));
     flyOut(g);
     expect(g.pixelsLeft).toBe(0);
-    expect(g.coins).toBeCloseTo(1 + 1 + TUTORIAL_CLEAR_BONUS_FRACTION * 1, 9); // HP 1 + break bonus 1 + tier-0 clear bonus
+    expect(g.coins).toBeCloseTo(1 + 1, 9); // HP 1 + break bonus 1 (no coin clear bonus, phase 3b)
   });
 
   it('many balls plus a bomb: no rescues, stays allocation-light and finite', () => {

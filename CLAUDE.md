@@ -82,6 +82,7 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - Phase 2/5: web (PWA) and the Capacitor app are different origins, so saves won't carry over between them; decide in the SaveStore spec.
 - Phase 5: set `android.minWebViewVersion` >= 84 in `capacitor.config` (ResizeObserver with device-pixel-content-box) or guard `typeof ResizeObserver`.
 - Phase 5: `env(safe-area-inset-*)` can read 0 in edge-to-edge Android WebViews; verify on a device and use Capacitor's safe-area values if needed.
+- Phase 5: `navigator.vibrate` (src/ui/haptics.ts) needs the Android VIBRATE permission in the Capacitor WebView, or switch to `@capacitor/haptics`.
 - Painting map (tier 9) clears faster than others (low-HP sky); consider rebalancing its art.
 - The very end of a lost run (few worn balls chipping) can feel slow; designer couldn't fix it by numbers alone.
 - No service worker yet, so the home-screen web app needs internet to open. Add offline support before or in phase 5.

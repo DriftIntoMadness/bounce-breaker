@@ -703,6 +703,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (running) {
       // Auto speed-up (phase 2d §4): ×3 after 60 s of a run, ×5 after 120 s, on top of the debug speed.
       const auto = g.autoSpeed;
+      const phase0 = g.runPhase;
       const steps = clock.advance(dt, debug.speed * auto);
       for (let i = 0; i < steps; i++) {
         if (debug.autoplay && g.runPhase !== 'summary') {
@@ -710,9 +711,10 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
           botCounter++;
         }
         game.step();
-        // The auto speed changed (×3 starts, or a banner began at 1×): the rest of this frame's steps were
-        // counted at the old speed, so drop them (at most one frame).
-        if (g.autoSpeed !== auto) {
+        // The auto speed or the run phase changed (×3 starts, a banner begins or ends): the rest of this
+        // frame's steps were counted at the old speed, so drop them (at most one frame). Every banner thus
+        // starts on a frame boundary and lasts its full time.
+        if (g.autoSpeed !== auto || g.runPhase !== phase0) {
           clock.reset();
           break;
         }

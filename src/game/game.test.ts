@@ -3,7 +3,6 @@ import {
   BALL_SPEED,
   BREAK_BONUS_MULT,
   CLEAR_BANNER_S,
-  CLEAR_BONUS_FRACTION,
   COINS_PER_DAMAGE,
   COLLAPSE_RATE,
   MAX_BALLS,
@@ -11,7 +10,6 @@ import {
   RUN_START_COINS,
   SPEED_PER_LEVEL,
   STEP_HZ,
-  TUTORIAL_CLEAR_BONUS_FRACTION,
 } from '../config/balance';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection, screenAngleDeg } from './direction';
@@ -269,7 +267,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.runPhase).toBe('won-banner');
   });
 
-  it('win: bonus 0.5 × budget × mult once, banner 2.5 s, coins + earned at once, points once, tier + 1, best 0, summary; Next tier starts T + 1 with fresh coins', () => {
+  it('win: no coin bonus, banner 2.5 s, coins + earned at once, points once, tier + 1, best 0, summary; Next tier starts T + 1 with fresh coins', () => {
     const g = fresh();
     g.setTier(4);
     expect(g.board.totalMaxHp).toBeCloseTo(budget(4), 6);
@@ -279,10 +277,9 @@ describe('progress, collapse, win (criterion 15)', () => {
     g.board.hp[last!] = 0.5;
     const flags = g.hitCell(last!, 1);
     expect(flags & 2).toBe(2);
-    const bonus = CLEAR_BONUS_FRACTION * budget(4) * g.derived.coinMult;
     const hitCoins = (0.5 * COINS_PER_DAMAGE + g.board.maxHp[last!]! * BREAK_BONUS_MULT) * g.derived.coinMult;
-    expect(g.run.clearBonus).toBeCloseTo(bonus, 6);
-    expect(g.run.earned).toBeCloseTo(hitCoins + bonus, 6);
+    expect(g.run.clearBonus).toBe(0); // phase 3b: a clear pays skill points, not coins
+    expect(g.run.earned).toBeCloseTo(hitCoins, 6);
     expect(g.runPhase).toBe('won-banner');
     expect(g.bannerVisible).toBe(true);
     const earned = g.run.earned;
@@ -308,15 +305,17 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.runPhase).toBe('playing');
   });
 
-  it('tutorial win pays the tutorial bonus fraction', () => {
+  it('tutorial win pays no coin bonus, only the pixel coins (its reward is TUTORIAL_POINTS at the run end)', () => {
     const g = new Game(all);
-    const total = g.board.totalMaxHp;
     leavePixels(g, 1);
     const [i] = Array.from(g.board.hp.keys()).filter((k) => g.board.hp[k]! > 0);
     const before = g.run.earned;
+    const left = g.board.hp[i!]!;
+    const max = g.board.maxHp[i!]!;
     g.hitCell(i!, 1e9);
-    expect(g.run.clearBonus).toBeCloseTo(TUTORIAL_CLEAR_BONUS_FRACTION * total, 9);
-    expect(g.run.earned - before).toBeGreaterThan(g.run.clearBonus);
+    expect(g.runPhase).toBe('won-banner');
+    expect(g.run.clearBonus).toBe(0);
+    expect(g.run.earned - before).toBeCloseTo((left * COINS_PER_DAMAGE + max * BREAK_BONUS_MULT) * g.derived.coinMult, 6);
   });
 
   it('summons during the win banner are locked', () => {

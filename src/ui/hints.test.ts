@@ -18,7 +18,6 @@ class FakeRun implements HintView {
     boughtHeavy: 0,
     won: false,
     endProgress: 0,
-    lastBombGrace: null,
     summonPulse: false,
   };
   marked: HintName[] = [];

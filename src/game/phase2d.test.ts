@@ -37,7 +37,7 @@ describe('coins per run (phase 3b overrides section 1)', () => {
     expect(g.coins).toBe(RUN_START_COINS);
   });
 
-  it('the clear bonus is added to coins at the win', () => {
+  it('a win adds no coin clear bonus (phase 3b), only the pixel coins', () => {
     const g = blockGame(1);
     const hp = g.board.hp;
     let last = -1;
@@ -48,9 +48,9 @@ describe('coins per run (phase 3b overrides section 1)', () => {
     const before = g.coins;
     g.hitCell(last, 1e12);
     expect(g.runPhase).toBe('won-banner');
-    expect(g.run.clearBonus).toBeGreaterThan(0);
+    expect(g.run.clearBonus).toBe(0);
     const pixel = pixelCoins(g.board.maxHp[last]!, g.derived.coinMult);
-    expect(g.coins).toBeCloseTo(before + pixel + g.run.clearBonus, 6);
+    expect(g.coins).toBeCloseTo(before + pixel, 6);
   });
 
   it('Summon is paid from coins, the tree from skill points; ball prices reset per run', () => {
@@ -226,7 +226,6 @@ describe('auto speed-up (section 4)', () => {
     g.step();
     expect(g.runPhase).toBe('playing');
     expect(g.bomb.active || g.bombState === 'cooling').toBe(true);
-    expect(g.run.lastBombGrace).toBeNull();
     let n = 0;
     while (g.bomb.active && n < 100000) {
       expect(g.runPhase).toBe('playing');

@@ -4,7 +4,7 @@ import { cellColor } from '../game/cellColor';
 import { CLS_HEAVY } from '../game/economy';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
-import { CoinPops, popAlpha, popFly, popRise, popScale, type GridView } from './coinPops';
+import { CoinPops, drawPopText, popAlpha, popFly, popRise, popScale, type GridView } from './coinPops';
 import type { GameLayout } from './layout';
 import { BounceTracker, SQUASH_IN, SQUASH_OUT, squashK, trailLength } from './fx/ballFx';
 import { BoardFx, type FxView } from './fx/boardFx';
@@ -852,16 +852,7 @@ export class Renderer {
         continue;
       }
       ctx.globalAlpha = popAlpha(age);
-      const t = pops.text[i]!;
-      const sc = fly ? popScale(age) : 1;
-      if (sc < 1) {
-        ctx.setTransform(sc, 0, 0, sc, Math.round(x), Math.round(y));
-        ctx.strokeText(t, 0, 0);
-        ctx.fillText(t, 0, 0);
-      } else {
-        ctx.strokeText(t, Math.round(x), Math.round(y));
-        ctx.fillText(t, Math.round(x), Math.round(y));
-      }
+      drawPopText(ctx, pops.textFor(i, now), x, y, fly ? popScale(age) : 1);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;

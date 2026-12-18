@@ -12,7 +12,6 @@ export interface LastRunLike {
   endProgress: number;
   bestProgress: number;
   earned: number;
-  clearBonus: number;
   pointsEarned: number;
 }
 
@@ -21,13 +20,12 @@ export function summaryFromLastRun(last: LastRunLike, points: () => number, anyA
   const run = {
     earned: last.earned,
     pointsEarned: last.pointsEarned,
-    clearBonus: last.clearBonus,
+    clearBonus: 0,
     freeLeft: 0,
     boughtBasic: 0,
     boughtHeavy: 0,
     won: last.won,
     endProgress: last.endProgress,
-    lastBombGrace: null,
     summonPulse: false,
   };
   return {
@@ -59,7 +57,7 @@ function reducedMotion(): boolean {
 /**
  * Run summary overlay (spec phase 2c "Run summary", phase 3b points): title, map and tier,
  * this run's progress bar with "Broken a / b (p%)", Best % on a fail, coins
- * earned this run (+ clear bonus), the skill points the run paid (highlighted) and
+ * earned this run, the skill points the run paid (highlighted) and
  * the point total, and the Upgrade / Next tier (Try again) buttons. It does not close on a tap outside the card.
  */
 export class SummaryScreen {
@@ -72,14 +70,13 @@ export class SummaryScreen {
   private readonly broken: HTMLElement;
   private readonly best: HTMLElement;
   private readonly earned: HTMLElement;
-  private readonly bonus: HTMLElement;
   private readonly points: HTMLElement;
   private readonly balance: HTMLElement;
   private readonly dot: HTMLElement;
   private lastCoins = NaN;
   /** Count-up start (real ms), or −1 when not counting. */
   private countStart = -1;
-  /** Balance the count-up starts from (coins before the clear bonus). */
+  /** Point total the count-up starts from (before this run's points). */
   private countFrom = 0;
   private lastShownEarned = NaN;
   private lastShownBalance = NaN;
@@ -105,8 +102,6 @@ export class SummaryScreen {
     const coins = el('div', 'summary-coins', card);
     this.earned = el('div', 'summary-earned', coins);
     this.earned.id = 'summary-earned';
-    this.bonus = el('div', 'summary-line muted', coins);
-    this.bonus.id = 'summary-bonus';
     this.points = el('div', 'summary-points', card);
     this.points.id = 'summary-points';
     const balanceRow = el('div', 'coins summary-balance', card);
@@ -125,7 +120,7 @@ export class SummaryScreen {
 
   /**
    * Fills in the run that just ended (call when the summary opens). With `animate` (a run that just
-   * ended, not a reload or a return from the tree) the coins earned, the clear bonus, the skill
+   * ended, not a reload or a return from the tree) the coins earned, the skill
    * points and the point total count up over COUNT_UP_MS of real time.
    */
   open(v: SummaryView, played: PlayedRun, animate = false, nowMs = 0): void {
@@ -180,9 +175,6 @@ export class SummaryScreen {
     if (earned !== this.lastShownEarned) {
       this.lastShownEarned = earned;
       setText(this.earned, STR.summaryEarned(formatNumber(earned)));
-      if (run.won && run.clearBonus > 0) {
-        setText(this.bonus, STR.summaryBonus(formatNumber(Math.floor(countUp(0, run.clearBonus, dt)))));
-      }
     }
     const bal = Math.floor(countUp(this.countFrom, v.skillPoints, dt));
     if (bal !== this.lastShownBalance) {
@@ -202,8 +194,6 @@ export class SummaryScreen {
     show(this.best, m.best !== null);
     setText(this.best, m.best ?? '');
     setText(this.earned, m.earned);
-    show(this.bonus, m.bonus !== null);
-    setText(this.bonus, m.bonus ?? '');
     setText(this.points, m.points);
     setText(this.balance, m.pointsTotal);
     setText(this.nextBtn, m.next);

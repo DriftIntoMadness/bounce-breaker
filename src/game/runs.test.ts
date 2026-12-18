@@ -216,7 +216,6 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(g.runPhase).toBe('playing');
     expect(g.bomb.active).toBe(true);
     expect(g.stats.bombsLaunched).toBe(1);
-    expect(g.run.lastBombGrace).toBeNull();
     while (g.bomb.active) {
       g.step();
       expect(g.runPhase).toBe('playing');
@@ -555,7 +554,7 @@ describe('gate fixes', () => {
       expect(Number.isFinite(b.maxHp[i])).toBe(true);
       if (g.picture.baseHp[i] === 0) expect(b.maxHp[i]).toBe(0);
     }
-    // Prices, clear bonus and pop-up amounts stay finite on very high tiers.
+    // Prices, clear points and pop-up amounts stay finite on very high tiers.
     g.tree[NODE_POWER] = 5;
     g.tree[nodeIndex('heavyUnlock')] = 1;
     g.refreshDerived();
@@ -568,7 +567,7 @@ describe('gate fixes', () => {
         expect(Number.isFinite(p)).toBe(true);
         expect(p!).toBeGreaterThan(0);
       }
-      expect(Number.isFinite(g.clearBonusBase * g.derived.coinMult)).toBe(true);
+      expect(Number.isFinite(runPoints(t, 100, true))).toBe(true);
       const i = g.board.maxHp.findIndex((v) => v > 0);
       expect(Number.isFinite(pixelCoins(g.board.maxHp[i]!, g.derived.coinMult))).toBe(true);
       g.hitCell(i, 1e300);

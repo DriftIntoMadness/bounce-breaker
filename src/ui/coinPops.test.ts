@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COIN_POP_S, CoinPops, MAX_COIN_POPS, MERGE_AGE_S, popAlpha, popFly, popRise, popScale, POP_RISE_S, shownValue, type GridView } from './coinPops';
+import { COIN_POP_S, CoinPops, drawPopText, LABEL_REFRESH_S, MAX_COIN_POPS, MERGE_AGE_S, popAlpha, popFly, popRise, popScale, POP_RISE_S, shownValue, type GridView } from './coinPops';
 
 const CAP = 128;
 
@@ -85,7 +85,9 @@ describe('CoinPops', () => {
     write(fx, 3, 2, 0.2);
     p.sync(fx, CAP, VIEW, 0, 1.5);
     expect(p.count).toBe(1);
-    expect(p.text.find((_, i) => p.born[i]! >= 0)).toBe('+0.4');
+    const live = p.born.findIndex((b) => b >= 0);
+    expect(p.textFor(live, 0)).toBe('+0.2'); // text refresh waits LABEL_REFRESH_S
+    expect(p.textFor(live, LABEL_REFRESH_S)).toBe('+0.4');
     write(fx, 10, 10, 5); // far
     p.sync(fx, CAP, VIEW, 0.01, 1.5);
     expect(p.count).toBe(2);
@@ -168,5 +170,38 @@ describe('pop-up animation', () => {
     const late = COIN_POP_S - 0.03;
     expect(popAlpha(late)).toBeGreaterThan(0);
     expect(popAlpha(late)).toBeLessThan(1);
+  });
+});
+
+describe('merged labels', () => {
+  it('many merges in one frame make at most one new label per pop-up per LABEL_REFRESH_S', () => {
+    const fx = makeFx();
+    const p = new CoinPops(fx);
+    write(fx, 2, 2, 1000);
+    p.sync(fx, CAP, VIEW, 0, 5);
+    const n0 = p.cacheSize;
+    for (let f = 1; f <= 5; f++) {
+      for (let k = 0; k < 20; k++) write(fx, 2, 2, 777);
+      p.sync(fx, CAP, VIEW, f * 0.01, 5);
+      p.textFor(0, f * 0.01);
+    }
+    expect(p.merged).toBe(100);
+    expect(p.cacheSize).toBe(n0); // no refresh yet (< LABEL_REFRESH_S)
+    expect(p.textFor(0, 0.2)).toBe('+78.7K');
+    expect(p.cacheSize).toBe(n0 + 1);
+  });
+});
+
+describe('drawPopText', () => {
+  it('every pop-up sets its own full transform: a scaled flying one never leaks into the next', () => {
+    const calls: string[] = [];
+    const ctx = {
+      setTransform: (a: number, _b: number, _c: number, d: number, e: number, f: number) => calls.push(`T ${a} ${d} ${e} ${f}`),
+      strokeText: (t: string, x: number, y: number) => calls.push(`S ${t} ${x} ${y}`),
+      fillText: (t: string, x: number, y: number) => calls.push(`F ${t} ${x} ${y}`),
+    };
+    drawPopText(ctx, '+5', 100.4, 50.6, 0.6); // flying
+    drawPopText(ctx, '+7', 300, 400, 1); // rising
+    expect(calls).toEqual(['T 0.6 0.6 100 51', 'S +5 0 0', 'F +5 0 0', 'T 1 1 300 400', 'S +7 0 0', 'F +7 0 0']);
   });
 });

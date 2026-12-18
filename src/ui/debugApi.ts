@@ -113,7 +113,6 @@ export interface DebugApi {
     boughtBasic: number;
     boughtHeavy: number;
     alive: number;
-    lastBombGrace: number | null;
   };
   events: { ballsBroken: number; runEnds: number };
   stats: { runs: number; runsFailed: number; ballsBroken: number };
@@ -219,7 +218,7 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     ballsAlive: { basic: 0, heavy: 0 },
     ballHp: 0,
     budget: 0,
-    run: { earned: 0, freeLeft: 0, boughtBasic: 0, boughtHeavy: 0, alive: 0, lastBombGrace: null },
+    run: { earned: 0, freeLeft: 0, boughtBasic: 0, boughtHeavy: 0, alive: 0 },
     events: { ballsBroken: 0, runEnds: 0 },
     stats: { runs: 0, runsFailed: 0, ballsBroken: 0 },
     selected: 'basic',
@@ -335,7 +334,6 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   ar.boughtBasic = run.boughtBasic;
   ar.boughtHeavy = run.boughtHeavy;
   ar.alive = game.totalBalls;
-  ar.lastBombGrace = run.lastBombGrace;
   api.events.ballsBroken = game.events.ballsBroken;
   api.events.runEnds = game.events.runEnds;
   api.stats.runs = game.stats.runs;

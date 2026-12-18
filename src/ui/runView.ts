@@ -14,7 +14,7 @@ export interface RunInfo {
   earned: number;
   /** Skill points this run paid (0 until the run ends; phase 3b). */
   pointsEarned: number;
-  /** 0 unless won. */
+  /** @deprecated Always 0 since phase 3b (no coin clear bonus; a clear pays skill points). */
   clearBonus: number;
   /** Free basic balls left this run. */
   freeLeft: number;
@@ -24,8 +24,6 @@ export interface RunInfo {
   won: boolean;
   /** Progress % at run end. */
   endProgress: number;
-  /** Seconds left of the "Last bomb!" grace, or null. */
-  lastBombGrace: number | null;
   /** True when no living balls but a ball is affordable. */
   summonPulse: boolean;
 }

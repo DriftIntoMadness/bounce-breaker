@@ -90,10 +90,6 @@ export const TUTORIAL_BALL_HP = 12;
 export const COINS_PER_DAMAGE = 1;
 /** Break bonus = max HP × this (before the coin multiplier). */
 export const BREAK_BONUS_MULT = 1;
-/** Win bonus = this × total max HP at that tier (before the coin multiplier). */
-export const CLEAR_BONUS_FRACTION = 0.35;
-/** Tier 0 (tutorial) win bonus fraction. */
-export const TUTORIAL_CLEAR_BONUS_FRACTION = 6;
 
 // ---------------------------------------------------------------- skill points (phase 3b, docs/specs/phase3b-skill-points.md)
 
@@ -243,8 +239,6 @@ export const BOMB_RADIUS_BASE = 1.6;
 export const BLAST_RADIUS_PER_LEVEL = 0.4;
 /** Game seconds of recharge after an explosion or fizzle (Recharge level 0). */
 export const BOMB_COOLDOWN_S = 20;
-/** @deprecated Phase 3: the Bomb fires automatically, so there is no last-bomb grace. Kept only until the e2e specs stop importing it. */
-export const LAST_BOMB_GRACE_S = 5;
 /** Recharge time at the Recharge node's max level; linear in between (phase 2d). */
 export const BOMB_COOLDOWN_MIN_S = 5;
 /** Game seconds a bomb may fly without touching a pixel. */

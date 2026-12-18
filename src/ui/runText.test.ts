@@ -13,7 +13,6 @@ function run(over: Partial<RunInfo> = {}): RunInfo {
     boughtHeavy: 0,
     won: false,
     endProgress: 0,
-    lastBombGrace: null,
     summonPulse: false,
     ...over,
   };
@@ -88,21 +87,21 @@ describe('summaryModel', () => {
     expect(m.best).toBe('Best: 88%');
   });
 
-  it('win: cleared title, clear bonus line, no best, Next tier', () => {
+  it('win: cleared title, no coin clear bonus line (phase 3b), no best, Next tier', () => {
     const m = summaryModel(
-      { run: run({ won: true, earned: 9000, clearBonus: 3100, endProgress: 100 }), skillPoints: 100, bestProgress: 0 },
+      { run: run({ won: true, earned: 9000, endProgress: 100 }), skillPoints: 100, bestProgress: 0 },
       played({ pixelsLeft: 0 }),
     );
     expect(m.title).toBe(`${levelShort(4)} cleared!`);
     expect(m.broken).toBe('Broken 812 / 812 (100%)');
     expect(m.best).toBeNull();
-    expect(m.bonus).toBe('incl. clear bonus +3100');
+    expect(m.bonus).toBeNull();
     expect(m.next).toBe('Next tier');
   });
 
   it('tutorial win', () => {
     const m = summaryModel(
-      { run: run({ won: true, earned: 300, clearBonus: 200, endProgress: 100 }), skillPoints: 300, bestProgress: 0 },
+      { run: run({ won: true, earned: 300, endProgress: 100 }), skillPoints: 300, bestProgress: 0 },
       played({ tier: 0, mapId: 'p0', pixelsLeft: 0 }),
     );
     expect(m.title).toBe('Tutorial cleared!');

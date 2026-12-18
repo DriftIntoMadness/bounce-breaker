@@ -12,6 +12,7 @@ import {
   HEAVY_DAMAGE_MULT,
   HEAVY_IMPACT_PER_LEVEL,
   POWER_MULT_PER_LEVEL,
+  SPECIAL_SHARE,
   SPEED_PER_LEVEL,
   TOUGHNESS_PER_LEVEL,
   TREE_NODES,
@@ -21,7 +22,7 @@ import { formatNumber } from '../game/format';
 import { critChance, critMult } from '../game/crit';
 import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY, CLS_MIDAS, CLS_SEEKER, CLS_SPLITTER } from '../game/economy';
 import { classChanceAt } from '../game/spawn';
-import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingSecondsAt, type DerivedStats } from '../game/tree';
+import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingSecondsAt, specialShareAt, type DerivedStats } from '../game/tree';
 import { STR } from '../text/strings';
 
 /** What the effect lines read from the game. */
@@ -125,6 +126,10 @@ const STATS: Partial<Record<TreeNodeId, Stat>> = {
   midasChance: { value: (_d, l) => classChanceAt(CLS_MIDAS, l), show: pctOf },
   explosiveChance: { value: (_d, l) => classChanceAt(CLS_EXPLOSIVE, l), show: pctOf },
   heavyChance: { value: (_d, l) => classChanceAt(CLS_HEAVY, l), show: pctOf },
+  // Phase 4c preview 3: special pixel shares (the line gets " of the picture" once, in phase4Effect).
+  goldPixelChance: { value: (_d, l) => specialShareAt(SPECIAL_SHARE.gold, 1, l), show: pctOf },
+  ballPixelChance: { value: (_d, l) => specialShareAt(SPECIAL_SHARE.ball, 1, l), show: pctOf },
+  bombPixelChance: { value: (_d, l) => specialShareAt(SPECIAL_SHARE.bomb, 1, l), show: pctOf },
 };
 
 /** Class id whose Unlock node this is (index in BALL_CLASSES), or −1. */
@@ -146,7 +151,17 @@ function levelsOf(game: TreeTextView): Int32Array {
   return a;
 }
 
+/** Phase 4c preview 3: share of a special kind at its Unlock (Chance level 0). */
+const SPECIAL_UNLOCK_SHARE = {
+  goldPixelUnlock: SPECIAL_SHARE.gold.base,
+  ballPixelUnlock: SPECIAL_SHARE.ball.base,
+  bombPixelUnlock: SPECIAL_SHARE.bomb.base,
+} as const;
+
 function phase4Effect(game: TreeTextView, id: TreeNodeId, lv: number, maxed: boolean): string {
+  if (id === 'goldPixelUnlock' || id === 'ballPixelUnlock' || id === 'bombPixelUnlock') {
+    return maxed ? e4.specialUnlocked[id] : e4.specialUnlock[id](pctOf(SPECIAL_UNLOCK_SHARE[id]));
+  }
   const cls = unlockedClass(id);
   if (cls >= 0) {
     // Phase 4c: an Unlock node adds the class to Summon at its base chance (its Chance node at 0).
@@ -162,9 +177,11 @@ function phase4Effect(game: TreeTextView, id: TreeNodeId, lv: number, maxed: boo
   const levels = levelsOf(game);
   const i = TREE_NODES.findIndex((n) => n.id === id);
   const now = st.show(st.value(computeDerived(levels, makeDerived()), lv));
-  if (maxed) return e4.statMax(label, now);
+  // Phase 4c preview 3: "Gold pixels 0.3% → 0.4% of the picture".
+  const tail = id === 'goldPixelChance' || id === 'ballPixelChance' || id === 'bombPixelChance' ? e4.ofPicture : '';
+  if (maxed) return e4.statMax(label, now) + tail;
   levels[i] = lv + 1;
-  return e4.statLine(label, now, st.show(st.value(computeDerived(levels, makeDerived()), lv + 1)));
+  return e4.statLine(label, now, st.show(st.value(computeDerived(levels, makeDerived()), lv + 1))) + tail;
 }
 
 /** Effect line "now → next" for the tree panel (spec phase 2c "Panel effect lines"; phase 4 nodes from the game's formulas). */

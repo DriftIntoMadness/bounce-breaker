@@ -166,11 +166,12 @@ test('phase 3 piece 4: clear shows the whole picture with fireworks in its colou
 
 test('phase 4 piece 1: special pixel looks (ball ring, gold shimmer, bomb mark) and their break effects @fx', async ({ page }) => {
   test.setTimeout(90_000);
-  // Level 2 (tier 4) has all three kinds; zoomed to fit at the start of the intro, so overlays show.
-  await open(page, '?seed=3&tier=4&nosave=1');
+  // Phase 4c preview 3: special pixels need their Unlock nodes (?specials=1); tier 4 then has all three kinds.
+  // Zoomed to fit at the start of the intro, so overlays show.
+  await open(page, '?seed=3&tier=4&specials=1&nosave=1');
   await until(page, 'g.fx.specialsDrawn > 0', 10_000);
   await page.screenshot({ path: `${SHOTS}/p4-fx-specials.png` });
-  await open(page, '?seed=3&tier=4&balls=60&wear=0&nosave=1');
+  await open(page, '?seed=3&tier=4&specials=1&balls=60&wear=0&nosave=1');
   await until(page, 'g.fx.specialGold > 0 && g.fx.specialBomb > 0 && g.fx.specialBall > 0', 60_000);
   const f = await fx(page);
   expect(f.kicksPixelBomb).toBeGreaterThan(0);

@@ -24,9 +24,9 @@ test('tree layout (phase 4 branches, every TREE_NODES node) and initial node sta
   const same = (a: string, c: string, k: 'x' | 'y') => expect(Math.abs(b[a]![k] - b[c]![k]), `${a} ${k} ${c}`).toBeLessThan(1);
   same('power', 'toughness', 'y');
   same('toughness', 'speed', 'y');
-  same('root', 'coinValue', 'y');
+  expect(b.root!.y).toBeLessThan(b.coinValue!.y); // phase 4c preview 3: Coins (now 2 columns wide with Gold Pixels) sits under Ball
   same('root', 'toughness', 'x');
-  same('coinValue', 'bulk', 'x');
+  expect(b.coinValue!.y).toBeLessThan(b.bulk!.y); // Coin Value sits over Cheaper Balls and Gold Pixels
   same('bulk', 'extraBall', 'x');
   same('blastPower', 'blastRadius', 'x');
   same('blastPower', 'recharge', 'y');
@@ -34,7 +34,7 @@ test('tree layout (phase 4 branches, every TREE_NODES node) and initial node sta
   expect(b.bulk!.y).toBeLessThan(b.extraBall!.y);
   expect(b.power!.x).toBeLessThan(b.toughness!.x);
   expect(b.toughness!.x).toBeLessThan(b.speed!.x);
-  expect(b.speed!.x).toBeLessThan(b.coinValue!.x);
+  expect(b.speed!.y).toBeLessThan(b.coinValue!.y);
   expect(b.bombUnlock!.y).toBeLessThan(b.blastPower!.y);
   // Branch headers, one per branch.
   await expect(page.locator('.tree-section[data-branch="core"] .tree-section-title')).toHaveText('Ball');

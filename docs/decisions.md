@@ -85,3 +85,15 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – Box shards only count runs that were won or reached 10% picture progress.**
   Why: the owner approved "1 shard per finished run"; without a floor, pressing End run right away would farm boxes.
   Undo: `SHARD_MIN_PROGRESS` = 0 in `src/config/skins.ts`.
+
+- **2026-12-18 – Special pixels in the tree (phase 4c preview 3): Ball Pixels hangs under Extra Ball; no save version bump.**
+  Why: the ball pixel drops a free ball, so it belongs with "Extra Ball" (free balls); the owner left Extra Ball / Toughness to the designer. The tree is saved by node id and missing ids load as 0, so the six new nodes need no migration: old saves start with all three kinds locked (unit test in `src/game/specials.test.ts`). The Coins branch is now 2 columns wide (Cheaper Balls and Gold Pixels under Coin Value), so it moved to its own row under the Ball branch; `e2e/tree.spec.ts` was updated for that.
+  Undo: change the `parent` of `ballPixelUnlock` in `src/config/balance.ts` to `toughness`.
+
+- **2026-12-18 – Special pixel node costs: Unlocks 20 / 50 / 100 (gold / ball / bomb), "More" nodes 60 / 100 / 150 × 1.6^level; tutorial pays 40 skill points (was 32).**
+  Why: without free specials, tier 1 took 48–54 s (P2 limit 50 s); 40 tutorial points bring it to 39–43 s. Cheaper "More" nodes (25 / 40 / 60 × 1.5^level) made tiers 7–9 slower (the tree bot spent its points on them instead of Power), so they stay a mid-game buy (maxed by tiers 12–13) while the Unlocks are cheap. Sim P1–P8 pass (first wall tier 12, tier 30 at 53–57 min).
+  Undo: values in `src/config/balance.ts`.
+
+- **2026-12-18 – `?specials=1` debug param owns the three special pixel Unlocks (for QA and the special pixel e2e looks).**
+  Why: a fresh save has no special pixels now; e2e/fx.spec.ts needs them on tier 4.
+  Undo: remove the line in `src/ui/app.ts` and `Game.debugUnlockSpecials`.

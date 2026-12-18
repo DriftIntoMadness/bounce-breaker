@@ -130,8 +130,8 @@ export const POINTS_PROGRESS_EXP = 1.5;
 export const POINTS_CLEAR_MULT = 1.5;
 /** Every played run pays at least this. */
 export const POINTS_MIN = 1;
-/** The tutorial clear (tier 0) pays this: enough for the first few tree nodes (phase 4b 25 → 32: faster tier 1). */
-export const TUTORIAL_POINTS = 32;
+/** The tutorial clear (tier 0) pays this: enough for the first few tree nodes (phase 4b 25 → 32: faster tier 1; 4c preview 3 32 → 40: tier 1 lost its free special pixels). */
+export const TUTORIAL_POINTS = 40;
 /** Save v4 → v5: v4 coins worth one tier-T clear = this × budget(T) (≈ coins a v4 clear earned). */
 export const V4_COINS_PER_CLEAR_BUDGETS = 2.35;
 
@@ -278,22 +278,44 @@ export const SUMMON_STREAK_S = 0.5;
 export const SUMMON_STREAK_MAX = 12;
 
 // ---------------------------------------------------------------- [LOGIC B] special pixels (phase 4, docs/specs/phase4-content.md §2)
-// Tuned with `npm run sim` (phase 4, 2026-12-18): gold ≈ 3–6% of run coins, ~1 ball pixel per run.
+// Phase 4c preview 3 (docs/specs/phase4c-random-spawns.md §8): no special pixels on any map (tutorial included)
+// until that kind's Unlock node is bought; its "more of them" node raises the share of a picture's pixels.
 
-/** Ball pixels per picture (tier ≥ 1): a hash picks a count in [MIN, MAX]. */
-export const SPECIAL_BALL_MIN = 3;
-export const SPECIAL_BALL_MAX = 5;
-/** Share of a picture's pixels that are gold (at least SPECIAL_GOLD_MIN from tier 1). */
-export const SPECIAL_GOLD_FRACTION = 0.005;
-export const SPECIAL_GOLD_MIN = 1;
+/** One special pixel kind: share of a picture's pixels at Unlock (Chance level 0) and per Chance level. */
+export interface SpecialShareDef {
+  base: number;
+  perLevel: number;
+}
+/**
+ * Share of a picture's pixels per kind once unlocked: base + perLevel × Chance level (SPECIAL_CHANCE_LEVELS levels).
+ * Count = max(SPECIAL_MIN_COUNT, round(share × pixels)), capped by the candidate cells.
+ * Gold 0.3% → 0.8%, ball 0.15% → 0.4%, bomb 0.5% → 1.5%: all three at max ≈ 2.7% of a picture.
+ */
+export const SPECIAL_SHARE = {
+  ball: { base: 0.0015, perLevel: 0.0005 },
+  gold: { base: 0.003, perLevel: 0.001 },
+  bomb: { base: 0.005, perLevel: 0.002 },
+} as const satisfies Record<'ball' | 'gold' | 'bomb', SpecialShareDef>;
+/** Levels of each special Chance node (goldPixelChance / ballPixelChance / bombPixelChance). */
+export const SPECIAL_CHANCE_LEVELS = 5;
+/** An unlocked kind gets at least this many pixels per picture. */
+export const SPECIAL_MIN_COUNT = 1;
+/** "Reach Level N" of the three Unlock nodes. */
+export const GOLD_PIXEL_UNLOCK_LEVEL = 1;
+export const BALL_PIXEL_UNLOCK_LEVEL = 2;
+export const BOMB_PIXEL_UNLOCK_LEVEL = 3;
+/**
+ * Unlock costs (skill points). Gold: after the tutorial (40 points) it competes with Power / Toughness / Speed
+ * (Coin Value 1 + Gold = 26). Ball / Bomb: cheap Unlocks (the "wow" of new pixels), bought by the tree bot after tiers 5 / 8.
+ * The "More" nodes cost more on purpose: early they are worth less than Power per point (cheaper ones slowed tiers 7–9).
+ */
+export const GOLD_PIXEL_UNLOCK_COST = 20;
+export const BALL_PIXEL_UNLOCK_COST = 50;
+export const BOMB_PIXEL_UNLOCK_COST = 100;
+/** Cost growth of the three special Chance nodes (base costs in TREE_NODES). */
+export const SPECIAL_CHANCE_GROWTH = 1.6;
 /** Coins of a gold pixel × this. */
 export const GOLD_COIN_MULT = 10;
-/** Share of a picture's pixels that are bomb pixels, from level SPECIAL_BOMB_FROM_LEVEL. */
-export const SPECIAL_BOMB_FRACTION = 0.01;
-export const SPECIAL_BOMB_FROM_LEVEL = 2;
-/** Tutorial (tier 0): ball pixels, gold pixels (no bomb pixels). */
-export const TUTORIAL_SPECIAL_BALLS = 1;
-export const TUTORIAL_SPECIAL_GOLD = 1;
 /** Special pixels keep at least this many cells (Chebyshev) between them and the start cell. */
 export const SPECIAL_START_CLEAR = 2;
 
@@ -534,7 +556,14 @@ export type TreeNodeId =
   | 'seekerChance'
   | 'midasChance'
   | 'explosiveChance'
-  | 'heavyChance';
+  | 'heavyChance'
+  // phase 4c preview 3: special pixels (Unlock + "more of them")
+  | 'goldPixelUnlock'
+  | 'goldPixelChance'
+  | 'ballPixelUnlock'
+  | 'ballPixelChance'
+  | 'bombPixelUnlock'
+  | 'bombPixelChance';
 
 export interface TreeNodeDef {
   id: TreeNodeId;
@@ -608,4 +637,11 @@ export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'critDamage', base: 30, growth: 1.45, max: CRIT_DAMAGE_MAX_LEVEL, parent: 'critChance', parentLevel: 1 },
   // phase 4b: First Break (Ball branch, needs Power 1): opening OPENING_S → 0 s at max.
   { id: 'firstBreak', base: 20, growth: 1.6, max: FIRST_BREAK_MAX, parent: 'power', parentLevel: 1 },
+  // Phase 4c preview 3: special pixels. Unlock (needs its Level) + a Chance node (share base → max over 5 levels).
+  { id: 'goldPixelUnlock', base: GOLD_PIXEL_UNLOCK_COST, growth: 1, max: 1, parent: 'coinValue', parentLevel: 1, minLevel: GOLD_PIXEL_UNLOCK_LEVEL },
+  { id: 'goldPixelChance', base: 60, growth: SPECIAL_CHANCE_GROWTH, max: SPECIAL_CHANCE_LEVELS, parent: 'goldPixelUnlock', parentLevel: 1 },
+  { id: 'ballPixelUnlock', base: BALL_PIXEL_UNLOCK_COST, growth: 1, max: 1, parent: 'extraBall', parentLevel: 1, minLevel: BALL_PIXEL_UNLOCK_LEVEL },
+  { id: 'ballPixelChance', base: 100, growth: SPECIAL_CHANCE_GROWTH, max: SPECIAL_CHANCE_LEVELS, parent: 'ballPixelUnlock', parentLevel: 1 },
+  { id: 'bombPixelUnlock', base: BOMB_PIXEL_UNLOCK_COST, growth: 1, max: 1, parent: 'bombUnlock', parentLevel: 1, minLevel: BOMB_PIXEL_UNLOCK_LEVEL },
+  { id: 'bombPixelChance', base: 150, growth: SPECIAL_CHANCE_GROWTH, max: SPECIAL_CHANCE_LEVELS, parent: 'bombPixelUnlock', parentLevel: 1 },
 ];

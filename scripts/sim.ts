@@ -19,6 +19,10 @@
  *
  * Phase 4c: the bot just taps Summon (classes are rolled by the game Rng, seeded too); per seed the sim
  * prints the Basic share of paid (rolled) summons around tiers 10 / 20 / 30 and the spawn count per class.
+ *
+ * Phase 4c preview 3: special pixels come from the tree; per seed the sim prints the share of run coins
+ * earned on gold pixels around tiers 10 / 20 / 30, free balls from ball pixels per run, and when (tier, time)
+ * the tree bot bought each special pixel node's first and last level.
  */
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, SIM_RUN_OVERHEAD_S, STEP_HZ, TREE_NODES } from '../src/config/balance';
 import { makeBotAction, runBotTurn, treeBot } from '../src/game/bot';
@@ -57,6 +61,20 @@ interface RunRecord {
   pointsLeft: number;
   /** Paid (rolled) summons per class id this run. */
   rolled: Int32Array;
+  /** Coins earned on gold pixels this run (part of `earned`). */
+  gold: number;
+  /** Free balls spawned by ball pixels this run. */
+  ballPixels: number;
+}
+
+/** Special pixel nodes whose first / max level buy is reported. */
+const SPECIAL_NODES = ['goldPixelUnlock', 'goldPixelChance', 'ballPixelUnlock', 'ballPixelChance', 'bombPixelUnlock', 'bombPixelChance'];
+interface NodeBuy {
+  /** Tier played in the run before the buy, and real time of that summary. */
+  firstTier: number;
+  first: number;
+  maxTier: number;
+  max: number;
 }
 
 interface SeedResult {
@@ -67,6 +85,7 @@ interface SeedResult {
   finalTier: number;
   tree: Int32Array;
   secs: number;
+  nodeBuys: Map<string, NodeBuy>;
 }
 
 const pictures = loadLevelPictures();
@@ -125,6 +144,7 @@ function runSeed(seed: number): SeedResult {
   let nextTick = Math.floor(rng.next() * TICK_STEPS);
   let clears = 0;
   const now = (): number => played + overhead;
+  const nodeBuys = new Map<string, NodeBuy>();
   while (now() < LIMIT_S) {
     if (g.runPhase === 'summary') {
       const tierPlayed = g.bannerTier;
@@ -141,7 +161,19 @@ function runSeed(seed: number): SeedResult {
         points: g.run.pointsEarned,
         pointsLeft: g.skillPoints,
         rolled: Int32Array.from(g.run.bought),
+        gold: g.goldCoinsThisRun,
+        ballPixels: g.specialBallsSpawned,
       });
+      for (const id of SPECIAL_NODES) {
+        const i = TREE_NODES.findIndex((n) => n.id === id);
+        const lv = g.tree[i]!;
+        let b = nodeBuys.get(id);
+        if (lv >= 1 && !b) nodeBuys.set(id, (b = { firstTier: tierPlayed, first: now(), maxTier: -1, max: NaN }));
+        if (b && lv >= TREE_NODES[i]!.max && b.maxTier < 0) {
+          b.maxTier = tierPlayed;
+          b.max = now();
+        }
+      }
       spent = 0;
       overhead += SIM_RUN_OVERHEAD_S;
       if (g.tier > LAST_TIER) break;
@@ -173,6 +205,7 @@ function runSeed(seed: number): SeedResult {
     finalTier: g.tier,
     tree: Int32Array.from(g.tree),
     secs: (performance.now() - t0) / 1000,
+    nodeBuys,
   };
 }
 
@@ -232,6 +265,24 @@ function spawnCounts(runs: RunRecord[]): string {
   return n.map((v, c) => (v > 0 ? `${CLASS_NAMES[c]} ${v}` : '')).filter(Boolean).join(', ');
 }
 
+/** Share of run coins earned on gold pixels over the runs of tiers t−1..t+1, or NaN. */
+function goldShare(runs: RunRecord[], t: number): number {
+  let gold = 0;
+  let all = 0;
+  for (const r of runs) {
+    if (r.tier < t - 1 || r.tier > t + 1) continue;
+    gold += r.gold;
+    all += r.earned;
+  }
+  return all > 0 ? gold / all : NaN;
+}
+
+/** Average free balls from ball pixels per run over tiers t−1..t+1. */
+function ballPixelsPerRun(runs: RunRecord[], t: number): string {
+  const rs = runs.filter((r) => r.tier >= t - 1 && r.tier <= t + 1);
+  return rs.length ? (rs.reduce((a, r) => a + r.ballPixels, 0) / rs.length).toFixed(1) : '-';
+}
+
 const pct = (x: number): string => (Number.isFinite(x) ? `${(100 * x).toFixed(1)}%` : '-');
 
 function main(): void {
@@ -280,6 +331,17 @@ function main(): void {
     console.log(`failed runs ${f.fails}, followed by a purchase ${f.followed}, longest no-purchase fail streak ${f.streak}`);
     console.log(`spawns: Basic share of rolled summons at tier 10 ${pct(basicShare(r.runs, 10))}, 20 ${pct(basicShare(r.runs, 20))}, 30 ${pct(basicShare(r.runs, 30))}`);
     console.log(`spawns per class (paid): ${spawnCounts(r.runs)}`);
+    console.log(
+      `specials: gold share of run coins at tier 10 ${pct(goldShare(r.runs, 10))}, 20 ${pct(goldShare(r.runs, 20))}, 30 ${pct(goldShare(r.runs, 30))} | free balls from ball pixels per run at tier 5 ${ballPixelsPerRun(r.runs, 5)}, 10 ${ballPixelsPerRun(r.runs, 10)}, 20 ${ballPixelsPerRun(r.runs, 20)}, 30 ${ballPixelsPerRun(r.runs, 30)}`,
+    );
+    console.log(
+      'special nodes bought (after tier, time; first level / max): ' +
+        SPECIAL_NODES.map((id) => {
+          const b = r.nodeBuys.get(id);
+          if (!b) return `${id} -`;
+          return `${id} T${b.firstTier} ${fmt(b.first)}${b.maxTier >= 0 ? ` / T${b.maxTier} ${fmt(b.max)}` : ''}`;
+        }).join(', '),
+    );
     console.log(
       'tree: ' +
         TREE_NODES.map((n, i) => (i === 0 ? '' : `${n.id} ${r.tree[i]}`))
@@ -365,6 +427,9 @@ function main(): void {
   console.log(`runs/tier 1–12 ${band(1, 12)} | 13–30 ${band(13, 30)} | 31–40 ${band(31, 40)}`);
   console.log(
     `Basic share of rolled summons, tier 10 / 20 / 30: ${results.map((r) => `${pct(basicShare(r.runs, 10))} / ${pct(basicShare(r.runs, 20))} / ${pct(basicShare(r.runs, 30))}`).join(' | ')}`,
+  );
+  console.log(
+    `gold share of run coins, tier 10 / 20 / 30: ${results.map((r) => `${pct(goldShare(r.runs, 10))} / ${pct(goldShare(r.runs, 20))} / ${pct(goldShare(r.runs, 30))}`).join(' | ')}`,
   );
   console.log(
     `run length real s: min ${Math.min(...durAll).toFixed(0)} med ${median(durAll).toFixed(0)} max ${Math.max(...durAll).toFixed(0)} | 30–180 s ${share((x) => x.duration >= 30 && x.duration <= 180)} | reaching x3 ${share((x) => x.maxSpeed >= 3)}, x5 ${share((x) => x.maxSpeed >= 5)}`,

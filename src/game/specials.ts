@@ -1,19 +1,10 @@
 // [LOGIC B] Special pixels (phase 4, docs/specs/phase4-content.md §2): ball, gold and bomb pixels.
 // Placement is a pure hash of (mapId, tier), NOT the game Rng stream, so it never shifts the
 // seeded run (sim, bots, replays) and is recomputed identically after a reload (not saved).
-import {
-  SPECIAL_BALL_MAX,
-  SPECIAL_BALL_MIN,
-  SPECIAL_BOMB_FRACTION,
-  SPECIAL_BOMB_FROM_LEVEL,
-  SPECIAL_GOLD_FRACTION,
-  SPECIAL_GOLD_MIN,
-  SPECIAL_START_CLEAR,
-  TUTORIAL_SPECIAL_BALLS,
-  TUTORIAL_SPECIAL_GOLD,
-} from '../config/balance';
+// Phase 4c preview 3 (phase4c-random-spawns.md §8): how many of each kind comes from the tree
+// (DerivedStats.*PixelShare: 0 until the kind's Unlock node is bought), on every map incl. the tutorial.
+import { SPECIAL_MIN_COUNT, SPECIAL_START_CLEAR } from '../config/balance';
 import type { Board } from './board';
-import { levelNumber } from './tiers';
 
 export const SPECIAL_NONE = 0;
 /** Breaking it spawns one free Basic ball at the cell. */
@@ -88,18 +79,24 @@ export interface SpecialCounts {
   bomb: number;
 }
 
-/** Counts for a picture with `pixelCount` pixels on `tier` (before capping to the candidate cells). */
-export function specialCounts(mapId: string, tier: number, pixelCount: number, out: SpecialCounts): SpecialCounts {
-  if (tier < 1) {
-    out.ball = TUTORIAL_SPECIAL_BALLS;
-    out.gold = TUTORIAL_SPECIAL_GOLD;
-    out.bomb = 0;
-    return out;
-  }
-  const seed = specialSeed(mapId, tier);
-  out.ball = SPECIAL_BALL_MIN + (mix32(seed ^ 0x5bd1e995) % (SPECIAL_BALL_MAX - SPECIAL_BALL_MIN + 1));
-  out.gold = Math.max(SPECIAL_GOLD_MIN, Math.round(SPECIAL_GOLD_FRACTION * pixelCount));
-  out.bomb = levelNumber(tier) >= SPECIAL_BOMB_FROM_LEVEL ? Math.round(SPECIAL_BOMB_FRACTION * pixelCount) : 0;
+/** Share of a picture's pixels per kind (0..1; 0 = locked). DerivedStats has these fields (computeDerived). */
+export interface SpecialShares {
+  ballPixelShare: number;
+  goldPixelShare: number;
+  bombPixelShare: number;
+}
+
+/** Pixels of one kind: 0 when locked (share 0), else max(SPECIAL_MIN_COUNT, round(share × pixelCount)). */
+export function specialCount(share: number, pixelCount: number): number {
+  if (!(share > 0) || pixelCount <= 0) return 0;
+  return Math.max(SPECIAL_MIN_COUNT, Math.round(share * pixelCount));
+}
+
+/** Counts for a picture with `pixelCount` pixels (before capping to the candidate cells). Any tier, the tutorial too. */
+export function specialCounts(pixelCount: number, shares: SpecialShares, out: SpecialCounts): SpecialCounts {
+  out.ball = specialCount(shares.ballPixelShare, pixelCount);
+  out.gold = specialCount(shares.goldPixelShare, pixelCount);
+  out.bomb = specialCount(shares.bombPixelShare, pixelCount);
   return out;
 }
 
@@ -119,14 +116,17 @@ let keys = new Float64Array(0);
 const counts: SpecialCounts = { ball: 0, gold: 0, bomb: 0 };
 
 /**
- * Fills `board.special` for (board.picture.id, tier): every candidate cell gets
+ * Fills `board.special` for (board.picture.id, tier, the tree's shares): every candidate cell gets
  * a hash; the lowest hashes become ball pixels, then gold, then bomb pixels.
  * Deterministic, independent of the game Rng. Returns the number placed.
- * Called at run start (not per step); allocates only when a bigger board appears.
+ * Called at run start and after a load (not per step; the tree only changes between runs);
+ * allocates only when a bigger board appears.
  */
-export function placeSpecials(board: Board, tier: number): number {
+export function placeSpecials(board: Board, tier: number, shares: SpecialShares): number {
   const special = board.special;
   special.fill(SPECIAL_NONE);
+  specialCounts(board.pixelsTotal, shares, counts);
+  if (counts.ball + counts.gold + counts.bomb === 0) return 0;
   const n = special.length;
   if (keys.length < n) keys = new Float64Array(n);
   const mapId = board.picture.id;
@@ -139,7 +139,6 @@ export function placeSpecials(board: Board, tier: number): number {
   }
   const sorted = keys.subarray(0, m);
   sorted.sort();
-  specialCounts(mapId, tier, board.pixelsTotal, counts);
   let k = 0;
   k = assign(sorted, k, counts.ball, n, special, SPECIAL_BALL);
   k = assign(sorted, k, counts.gold, n, special, SPECIAL_GOLD);

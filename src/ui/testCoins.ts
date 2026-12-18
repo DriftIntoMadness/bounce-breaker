@@ -19,5 +19,7 @@ export function addTestCoinsButton(root: HTMLElement, onAdd: () => void): HTMLBu
     onAdd();
   });
   root.appendChild(b);
+  // The run summary leaves the tool row free for it (CSS `.with-test-btn .summary-screen`).
+  root.classList.add('with-test-btn');
   return b;
 }

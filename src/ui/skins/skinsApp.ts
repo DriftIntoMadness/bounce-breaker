@@ -81,6 +81,8 @@ export class SkinsApp {
   private readonly toasts = new ToastQueue();
   private readonly toastEl: HTMLElement;
   private toastUntil = 0;
+  /** Where the toast is placed now (see placeToast). */
+  private toastAt = -1;
   /** Toasts shown this session (tests). */
   toastsShown = 0;
   lastToast = '';
@@ -256,7 +258,10 @@ export class SkinsApp {
 
   /** Real-time UI: achievement toasts. */
   frame(nowMs: number): void {
-    if (this.toastUntil > 0 && nowMs < this.toastUntil) return;
+    if (this.toastUntil > 0 && nowMs < this.toastUntil) {
+      this.placeToast();
+      return;
+    }
     if (this.toastUntil > 0) {
       this.toastUntil = 0;
       this.toastEl.hidden = true;
@@ -267,11 +272,25 @@ export class SkinsApp {
     if (k < 0) return;
     this.lastToast = SKINS_STR.toast(achievementName(k));
     setText(this.toastEl, this.lastToast);
+    this.placeToast();
     this.toastEl.hidden = false;
     this.toastEl.classList.add('in');
     this.toastUntil = nowMs + TOAST_MS;
     this.toastsShown++;
     this.d.play('combo', 1.5);
+  }
+
+  /**
+   * Where the toast sits (followed while it shows, the screens can change under it): in play under the
+   * tool row (the CSS default); in the collection over its grid, never over the class tabs; over a box
+   * opening at the very top, above the box card.
+   */
+  private placeToast(): void {
+    // -2: over the box, -1: the CSS default, else px from the top (over the collection grid).
+    const at = this.box.visible ? -2 : this.collection.visible ? Math.max(0, Math.round(this.collection.gridTop() + 6)) : -1;
+    if (at === this.toastAt) return;
+    this.toastAt = at;
+    this.toastEl.style.top = at === -2 ? 'calc(var(--safe-top) + 8px)' : at === -1 ? '' : `${at}px`;
   }
 
   // ------------------------------------------------------------ actions

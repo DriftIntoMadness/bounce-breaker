@@ -20,7 +20,13 @@
 
 .box-card {
   width: min(360px, calc(100% - 24px));
+  /* Never taller than the screen: on very short screens the card scrolls inside itself. */
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
   gap: 10px;
+}
+.box-card > * {
+  flex: none;
 }
 .box-card .card-title {
   margin: 0;
@@ -34,7 +40,8 @@
 .box-stage {
   position: relative;
   width: 100%;
-  height: 180px;
+  /* The reveal frame: taller on tall phones, never squeezing the card on short / landscape screens. */
+  height: clamp(110px, 28vh, 230px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -90,6 +97,35 @@
 .box-screen[data-state='revealed'] .box-stage {
   box-shadow: 0 0 0 2px var(--rarity), 0 0 24px var(--rarity);
 }
+/* Short screens (small phones, landscape): a compact box card so the title and "Open next" fit. */
+@media (max-height: 600px) {
+  .box-card {
+    padding: 12px 16px;
+    gap: 6px;
+  }
+  .box-card .card-title {
+    font-size: 21px;
+  }
+  .box-name {
+    font-size: 20px;
+  }
+  .box-line {
+    margin-top: -3px;
+    font-size: 14px;
+  }
+  .box-flavour {
+    font-size: 13px;
+  }
+  .box-card .menu-btn {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .box-next {
+    margin-top: -2px;
+    padding: 4px 12px;
+    font-size: 15px;
+  }
+}
 
 /* ------------------------------------------------------------ summary box panel */
 
@@ -118,6 +154,21 @@
   color: var(--muted);
   font-size: 14px;
   font-weight: 700;
+}
+@media (max-height: 700px) {
+  .skins-summary {
+    gap: 4px;
+    padding: 6px 10px;
+  }
+  .skins-summary-title {
+    font-size: 16px;
+  }
+  .skins-summary-btns .menu-btn {
+    min-height: 40px;
+  }
+  .skins-summary-shards {
+    font-size: 13px;
+  }
 }
 
 /* ------------------------------------------------------------ collection */
@@ -375,7 +426,9 @@
 .skin-toast {
   position: fixed;
   z-index: 40;
-  top: calc(var(--safe-top) + 64px);
+  /* Under the HUD and the tool row (TOP_BAR_H + TOOL_ROW_H in src/ui/layout.ts), over the picture's top edge:
+     never over the tool row, the HUD or Summon. The collection moves it over its grid (skinsApp.ts). */
+  top: calc(var(--safe-top) + 118px);
   left: 50%;
   max-width: calc(100% - 32px);
   padding: 8px 14px;

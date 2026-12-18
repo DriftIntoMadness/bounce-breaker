@@ -216,6 +216,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     } else {
       if (testBtn.parentElement !== uiRoot) uiRoot.appendChild(testBtn);
       testBtn.classList.remove('in-foot');
+      // On the run summary it sits above the dim, in the tool row the summary card leaves free.
+      testBtn.classList.toggle('over-summary', screen === 'summary');
       if (layout) place(testBtn, layout.buttons.testCoins);
     }
   };

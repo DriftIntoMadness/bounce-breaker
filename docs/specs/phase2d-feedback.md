@@ -39,6 +39,8 @@ Numbers marked *(tune)* are starting values; the game designer tunes them with `
 
 ## 4. Auto speed-up
 
+- Last-bomb grace (gate fix): `run.lastBombGrace` is real seconds: it starts at `LAST_BOMB_GRACE_S` and loses STEP_S / autoSpeed per step, so it lasts 5 real seconds at ×1, ×3 and ×5.
+
 - Each run tracks real-time-equivalent seconds since its first ball launch: `run.realSince` += step / `game.autoSpeed` each fixed step, counting from the first Summon (or free ball) of the run.
 - `game.autoSpeed`: 1, then 3 once `realSince` ≥ `AUTO_SPEED_1_AT_S` (60), then 5 once ≥ `AUTO_SPEED_2_AT_S` (120). Constants in balance.ts: `AUTO_SPEEDS = [{ at: 60, speed: 3 }, { at: 120, speed: 5 }]`.
 - Resets to 1 at run start. Not active during banners/summary (the banner timers run at 1×). Applies to every tier including the tutorial.
@@ -74,5 +76,5 @@ Result: all P1–P8 pass. First fail tier 12 in every seed; failing tiers 12 (3 
 
 ## 9. Save v4
 
-- v3 → v4: `coins = bank (+ wallet of a saved mid-run)`; tier mapping from 2 tiers/map to 3: v3 tier T ≥ 1 → map m = ceil(T / 2) → new tier (m − 1) × 3 + 1; a saved mid-run is dropped in this migration (lands on the summary/tree of the new tier with coins kept); tree levels kept; Recharge node level clamped to its new max; hints kept; `lastRun` dropped.
+- v3 → v4: `coins = bank (+ run.earned of a saved mid-run)` (gate fix: v3 banked every earned coin at the run end, so bank + wallet would lose the coins already spent on balls); tier mapping from 2 tiers/map to 3: v3 tier T ≥ 1 → map m = ceil(T / 2) → new tier (m − 1) × 3 + 1; a saved mid-run is dropped in this migration (lands on the summary/tree of the new tier with coins kept); tree levels kept; Recharge node level clamped to its new max; hints kept; `lastRun` dropped.
 - Older saves chain v1 → v2 → v3 → v4.

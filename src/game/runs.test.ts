@@ -14,8 +14,8 @@ import {
   TUTORIAL_WEAR,
 } from '../config/balance';
 import { botTurn, cheapestNode, makeBotAction, runBotTurn, treeBot } from './bot';
-import { CLS_BASIC, CLS_HEAVY } from './economy';
-import { BREAK_FX_CAPACITY, Game } from './game';
+import { CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
+import { BREAK_FX_CAPACITY, COIN_FX_CAPACITY, Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import { makeGame, makePictureDef } from './testing';
@@ -555,6 +555,26 @@ describe('gate fixes', () => {
     for (let i = 0; i < b.maxHp.length; i++) {
       expect(Number.isFinite(b.maxHp[i])).toBe(true);
       if (g.picture.baseHp[i] === 0) expect(b.maxHp[i]).toBe(0);
+    }
+    // Prices, clear bonus and pop-up amounts stay finite on very high tiers.
+    g.tree[NODE_POWER] = 5;
+    g.tree[nodeIndex('heavyUnlock')] = 1;
+    g.refreshDerived();
+    for (const t of [1000, MAX_TIER]) {
+      g.setTier(t);
+      g.run.freeLeft = 0;
+      for (const cls of ['basic', 'heavy'] as const) {
+        const p = g.nextPrice(cls);
+        expect(p, `${cls} T${t}`).not.toBeNull();
+        expect(Number.isFinite(p)).toBe(true);
+        expect(p!).toBeGreaterThan(0);
+      }
+      expect(Number.isFinite(g.clearBonusBase * g.derived.coinMult)).toBe(true);
+      const i = g.board.maxHp.findIndex((v) => v > 0);
+      expect(Number.isFinite(pixelCoins(g.board.maxHp[i]!, g.derived.coinMult))).toBe(true);
+      g.hitCell(i, 1e300);
+      expect(Number.isFinite(g.coinFx.amount[(g.coinFx.head - 1) % COIN_FX_CAPACITY]!)).toBe(true);
+      expect(Number.isFinite(g.coins)).toBe(true);
     }
   });
 

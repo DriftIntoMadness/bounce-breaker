@@ -246,7 +246,8 @@ const MIGRATIONS: Migrations = {
     stats: o.stats,
     settings: o.settings,
   }),
-  // v3 → v4 (phase 2d): coins = bank + wallet of a saved mid-run; 2 tiers per map → 3 (tier T ≥ 1 on
+  // v3 → v4 (phase 2d): coins = bank + run.earned of a saved mid-run (v3 banked every earned coin at
+  // the run end, whatever the wallet spent on balls); 2 tiers per map → 3 (tier T ≥ 1 on
   // map m = ceil(T / 2) → tier (m − 1) × 3 + 1); the run, best and lastRun are dropped (the game opens
   // on the summary/tree of the new tier); tree (clamped by applySave), stats, settings, hints kept.
   3: (o) => migrateV3(o),
@@ -257,7 +258,7 @@ const V3_TIERS_PER_MAP = 2;
 
 function migrateV3(o: Obj): Obj {
   const run = isObj(o.run) ? o.run : null;
-  const coins = nonNeg(o.bank) + (run ? nonNeg(run.wallet) : 0);
+  const coins = nonNeg(o.bank) + (run ? nonNeg(run.earned) : 0);
   const t = o.tier;
   let tier = 0;
   if (typeof t === 'number' && Number.isInteger(t) && t >= 1) {

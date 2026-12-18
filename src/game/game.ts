@@ -281,7 +281,11 @@ export class Game implements HitSink {
   private readonly boards = new Map<string, Board>();
   private readonly dir = makeDirection();
   private readonly hit = makeHitResult();
-  private graceSteps = -1;
+  /** Real seconds left of the last-bomb grace; −1 = not running. */
+  private graceLeft = -1;
+  /** Cached tierPriceScale(priceScaleTier) (recomputed when the tier changes). */
+  private priceScale = 1;
+  private priceScaleTier = 0;
 
   /** One picture (tests: it is used for every tier) or every playable picture (`loadLevelPictures()`). */
   constructor(pictures: Picture | readonly Picture[]) {
@@ -417,7 +421,7 @@ export class Game implements HitSink {
     r.summonPulse = false;
     r.launched = false;
     r.realSince = 0;
-    this.graceSteps = -1;
+    this.graceLeft = -1;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
     this.hintDone = false;
@@ -491,7 +495,7 @@ export class Game implements HitSink {
     }
     r.lastBombGrace = null;
     r.summonPulse = false;
-    this.graceSteps = -1;
+    this.graceLeft = -1;
     this.balls.clear();
     this.owned.fill(0);
     this.syncAlive();
@@ -514,7 +518,7 @@ export class Game implements HitSink {
     this.run.won = false;
     this.run.endProgress = this.progress;
     this.run.lastBombGrace = null;
-    this.graceSteps = -1;
+    this.graceLeft = -1;
     this.runPhase = 'fail-banner';
     this.bannerStepsLeft = FAIL_BANNER_STEPS;
   }
@@ -557,20 +561,22 @@ export class Game implements HitSink {
     r.summonPulse = noBalls && affordable;
     if (this.board.collapsing || this.board.pixelsLeft === 0) {
       r.lastBombGrace = null;
-      this.graceSteps = -1;
+      this.graceLeft = -1;
       return;
     }
     const out = noBalls && !affordable && !this.bomb.active;
     if (!out) {
       r.lastBombGrace = null;
-      this.graceSteps = -1;
+      this.graceLeft = -1;
       return;
     }
     if (this.bombState === 'ready') {
-      if (this.graceSteps < 0) this.graceSteps = Math.round(LAST_BOMB_GRACE_S * STEP_HZ);
-      else this.graceSteps--;
-      r.lastBombGrace = this.graceSteps * STEP_S;
-      if (this.graceSteps <= 0) this.startFail();
+      // Real seconds: at ×3 / ×5 auto speed the grace still lasts LAST_BOMB_GRACE_S on the clock.
+      if (this.graceLeft < 0) this.graceLeft = LAST_BOMB_GRACE_S;
+      else this.graceLeft -= STEP_S / this.autoSpeed;
+      if (this.graceLeft < 1e-9) this.graceLeft = 0;
+      r.lastBombGrace = this.graceLeft;
+      if (this.graceLeft <= 0) this.startFail();
       return;
     }
     this.startFail();
@@ -620,7 +626,11 @@ export class Game implements HitSink {
   }
   /** Price multiplier of every ball this tier: Cheaper Balls discount × tierPriceScale(tier). */
   get ballPriceMult(): number {
-    return this.derived.priceMult * tierPriceScale(this.tier);
+    if (this.priceScaleTier !== this.tier) {
+      this.priceScaleTier = this.tier;
+      this.priceScale = tierPriceScale(this.tier);
+    }
+    return this.derived.priceMult * this.priceScale;
   }
   /** Ball HP of a newly summoned ball: TUTORIAL_BALL_HP on tier 0, else the Toughness-based HP. */
   get newBallHp(): number {
@@ -806,7 +816,7 @@ export class Game implements HitSink {
     r.endProgress = 100;
     r.lastBombGrace = null;
     r.summonPulse = false;
-    this.graceSteps = -1;
+    this.graceLeft = -1;
     this.runPhase = 'won-banner';
     this.bannerTier = this.tier;
     this.bannerStepsLeft = WIN_BANNER_STEPS;
@@ -897,7 +907,7 @@ export class Game implements HitSink {
     this.bomb.launch(board.startX, board.startY, this.dir);
     this.stats.bombsLaunched++;
     this.run.lastBombGrace = null;
-    this.graceSteps = -1;
+    this.graceLeft = -1;
     return 'launched';
   }
 

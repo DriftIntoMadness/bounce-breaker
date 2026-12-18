@@ -376,8 +376,11 @@ describe('gate fixes (save)', () => {
 });
 
 describe('migration v3 → v4 (phase 2d section 9)', () => {
-  /** A v3 save on `tier`, optionally mid-run with `wallet` run coins. */
-  function v3(tier: number, wallet: number | null): Record<string, unknown> {
+  /**
+   * A v3 save on `tier`, optionally mid-run having earned `earned` coins (its
+   * wallet is lower: v3 spent wallet coins on balls but banked all earned coins).
+   */
+  function v3(tier: number, earned: number | null): Record<string, unknown> {
     return {
       v: 3,
       savedAt: 9,
@@ -386,9 +389,9 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
       best: 42,
       tree: { power: 7, recharge: 99, toughness: 2 },
       run:
-        wallet === null
+        earned === null
           ? null
-          : { mapId: 'panda', tier, hp: [1, 2], wallet, earned: 5, freeLeft: 0, boughtBasic: 1, boughtHeavy: 0, balls: [[0, 3]], bombCooldown: 0 },
+          : { mapId: 'panda', tier, hp: [1, 2], wallet: 1, earned, freeLeft: 0, boughtBasic: 1, boughtHeavy: 0, balls: [[0, 3]], bombCooldown: 0 },
       selected: 'basic',
       seenHeavy: true,
       hintDone: true,
@@ -400,13 +403,13 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     };
   }
 
-  it('a v3 save on tier 5 mid-run → v4 tier 7 (map 3, tier 1), coins = bank + wallet, run / best / lastRun dropped', () => {
+  it('a v3 save on tier 5 mid-run → v4 tier 7 (map 3, tier 1), coins = bank + run.earned, run / best / lastRun dropped', () => {
     const p = parseSave(JSON.stringify(v3(5, 250)));
     expect(p.status).toBe('ok');
     const d = p.data!;
     expect(d.v).toBe(4);
     expect(d.tier).toBe(7);
-    expect(d.coins).toBe(1250);
+    expect(d.coins).toBe(1250); // bank 1000 + earned 250 (not the wallet)
     expect(d.run).toBeNull();
     expect(d.lastRun).toBeNull();
     expect(d.best).toBe(0);
@@ -416,7 +419,7 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     expect(h.mapId).toBe(MAPS[2]);
     expect(h.levelNumber).toBe(3);
     expect(h.tierInLevel).toBe(1);
-    expect(h.coins).toBe(1250);
+    expect(h.coins).toBe(1250); // bank 1000 + earned 250 (not the wallet)
     expect(h.runPhase).toBe('summary');
     expect(h.lastRun).toBeNull();
     expect(h.totalBalls).toBe(0);
@@ -448,11 +451,11 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     applySave(tut, parseSave(JSON.stringify(v3(0, 3))).data!);
     expect(tut.tier).toBe(0);
     expect(tut.runPhase).toBe('playing');
-    expect(tut.coins).toBe(1003);
+    expect(tut.coins).toBe(1003); // bank 1000 + earned 3
     expect(tut.newBallHp).toBe(TUTORIAL_BALL_HP);
   });
 
-  it('bad v3 fields: negative bank / wallet → 0, bad tier → 0', () => {
+  it('bad v3 fields: negative bank / earned → 0, bad tier → 0', () => {
     const o = v3(3, -5);
     o.bank = -1;
     o.tier = 'x';

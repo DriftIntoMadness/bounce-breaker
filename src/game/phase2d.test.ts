@@ -1,6 +1,6 @@
 // Phase 2d rules (docs/specs/phase2d-feedback.md): one coin balance, coin pop-ups, auto speed-up.
 import { describe, expect, it } from 'vitest';
-import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, STEP_HZ } from '../config/balance';
+import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, LAST_BOMB_GRACE_S, STEP_HZ } from '../config/balance';
 import { ballPrice, CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
 import { budget, tierPriceScale } from './tiers';
 import { COIN_FX_CAPACITY, Game } from './game';
@@ -223,6 +223,33 @@ describe('auto speed-up (section 4)', () => {
     const t = g.run.realSince;
     g.step();
     expect(g.run.realSince).toBe(t);
+  });
+
+  it('the last-bomb grace lasts LAST_BOMB_GRACE_S real seconds at the top auto speed', () => {
+    const g = blockGame(1, 1e9);
+    g.tree[NODE_POWER] = 1;
+    g.tree[NODE_BOMB_UNLOCK] = 1;
+    g.refreshDerived();
+    g.startRun();
+    g.summon();
+    g.balls.clear();
+    g.owned.fill(0);
+    g.run.freeLeft = 0;
+    g.coins = 0;
+    g.run.realSince = s2.at + 1;
+    expect(g.autoSpeed).toBe(s2.speed);
+    expect(g.bombState).toBe('ready');
+    const gameSteps = LAST_BOMB_GRACE_S * s2.speed * STEP_HZ;
+    for (let k = 0; k < gameSteps - s2.speed * STEP_HZ; k++) g.step();
+    expect(g.runPhase).toBe('playing');
+    expect(g.run.lastBombGrace!).toBeGreaterThan(0.9);
+    let n = 0;
+    while (g.runPhase === 'playing' && n < gameSteps) {
+      g.step();
+      n++;
+    }
+    expect(g.runPhase).toBe('fail-banner');
+    expect(Math.abs(n - s2.speed * STEP_HZ)).toBeLessThanOrEqual(2);
   });
 
   it('applies on the tutorial too (counts from the free ball)', () => {

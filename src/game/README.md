@@ -10,14 +10,20 @@ import { Game } from './game/game';
 
 const game = new Game(loadLevelPictures());      // fresh first-launch state: tier 0 tutorial run in progress
 // new Game(loadPicture(def)) = a one-picture game (tests): that picture is used for every tier
-// each frame: for (let i = 0; i < clock.advance(dt, speed * game.autoSpeed); i++) game.step();   (skip while paused)
+// each frame (skip while paused; as src/ui/app.ts does):
+//   const auto = game.autoSpeed;
+//   const n = clock.advance(dt, speed * auto);
+//   for (let i = 0; i < n; i++) {
+//     game.step();
+//     if (game.autoSpeed !== auto) { clock.reset(); break; } // speed changed mid-frame: drop the remaining steps
+//   }
 ```
 
 ## Phase 2d
 
-- **One balance**: `coins` (saved; never reset by a run start, win or fail; only `reset()`). Summon and `buyNode` pay from it; every coin earned goes in at once (`run.earned` still counts the run for the summary; the clear bonus goes in at the win). `bank` / `wallet` are deprecated getter/setter aliases of `coins`; `addCoins(n)` (alias `addBank`), `setCoins(n)` (alias `setBank`; `?bank=N` and `?coins=N`). `lastRun.bankAfter` = coins after the run. Ball prices still reset every run, and scale with the tier: `nextPrice` uses `ballPriceMult` = Cheaper Balls discount × `tierPriceScale(T)` = (budget(T) / budget(1))^`BALL_PRICE_TIER_EXP` (1 on tier 0).
+- **One balance**: `coins` (saved; never reset by a run start, win or fail; only `reset()`). Summon and `buyNode` pay from it; every coin earned goes in at once (`run.earned` still counts the run for the summary; the clear bonus goes in at the win). `bank` / `wallet` are deprecated getter/setter aliases of `coins`; `addCoins(n)` (alias `addBank`), `setCoins(n)` (alias `setBank`; `?bank=N` and `?coins=N`). `lastRun.bankAfter` = coins after the run. Ball prices still reset every run, and scale with the tier: `nextPrice` uses `ballPriceMult` (tier scale cached per tier) = Cheaper Balls discount × `tierPriceScale(T)` = (budget(T) / budget(1))^`BALL_PRICE_TIER_EXP` (1 on tier 0).
 - **Tutorial wear**: tier 0 balls wear with `TUTORIAL_BALL_HP` (`newBallHp` = HP of a new ball on the current tier). Tier 0 cannot be lost: when the fail condition would trigger it sets `run.freeLeft = 1` instead (Summon FREE, `summonPulse`).
-- **Coin pop-ups**: `coinFx { head, x, y, amount, time }`, ring buffer of `COIN_FX_CAPACITY` (128), slot `k % 128`. Written when a ball or the bomb breaks a pixel (not the collapse): cell centre (grid units), `amount` = `pixelCoins(maxHp, coinMult)` = maxHp × (COINS_PER_DAMAGE + BREAK_BONUS_MULT) × coinMult, which equals every coin credited for that pixel over all its hits (coinMult is fixed within a run), `time` = game time.
+- **Coin pop-ups**: `coinFx { head, x, y, amount, time }`, ring buffer of `COIN_FX_CAPACITY` (128), slot `k % 128`. Written when a ball or the bomb breaks a pixel (not the collapse): cell centre (grid units), `amount` = `pixelCoins(maxHp, coinMult)` = maxHp × (COINS_PER_DAMAGE + BREAK_BONUS_MULT) × coinMult, which equals every coin credited for that pixel over all its hits (coinMult is fixed within a run), `time` = game time. "+X" always shows the pixel's full value, even when the collapse already took part of its HP before a ball or the bomb finished it (those collapse coins were credited for the same pixel).
 - **Auto speed-up**: `run.launched` (first ball of the run summoned), `run.realSince` (+= STEP_S / autoSpeed per step while playing, after the first ball). `autoSpeed` = 1, then 3 at 60 s, 5 at 120 s (`AUTO_SPEEDS`); always 1 outside `'playing'`; reset by `startRun()`. The game never changes its step size: the UI runs its clock at `debugSpeed × autoSpeed`. Saved in the run (`launched`, `realSince`).
 - **Levels**: `TIERS_PER_MAP = 3`; `levelNumber` (floor((T − 1) / 3) + 1, keeps counting after the maps loop; 0 on tier 0) and `tierInLevel` (1..3; 0 on tier 0), also as functions in `tiers.ts`. Boss tiers: on T % 3 == 0 the budget is multiplied by `bossMult(level)` (tiers.ts): `MAP_FINAL_TIER_HP_MULT` before `BOSS_FROM_LEVEL`, then `MAP_FINAL_TIER_HP_MULT` + (`BOSS_HP_PEAK` − `MAP_FINAL_TIER_HP_MULT`) × `BOSS_HP_DECAY`^(level − `BOSS_FROM_LEVEL`). Ball prices × `tierPriceScale(T)` = (budget(T)/budget(1))^`BALL_PRICE_TIER_EXP`.
 - **Bomb**: `BOMB_COOLDOWN_S` 20 s at Recharge 0, linear down to exactly `BOMB_COOLDOWN_MIN_S` (5 s) at Recharge max (`bombCooldown(level)` in tree.ts).
@@ -28,7 +34,7 @@ const game = new Game(loadLevelPictures());      // fresh first-launch state: ti
 - `startRun()` (from the summary: Next tier / Try again; a fresh run on `tier`), `endRunNow()` (pause menu "End run": fail at once, no banner; no-op on tier 0).
 - `tier` (0 = tutorial), `mapId` ('p0' on tier 0), `mapIndex` (−1 on tier 0), `levelNumber`, `tierInLevel`, `budget` (total HP of the tier), `coins` (the one balance), `bestProgress` (0–100 on the current tier).
 - `run` `{ earned, clearBonus, freeLeft, boughtBasic, boughtHeavy, won, endProgress, lastBombGrace (s or null), summonPulse, launched, realSince }`.
-- Fail check, each step while playing and not collapsing: no living balls, no free balls, coins < cheapest next price, no bomb in flight. Bomb ready → 5 s grace (`run.lastBombGrace`), launching cancels it; Bomb locked/recharging → fail at once. A ball affordable with no living balls → `run.summonPulse`, no fail. A clear on the same step wins.
+- Fail check, each step while playing and not collapsing: no living balls, no free balls, coins < cheapest next price, no bomb in flight. Bomb ready → 5 real-second grace (`run.lastBombGrace`, real seconds: −STEP_S / autoSpeed per step), launching cancels it; Bomb locked/recharging → fail at once. A ball affordable with no living balls → `run.summonPulse`, no fail. A clear on the same step wins.
 - Tiers and maps: `tiers.ts` `budget(T)`, `mapIndexForTier(T)`, `mapIdForTier(T, has)` (missing maps skipped; none → Gift). Pixel max HP = base HP × budget(T) / picture total base HP (tier 0: base HP).
 
 ## Game (`game.ts`)

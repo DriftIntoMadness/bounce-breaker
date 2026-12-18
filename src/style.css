@@ -393,6 +393,8 @@ button {
   align-items: center;
   justify-content: center;
   background: rgba(10, 7, 18, 0.82);
+  /* Above the TEMPORARY test button (z-index 5), which otherwise draws over overlay titles. */
+  z-index: 6;
 }
 
 .card {
@@ -1249,6 +1251,37 @@ button {
 .odds-row.locked {
   opacity: 0.55;
   border-style: dashed;
+}
+/* Short phones (360×640 and smaller): all 9 rows must fit without scrolling. */
+@media (max-height: 700px) {
+  .odds-card {
+    gap: 6px;
+    padding: 14px 14px;
+  }
+  .odds-card .card-title {
+    font-size: 22px;
+  }
+  .odds-sub {
+    margin: -4px 0 0;
+    font-size: 13px;
+  }
+  .odds-list {
+    gap: 4px;
+  }
+  .odds-row {
+    padding: 2px 10px;
+  }
+  .odds-name {
+    font-size: 15px;
+  }
+  .odds-chance {
+    font-size: 16px;
+  }
+}
+@media (max-height: 600px) {
+  .odds-sub {
+    display: none;
+  }
 }
 .odds-row.locked .odds-chance {
   font-size: 13px;

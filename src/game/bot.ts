@@ -8,7 +8,7 @@ export const BOT_MAX_SUMMONS = 10;
  * share of its skill points. The bot already taps as fast as Auto Summon would, so every point spent there is
  * taken from Power: this keeps it a slow side purchase that never starves Power (sim P5).
  */
-export const BOT_AUTO_SUMMON_SHARE = 0.1;
+export const BOT_AUTO_SUMMON_SHARE = 0.05;
 
 /** What one bot turn did. Reuse one object. */
 export interface BotAction {

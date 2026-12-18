@@ -1209,6 +1209,7 @@ export class Game implements HitSink {
     placeSpecials(this.board, this.tier, this.derived);
     const b = this.board;
     for (let i = 0; i < b.special.length; i++) if (!(b.hp[i]! > 0)) b.special[i] = SPECIAL_NONE;
+    b.markAllChanged(); // the renderer's special list keys on board.version
     let n = 0;
     for (let i = 0; i < b.special.length; i++) if (b.special[i] !== SPECIAL_NONE) n++;
     return n;

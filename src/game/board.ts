@@ -181,6 +181,11 @@ export class Board {
     this.dirtyCount = 0;
   }
 
+  /** Marks every cell changed (renderers rebuild their caches), e.g. after special pixels are re-placed mid-run. */
+  markAllChanged(): void {
+    this.allChanged();
+  }
+
   private allChanged(): void {
     this.clearDirty();
     this.version++;

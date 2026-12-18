@@ -148,3 +148,11 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – Auto Summon save: `autoOn` (top level, missing = On) and `run.autoLeft` / `run.autoCooldown` (missing = ready). No save-version bump.**
   Why: optional fields with safe defaults, like `openingLeft`; old saves load unchanged.
   Undo: `src/game/save.ts`.
+
+- **2026-12-18 – Phase 4c gate fixes: Auto Summon buys don't trigger the 1 s purchase autosave (they ride on the 10 s interval and the page-hide save); sim bot spends at most 5% of its points on an Auto Summon level (was 10%).**
+  Why: at level 10 Auto Summon buys a ball every 0.15 s, so the game saved every second all run (frame hitches on phones); the sim's P5 sat exactly at its 2.00 limit, now 1.78–1.83. The bot now buys Auto Summon level 1 at ~46–53 min (a player can buy it from Level 9, ~36–44 min).
+  Undo: `src/ui/app.ts` playEvents (`sAuto`), `BOT_AUTO_SUMMON_SHARE` in `src/game/bot.ts`.
+
+- **2026-12-18 – Odds panel compacts its rows on screens up to 700 px tall (and drops the subtitle up to 600 px), so all 9 balls fit without scrolling; overlays sit above the TEMPORARY test button.**
+  Why: QA found Heavy hidden below the fold at 360×640 with no scroll cue.
+  Undo: the `@media (max-height: …)` blocks after `.odds-chance` and `z-index: 6` on `.overlay` in `src/style.css`.

@@ -961,6 +961,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   let sExpl = ev.explosions;
   let sClears = ev.clears;
   let sBalls = game.stats.ballsBought;
+  let sAuto = ev.autoSummons;
   let sBombs = game.bomb.launched;
   let sBallBreaks = g.events.ballsBroken;
 
@@ -992,8 +993,9 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     const balls = game.stats.ballsBought;
     if (balls > sBalls) {
       sound.play('summon', now);
-      // Ball purchases save within 1 s (autosave rule of phase 2).
-      autosave.request();
+      // Ball purchases save within 1 s (autosave rule of phase 2). Auto Summon buys don't: at level 10 they
+      // never stop, so they ride on the 10 s interval and the page-hide save instead of a save every second.
+      if (balls - sBalls > ev.autoSummons - sAuto) autosave.request();
     }
     if (game.bomb.launched !== sBombs) sound.play('bomb', now, 0.7);
     if (g.events.ballsBroken > sBallBreaks) {
@@ -1006,6 +1008,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     sExpl = ev.explosions;
     sClears = ev.clears;
     sBalls = balls;
+    sAuto = ev.autoSummons;
     sBombs = game.bomb.launched;
     sBallBreaks = g.events.ballsBroken;
   };

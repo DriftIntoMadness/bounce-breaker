@@ -53,7 +53,7 @@ Headless logic (no DOM) is separated from the browser layer so tests and the sim
 - `e2e/` – Playwright (Pixel 7 portrait); `helpers.ts` fails tests on console errors
 - `.github/workflows/deploy.yml` – on push to `main`: check + e2e, then deploy `dist/` to GitHub Pages
 
-Debug URL params: `menu=0` (skip the main menu), `slot=N`, `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`.
+Debug URL params: `menu=0` (skip the main menu), `slot=N`, `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`, `force=<class key>` (every paid Summon spawns that class once unlocked), `specials=1` (unlock gold/ball/bomb pixels), `auto=N` (Auto Summon level), `menu=0` (skip the main menu), `slot=N`.
 
 ## GitHub
 
@@ -79,10 +79,10 @@ Debug URL params: `menu=0` (skip the main menu), `slot=N`, `seed`, `speed` (1–
 
 - **Phase 4f (2026-12-18)** (`docs/specs/phase4f-menu.md`): main menu (Play, Achievements and Daily rewards "coming soon", Skins, Gallery, Settings); first launch plays the tutorial, then the tutorial-box hook, then the menu; Play = 3 save slots (slot 1 = old key `bounce-breaker:save`, `:2`, `:3`; new slots skip the tutorial); account-wide `bounce-breaker:meta` (`src/game/meta.ts`: settings, tutorial done, gallery, classes unlocked in any slot, the skins session's `skins` section); Skins screen (class tiles, locked = black with a lock); Gallery (beaten pictures). Hooks for the skins work in `src/ui/menuHooks.ts`. Menu text in `src/text/menu.ts`. Debug `menu=0` / `slot=N` (the e2e `open()` adds `menu=0`). No QA/review gate yet.
 
-- **Phase 4c (2026-12-18)** (`docs/specs/phase4c-random-spawns.md`), 4 previews: (1) random ball spawns by rarity — one Summon button rolls the class (Basic = the rest, floor 20%; Bouncy/Burning/Drill uncommon L2–4 8%→15%, Splitter/Seeker/Midas rare L5–7 4%→8%, Explosive epic L8 2%→5%, Heavy legendary L9 1%→3%), 8 Chance nodes, one price per summon, class picker removed, specials buffed (Heavy 16× damage), save v7, `?force=<class>`; (2) rarity reveal (ring, label, chime; legendary glow/shake/vibration), "%" Summon odds panel, one-row bottom bar; (3) special pixels (gold/ball/bomb) locked until their tree Unlock (L1/L2/L3) + "More" nodes scaling their share (0.3→0.8%, 0.15→0.4%, 0.5→1.5%), `?specials=1`; (4) Auto Summon node (under Cheaper Balls, Reach Level 9, max 10): levels 1–9 tap Auto for 5→25 s of summoning, recharge 45→25 s; level 10 always on with an On/Off toggle; `?auto=N`. Sim P1–P8 pass (first fail tier 12, tier 30 ~53–56 min; Auto Summon level 1 at 36–44 min, level 5 at 82–95 min). No QA/review gate yet.
+- **Phase 4c (2026-12-18)** (`docs/specs/phase4c-random-spawns.md`), 4 previews: (1) random ball spawns by rarity — one Summon button rolls the class (Basic = the rest, floor 20%; Bouncy/Burning/Drill uncommon L2–4 8%→15%, Splitter/Seeker/Midas rare L5–7 4%→8%, Explosive epic L8 2%→5%, Heavy legendary L9 1%→3%), 8 Chance nodes, one price per summon, class picker removed, specials buffed (Heavy 16× damage), save v7, `?force=<class>`; (2) rarity reveal (ring, label, chime; legendary glow/shake/vibration), "%" Summon odds panel, one-row bottom bar; (3) special pixels (gold/ball/bomb) locked until their tree Unlock (L1/L2/L3) + "More" nodes scaling their share (0.3→0.8%, 0.15→0.4%, 0.5→1.5%), `?specials=1`; (4) Auto Summon node (under Cheaper Balls, Reach Level 9, max 10): levels 1–9 tap Auto for 5→25 s of summoning, recharge 45→25 s; level 10 always on with an On/Off toggle; `?auto=N`. Sim P1–P8 pass (first fail tier 12, tier 30 ~53–56 min, P5 ≤ 1.83 runs/tier; Auto Summon buyable from Level 9 ~36–44 min, sim bot buys level 1 at ~46–53 min, level 5 at ~95–116 min). Gate: QA PASS, review APPROVE; should-fixes fixed (auto buys don't autosave every second, odds panel fits 360×640, sim margin).
 
 ### Next
-- QA + review gate for phase 4c, then owner playtest of 4c.
+- Owner playtest of 4c.
 - Then phase 4d, choices during runs (pick 1 of 3 run-only boons at 25% / 60%, save v8): `docs/specs/phase4d-run-choices.md`, approved by the owner 2026-12-18.
 - Then phase 4e, prestige (unlocks at Tier 30, Shards, prestige tree, Auto Summon kept, save v9): `docs/specs/phase4e-prestige.md`, approved by the owner 2026-12-18.
 - After that (decide with the owner): gallery of finished pictures (lead's suggestion), phase 5 (Android app).
@@ -104,7 +104,7 @@ Debug URL params: `menu=0` (skip the main menu), `slot=N`, `seed`, `speed` (1–
 - After tier 30 boss walls are steep (tier 30 ~9 runs, tier 33 ~15 runs); watch in playtests.
 - v1/v2 saves lose coins and tier (tree kept) by the phase 2c migration design.
 - Tiers 31–40 ~6 runs per tier (steep). Phase 4c: from Level 5 on, class Unlock/Chance nodes cost a tiny share of a run's points (no real choice); needs its own balance pass.
-- Auto Summon: the sim bot never reaches level 10 in 150 min (bot buys at most one level per summary, ≤10% of points); a human saving points gets there sooner. Bomb's ready label "Auto" sits next to the new Auto button (writer may rename). P5 is tight (one seed at the 2.00 runs/tier limit).
+- Auto Summon: the sim bot never reaches level 10 in 150 min (bot buys at most one level per summary, ≤5% of points); a human saving points gets there sooner. Bomb's ready label "Auto" sits next to the new Auto button (writer may rename).
 - e2e `phase2d.spec.ts` "auto speed-up" fails locally on this PC in one of its runs (58.7 s < 59 s game time) on main too; passes on CI.
 - Drill does nothing special until its first frame bounce (dense pictures: behaves like Basic for a while).
 - Tree hold-to-buy click handler relies on e.detail === 0 for keyboard (treeScreen.ts ~463). (Stuck hold on blur/hide fixed in phase 4c.)

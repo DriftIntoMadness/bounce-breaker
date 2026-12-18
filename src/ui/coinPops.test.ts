@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COIN_POP_S, CoinPops, MAX_COIN_POPS, popAlpha, popRise, type GridView } from './coinPops';
+import { COIN_POP_S, CoinPops, MAX_COIN_POPS, MERGE_AGE_S, popAlpha, popFly, popRise, popScale, POP_RISE_S, shownValue, type GridView } from './coinPops';
 
 const CAP = 128;
 
@@ -61,13 +61,37 @@ describe('CoinPops', () => {
     expect(p.count).toBe(1);
   });
 
-  it(`keeps at most ${MAX_COIN_POPS}; new ones are skipped while full`, () => {
+  it(`keeps at most ${MAX_COIN_POPS}; while full, new amounts merge into the youngest (none lost)`, () => {
     const fx = makeFx();
     const p = new CoinPops(fx);
-    for (let i = 0; i < MAX_COIN_POPS + 25; i++) write(fx, 2, 2, 1 + i);
+    let total = 0;
+    for (let i = 0; i < MAX_COIN_POPS + 25; i++) {
+      write(fx, 2, 2, 1 + i);
+      total += 1 + i;
+    }
     p.sync(fx, CAP, VIEW, 0);
     expect(p.count).toBe(MAX_COIN_POPS);
-    expect(p.skipped).toBe(25);
+    expect(p.skipped).toBe(0);
+    expect(p.merged).toBe(25);
+    let sum = 0;
+    for (let i = 0; i < MAX_COIN_POPS; i++) if (p.born[i]! >= 0) sum += p.amount[i]!;
+    expect(sum).toBe(total);
+  });
+
+  it('merges nearby young pop-ups (no stacked texts when zoomed in), not old or far ones', () => {
+    const fx = makeFx();
+    const p = new CoinPops(fx);
+    write(fx, 2, 2, 0.2);
+    write(fx, 3, 2, 0.2);
+    p.sync(fx, CAP, VIEW, 0, 1.5);
+    expect(p.count).toBe(1);
+    expect(p.text.find((_, i) => p.born[i]! >= 0)).toBe('+0.4');
+    write(fx, 10, 10, 5); // far
+    p.sync(fx, CAP, VIEW, 0.01, 1.5);
+    expect(p.count).toBe(2);
+    write(fx, 2, 2, 1); // near the first, but it is too old now
+    p.sync(fx, CAP, VIEW, MERGE_AGE_S + 0.01, 1.5);
+    expect(p.count).toBe(3);
   });
 
   it('a burst bigger than the ring buffer only reads the last capacity entries', () => {
@@ -75,7 +99,7 @@ describe('CoinPops', () => {
     const p = new CoinPops(fx);
     for (let i = 0; i < CAP * 3; i++) write(fx, 2, 2, 1);
     p.sync(fx, CAP, VIEW, 0);
-    expect(p.spawned + p.skipped).toBe(CAP);
+    expect(p.spawned + p.merged).toBe(CAP);
   });
 
   it(`pop-ups expire after ${COIN_POP_S} s and free their slot`, () => {
@@ -110,6 +134,17 @@ describe('CoinPops', () => {
     expect(p.label(1.9)).toBe('+1');
   });
 
+  it('labels are cached by the shown value', () => {
+    const p = new CoinPops(null);
+    expect(shownValue(12345)).toBe(shownValue(12399));
+    expect(p.label(12345)).toBe('+12.3K');
+    const n = p.cacheSize;
+    for (let a = 12300; a < 12400; a += 7) p.label(a);
+    expect(p.cacheSize).toBe(n);
+    expect(p.label(1.23e9)).toBe(p.label(1.2399e9));
+    expect(shownValue(9999.9)).toBe(9999);
+  });
+
   it('zero or negative amounts make no pop-up', () => {
     const fx = makeFx();
     const p = new CoinPops(fx);
@@ -120,13 +155,18 @@ describe('CoinPops', () => {
 });
 
 describe('pop-up animation', () => {
-  it('rises from 0 to 1 and fades from 1 to 0 over its life', () => {
+  it('rises over the pixel, then flies to the counter shrinking and fading', () => {
     expect(popRise(0)).toBe(0);
-    expect(popRise(COIN_POP_S)).toBe(1);
-    expect(popRise(COIN_POP_S / 2)).toBeGreaterThan(0.5);
+    expect(popRise(POP_RISE_S)).toBe(1);
+    expect(popRise(POP_RISE_S / 2)).toBeGreaterThan(0.5);
+    expect(popFly(POP_RISE_S)).toBe(0);
+    expect(popFly(COIN_POP_S)).toBe(1);
+    expect(popScale(0)).toBe(1);
+    expect(popScale(COIN_POP_S)).toBeLessThan(1);
     expect(popAlpha(0)).toBe(1);
     expect(popAlpha(COIN_POP_S)).toBe(0);
-    expect(popAlpha(COIN_POP_S * 0.8)).toBeGreaterThan(0);
-    expect(popAlpha(COIN_POP_S * 0.8)).toBeLessThan(1);
+    const late = COIN_POP_S - 0.03;
+    expect(popAlpha(late)).toBeGreaterThan(0);
+    expect(popAlpha(late)).toBeLessThan(1);
   });
 });

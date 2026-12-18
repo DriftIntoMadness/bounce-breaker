@@ -23,6 +23,9 @@ export interface FxStats {
   summonFlashes: number;
   dust: number;
   trailStrokes: number;
+  /** Piece 3/4: coin amounts merged into a live pop-up; clear fireworks launched. */
+  popsMerged: number;
+  fireworks: number;
 }
 
 export const fxStats: FxStats = {
@@ -43,4 +46,6 @@ export const fxStats: FxStats = {
   summonFlashes: 0,
   dust: 0,
   trailStrokes: 0,
+  popsMerged: 0,
+  fireworks: 0,
 };

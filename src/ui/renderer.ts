@@ -4,7 +4,7 @@ import { cellColor } from '../game/cellColor';
 import { CLS_HEAVY } from '../game/economy';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
-import { CoinPops, popAlpha, popRise, type GridView } from './coinPops';
+import { CoinPops, popAlpha, popFly, popRise, popScale, type GridView } from './coinPops';
 import type { GameLayout } from './layout';
 import { BounceTracker, SQUASH_IN, SQUASH_OUT, squashK, trailLength } from './fx/ballFx';
 import { BoardFx, type FxView } from './fx/boardFx';
@@ -62,6 +62,15 @@ const TRAIL_HEAVY = 'rgba(201,207,219,0.2)';
 const TRAIL_HEAVY_CORE = 'rgba(201,207,219,0.38)';
 /** Summon flash at the start cell: real seconds, and the size it grows to (cells). */
 const SUMMON_FLASH_S = 0.28;
+/** Pop-ups merge within this many font sizes of each other (no stacked "+X" when zoomed in). */
+const POP_MERGE_FONTS = 1.6;
+/** Picture clear (piece 4): zoom-out to the whole picture, the picture fading back in, fireworks. */
+const WIN_ZOOM_S = 0.45;
+const WIN_REVEAL_AT_S = 0.25;
+const WIN_REVEAL_S = 0.6;
+const FIREWORKS = 8;
+const FIREWORK_GAP_S = 0.27;
+const FIREWORK_SPARKS = 44;
 const SUMMON_FLASH_CELLS = 2.4;
 /** Ball-break shards and Heavy plow dust (particles, per event / per frame). */
 const SHARDS = 12;
@@ -151,6 +160,20 @@ export class Renderer {
   private paletteBase = 0;
   /** Real time of this frame (s), for the ball effects. */
   private now = 0;
+  /** Coin counter centre (device px) the pop-ups fly to; re-measured after a resize. */
+  private coinTargetX = 0;
+  private coinTargetY = 0;
+  private hasCoinTarget = false;
+  private coinTargetDirty = true;
+  /** Picture clear: real time of the clear (−∞ = none), fireworks launched, the picture in full colour, bright palette entries. */
+  private winAt = -Infinity;
+  private fireworks = 0;
+  private pictureCanvas: HTMLCanvasElement | null = null;
+  private brightColors: number[] = [];
+  /** This frame's view: the camera's, or the whole picture during the win banner. */
+  private vCell = 1;
+  private vgx = 0;
+  private vgy = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -188,6 +211,38 @@ export class Renderer {
     this.palette = this.rgb.map((c) => '#' + (c & 0xffffff).toString(16).padStart(6, '0'));
     this.paletteBase = this.palette.length;
     for (const c of EXTRA_COLORS) this.palette.push(c);
+    this.buildPicture(b);
+  }
+
+  /** The finished picture in full colour (shown again on a clear) and its bright colours (fireworks). */
+  private buildPicture(b: Board): void {
+    const w = b.width;
+    const h = b.height;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(w, h);
+    const d = img.data;
+    const rgb = this.rgb;
+    for (let i = 0; i < w * h; i++) {
+      const ci = this.colorIndex[i]!;
+      if (!(b.maxHp[i]! > 0) || ci >= rgb.length) continue;
+      const v = rgb[ci]!;
+      d[i * 4] = (v >> 16) & 255;
+      d[i * 4 + 1] = (v >> 8) & 255;
+      d[i * 4 + 2] = v & 255;
+      d[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    this.pictureCanvas = c;
+    const bright: number[] = [];
+    for (let k = 0; k < rgb.length; k++) {
+      const v = rgb[k]!;
+      const lum = 0.299 * ((v >> 16) & 255) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+      if (lum > 90) bright.push(k);
+    }
+    this.brightColors = bright.length > 0 ? bright : rgb.map((_, k) => k);
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -211,6 +266,45 @@ export class Renderer {
     this.tw = Math.ceil((t.x + t.w) * layout.dpr) - this.tx0;
     this.th = Math.round(this.py0) - this.ty0;
     this.ctx.imageSmoothingEnabled = false;
+    this.coinTargetDirty = true;
+  }
+
+  /** Coin counter position (the coin icon in #coins), measured once after each resize (the HUD lays out after us). */
+  private measureCoinTarget(): void {
+    this.coinTargetDirty = false;
+    const e = document.getElementById('coins');
+    const icon = (e?.firstElementChild as HTMLElement | null) ?? e;
+    if (!icon || icon.getClientRects().length === 0) {
+      this.hasCoinTarget = false;
+      return;
+    }
+    const r = icon.getBoundingClientRect();
+    const dpr = this.layout!.dpr;
+    this.coinTargetX = (r.left + r.width / 2) * dpr;
+    this.coinTargetY = (r.top + r.height / 2) * dpr;
+    this.hasCoinTarget = r.width > 0;
+  }
+
+  /**
+   * This frame's view. Normally the camera's; from a picture clear on, it
+   * eases to the whole picture (fit cell size, grid centre) over WIN_ZOOM_S.
+   */
+  private computeView(now: number): void {
+    const cam = this.camera;
+    if (this.game.runPhase !== 'won-banner' || !(now >= this.winAt)) {
+      this.vCell = cam.cellPx;
+      this.vgx = cam.originX;
+      this.vgy = cam.originY;
+      return;
+    }
+    let k = (now - this.winAt) / WIN_ZOOM_S;
+    k = k >= 1 ? 1 : 1 - (1 - k) * (1 - k);
+    const c = Math.max(1, Math.round(cam.cellPx + (cam.fitCellPx - cam.cellPx) * k));
+    const cx = cam.viewCx + (cam.gridW / 2 - cam.viewCx) * k;
+    const cy = cam.viewCy + (cam.gridH / 2 - cam.viewCy) * k;
+    this.vCell = c;
+    this.vgx = Math.round(cam.playX + cam.playW / 2 - cx * c);
+    this.vgy = Math.round(cam.playY + cam.playH / 2 - cy * c);
   }
 
   private makeSprites(cell: number): void {
@@ -339,22 +433,23 @@ export class Renderer {
   render(alpha: number, nowS = performance.now() / 1000): void {
     const l = this.layout;
     if (!l) return;
-    const cam = this.camera;
+    if (this.coinTargetDirty) this.measureCoinTarget();
+    this.computeView(nowS);
+    const cell = this.vCell;
+    const gx = this.vgx;
+    const gy = this.vgy;
     const fv = this.fxView;
-    fv.minX = (this.px0 - cam.originX) / cam.cellPx;
-    fv.minY = (this.py0 - cam.originY) / cam.cellPx;
-    fv.maxX = (this.px1 - cam.originX) / cam.cellPx;
-    fv.maxY = (this.py1 - cam.originY) / cam.cellPx;
+    fv.minX = (this.px0 - gx) / cell;
+    fv.minY = (this.py0 - gy) / cell;
+    fv.maxX = (this.px1 - gx) / cell;
+    fv.maxY = (this.py1 - gy) / cell;
     this.updateBoard();
     this.updateFx(nowS, l.dpr);
-    const cell = cam.cellPx;
     if (cell !== this.spriteCell) this.makeSprites(cell);
     const ctx = this.ctx;
     const b = this.board!;
     const bw = b.width;
     const bh = b.height;
-    const gx = cam.originX;
-    const gy = cam.originY;
 
     ctx.globalAlpha = 1;
     ctx.fillStyle = BG;
@@ -386,6 +481,13 @@ export class Renderer {
       // Crack stages, only where a crack pixel is at least one device pixel.
       if (this.cracks.cracked > 0 && cell >= CRACK_RES) {
         ctx.drawImage(this.cracks.canvas, c0 * CRACK_RES, r0 * CRACK_RES, (c1 - c0) * CRACK_RES, (r1 - r0) * CRACK_RES, gx + c0 * cell, gy + r0 * cell, (c1 - c0) * cell, (r1 - r0) * cell);
+      }
+      // Picture clear: the finished picture fades back in, whole.
+      const revealAge = nowS - this.winAt - WIN_REVEAL_AT_S;
+      if (this.game.runPhase === 'won-banner' && revealAge > 0 && this.pictureCanvas) {
+        ctx.globalAlpha = revealAge >= WIN_REVEAL_S ? 1 : revealAge / WIN_REVEAL_S;
+        ctx.drawImage(this.pictureCanvas, c0, r0, c1 - c0, r1 - r0, gx + c0 * cell, gy + r0 * cell, (c1 - c0) * cell, (r1 - r0) * cell);
+        ctx.globalAlpha = 1;
       }
     }
 
@@ -448,14 +550,15 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     this.drawParticles(gx, gy, cell, l.dpr);
-    this.drawCoinPops(gx, gy, cell, nowS);
     if (sx !== 0 || sy !== 0) ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // Clear the tool row last, so no ring, sprite or pop-up ever draws under its buttons.
+    // Clear the tool row, so no ring, sprite or particle ever draws under its buttons.
     if (this.th > 0 && this.tw > 0) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = BG;
       ctx.fillRect(this.tx0, this.ty0, this.tw, this.th);
     }
+    // Coin pop-ups last: they fly up over the tool row to the coin counter.
+    this.drawCoinPops(gx, gy, cell, nowS);
   }
 
   /** Real-time effect state: particles, shake kicks from breaks, the bomb and clears. */
@@ -483,7 +586,11 @@ export class Renderer {
     if (phase === 'won-banner' && this.lastPhase === 'playing') {
       sh.kick(SHAKE_CLEAR.amp, SHAKE_CLEAR.decay);
       st.kicksClear++;
+      this.winAt = now;
+      this.fireworks = 0;
     }
+    if (phase === 'won-banner') this.launchFireworks(now);
+    else this.winAt = -Infinity;
     this.lastPhase = phase;
     sh.update(dt, dpr, this.fxRand, g.settings.shake);
     this.now = now;
@@ -576,6 +683,30 @@ export class Renderer {
         budget -= 2;
         st.dust += 2;
       }
+    }
+  }
+
+  /** Picture clear: FIREWORKS bursts in the picture's bright colours, one every FIREWORK_GAP_S. */
+  private launchFireworks(now: number): void {
+    const b = this.board!;
+    const r = this.fxRand;
+    const p = this.particles;
+    const cols = this.brightColors;
+    while (this.fireworks < FIREWORKS && now >= this.winAt + this.fireworks * FIREWORK_GAP_S) {
+      this.fireworks++;
+      fxStats.fireworks++;
+      const x = r.range(b.width * 0.15, b.width * 0.85);
+      const y = r.range(b.height * 0.12, b.height * 0.6);
+      const c1 = cols[Math.floor(r.next() * cols.length)]!;
+      const c2 = cols[Math.floor(r.next() * cols.length)]!;
+      const speed = r.range(7, 11) * Math.max(1, Math.min(b.width, b.height) / 24);
+      for (let j = 0; j < FIREWORK_SPARKS; j++) {
+        const a = (j / FIREWORK_SPARKS) * Math.PI * 2 + r.range(-0.08, 0.08);
+        const sp = speed * r.range(0.55, 1);
+        p.spawn(x, y, Math.cos(a) * sp, Math.sin(a) * sp, r.range(0.8, 1.25), r.range(0.45, 0.75), 7, j & 1 ? c1 : c2);
+      }
+      // A white flash at the centre.
+      for (let j = 0; j < 6; j++) p.spawn(x, y, r.range(-1.5, 1.5), r.range(-1.5, 1.5), 0.18, 1.4, 0, this.paletteBase + PC_WHITE);
     }
   }
 
@@ -682,13 +813,15 @@ export class Renderer {
     v.minY = (this.py0 - gy) / cell;
     v.maxX = (this.px1 - gx) / cell;
     v.maxY = (this.py1 - gy) / cell;
-    const pops = this.pops;
-    const fx = this.game.coinFx;
-    pops.sync(fx, fx.amount.length, v, now);
-    if (pops.count === 0) return;
-    const ctx = this.ctx;
     const dpr = this.layout!.dpr;
     const fontPx = Math.round(Math.min(POP_MAX_CSS * dpr, Math.max(POP_MIN_CSS * dpr, cell * 1.1)));
+    const pops = this.pops;
+    const fx = this.game.coinFx;
+    const m0 = pops.merged;
+    pops.sync(fx, fx.amount.length, v, now, (POP_MERGE_FONTS * fontPx) / cell);
+    fxStats.popsMerged += pops.merged - m0;
+    if (pops.count === 0) return;
+    const ctx = this.ctx;
     if (fontPx !== this.popFontPx) {
       this.popFontPx = fontPx;
       this.popFont = `900 ${fontPx}px ${POP_FONT_FAMILY}`;
@@ -701,19 +834,38 @@ export class Renderer {
     ctx.strokeStyle = POP_OUTLINE;
     ctx.fillStyle = POP_FILL;
     const rise = Math.max(cell, fontPx);
+    const fly = this.hasCoinTarget;
+    const tx = this.coinTargetX;
+    const ty = this.coinTargetY;
     for (let i = 0; i < pops.born.length; i++) {
       const b = pops.born[i]!;
       if (b < 0) continue;
       const age = now - b;
-      const x = Math.round(gx + pops.x[i]! * cell);
-      const y = Math.round(gy + pops.y[i]! * cell - popRise(age) * rise);
-      if (x < this.px0 || x > this.px1 || y < this.py0 || y > this.py1) continue;
+      let x = gx + pops.x[i]! * cell;
+      let y = gy + pops.y[i]! * cell - popRise(age) * rise;
+      const f = fly ? popFly(age) : 0;
+      if (f > 0) {
+        // Fly to the coin counter: straight line, accelerating, shrinking.
+        x += (tx - x) * f;
+        y += (ty - y) * f;
+      } else if (x < this.px0 || x > this.px1 || y < this.py0 || y > this.py1) {
+        continue;
+      }
       ctx.globalAlpha = popAlpha(age);
       const t = pops.text[i]!;
-      ctx.strokeText(t, x, y);
-      ctx.fillText(t, x, y);
+      const sc = fly ? popScale(age) : 1;
+      if (sc < 1) {
+        ctx.setTransform(sc, 0, 0, sc, Math.round(x), Math.round(y));
+        ctx.strokeText(t, 0, 0);
+        ctx.fillText(t, 0, 0);
+      } else {
+        ctx.strokeText(t, Math.round(x), Math.round(y));
+        ctx.fillText(t, Math.round(x), Math.round(y));
+      }
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
   }
+
 
 }

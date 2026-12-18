@@ -20,6 +20,8 @@ interface Fx {
   summonFlashes: number;
   dust: number;
   trailStrokes: number;
+  popsMerged: number;
+  fireworks: number;
 }
 
 function fx(page: Page): Promise<Fx> {
@@ -116,4 +118,33 @@ test('phase 3 piece 2: Heavy plow dust @fx', async ({ page }) => {
   await until(page, 'g.ballsAlive.heavy > 0', 5000);
   await until(page, 'g.fx.dust > 0', 30_000);
   await page.screenshot({ path: `${SHOTS}/p3-fx-heavy-dust.png` });
+});
+
+test('phase 3 piece 3: "+X" pop-ups merge when many and fly to the coin counter @fx', async ({ page }) => {
+  await open(page, '?seed=3&tier=4&balls=120&wear=0&nosave=1');
+  await until(page, 'g.fx.popsMerged > 0 && g.coinPops.count > 0', 15_000);
+  const counts = await page.evaluate(async () => {
+    const g = (window as unknown as { __game: { coinPops: { count: number } } }).__game;
+    let max = 0;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 1500) {
+      await new Promise((r) => requestAnimationFrame(r));
+      max = Math.max(max, g.coinPops.count);
+    }
+    return max;
+  });
+  expect(counts).toBeLessThanOrEqual(40);
+  expect((await game(page)).coinPops.skipped).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/p3-fx-pops-fly.png` });
+});
+
+test('phase 3 piece 4: clear shows the whole picture with fireworks in its colours @fx', async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page, '?seed=1&tier=1&balls=300&wear=0&nosave=1&speed=2');
+  await until(page, 'g.runState === "won-banner"', 60_000);
+  await until(page, 'g.fx.fireworks >= 3', 3000);
+  const f = await fx(page);
+  expect(f.kicksClear).toBe(1);
+  await page.screenshot({ path: `${SHOTS}/p3-fx-clear.png` });
+  await until(page, 'g.fx.fireworks >= 8 || g.runState !== "won-banner"', 5000);
 });

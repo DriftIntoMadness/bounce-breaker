@@ -82,7 +82,7 @@ describe('save v4 format (phase 2d section 9)', () => {
     expect(s.stats.runs).toBe(1);
     expect(s.stats.runsFailed).toBe(1);
     expect(s.hintWearDone).toBe(false);
-    expect(s.settings).toEqual({ sound: true });
+    expect(s.settings).toEqual({ sound: true, shake: true, haptics: true });
     expect(JSON.parse(saveToJson(g, 5)).v).toBe(4);
   });
 

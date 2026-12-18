@@ -63,6 +63,10 @@ export type RunPhase = 'playing' | 'won-banner' | 'fail-banner' | 'summary';
 /** Player settings (saved; kept by Reset progress). */
 export interface GameSettings {
   sound: boolean;
+  /** Screen shake (phase 3). */
+  shake: boolean;
+  /** Vibration on big moments (phase 3). */
+  haptics: boolean;
 }
 
 /** The run in progress (or the one just finished, while in 'summary'). */
@@ -272,7 +276,7 @@ export class Game implements HitSink {
   /** Tier the banner / summary is about. */
   bannerTier = 0;
   /** Player settings (saved; Reset progress keeps them). */
-  settings: GameSettings = { sound: true };
+  settings: GameSettings = { sound: true, shake: true, haptics: true };
   /** Screen angle (degrees, counter-clockwise from right, after the clamp) of the last summon or bomb launch. */
   lastSummonAngleDeg = 0;
   /** Debug (?wear=0): balls never wear. */

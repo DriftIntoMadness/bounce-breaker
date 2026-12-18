@@ -110,7 +110,8 @@ export interface SaveDataV4 {
   /** Result shown on the summary (null while playing or before the first run end). */
   lastRun?: LastRunResult | null;
   stats: GameStats;
-  settings: { sound: boolean };
+  /** shake/haptics added in phase 3; missing in older saves = on. */
+  settings: { sound: boolean; shake?: boolean; haptics?: boolean };
 }
 
 /** Pixel HP rounded to 7 significant digits for a smaller save (0 stays exactly 0). */
@@ -207,7 +208,7 @@ export function serializeSave(game: Game, now: number): SaveDataV4 {
     hint90Done: game.hint90Done,
     lastRun: phase === 'playing' ? null : lastRun,
     stats,
-    settings: { sound: game.settings.sound },
+    settings: { sound: game.settings.sound, shake: game.settings.shake, haptics: game.settings.haptics },
   };
 }
 
@@ -391,7 +392,7 @@ export function applySave(game: Game, data: Obj): void {
   s.playSeconds = nonNeg(st.playSeconds);
 
   const settings = isObj(data.settings) ? data.settings : {};
-  game.settings = { sound: settings.sound !== false };
+  game.settings = { sound: settings.sound !== false, shake: settings.shake !== false, haptics: settings.haptics !== false };
 
   // The run in progress.
   const run = isObj(data.run) ? data.run : null;

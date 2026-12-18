@@ -194,7 +194,8 @@ test('fresh load and every run start: whole picture for 1 s, then the zoom-in; S
 test(`bomb recharge: ${BOMB_COOLDOWN_S} s without the Recharge node (§6)`, async ({ page }) => {
   await open(page, '?seed=1&nosave=1&tier=1&bomb=1&balls=5&wear=0');
   await until(page, 'g.camera.mode === "auto"', 3000);
-  await page.locator('#btn-bomb').tap({ force: true });
+  // The bomb fires by itself once the run's first ball is out (phase 3).
+  await summon(page, 1);
   await until(page, 'g.bomb.state === "cooling"', 15_000);
   const g = await game(page);
   expect(g.bomb.cooldownTotal).toBe(BOMB_COOLDOWN_S);

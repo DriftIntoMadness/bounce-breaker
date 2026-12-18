@@ -79,8 +79,8 @@ test('every trigger plays its sound, including ballBreak (criterion 31; 2c crite
   expect(g.audio.played.purchase).toBeGreaterThanOrEqual(2);
   await play(page);
 
-  // Bomb launch → bomb; explosion → explosion; pixels break → break.
-  await page.locator('#btn-bomb').tap();
+  // Bomb launch (by itself with the first ball, phase 3) → bomb; explosion → explosion; pixels break → break.
+  await summon(page, 1);
   await until(page, 'g.audio.played.bomb >= 1 && g.audio.played.explosion >= 1', 20_000);
   await until(page, 'g.audio.played.break >= 1', 20_000);
 

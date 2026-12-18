@@ -136,6 +136,8 @@ export interface GameApi {
   combo: { count: number; best: number; milestones: number; lastPop: number };
   haptics: { supported: boolean; enabled: boolean; fired: { bomb: number; ballBreak: number; combo: number; clear: number } };
   settings: { sound: boolean; shake: boolean; haptics: boolean };
+  coinBumps: number;
+  bombFlashes: number;
   audio: { state: 'locked' | 'running' | 'suspended' | 'off' | 'unsupported'; voices: number; dropped: number; played: Record<SoundName, number> };
   layout: {
     cssWidth: number;

@@ -1,3 +1,4 @@
+import { formatNumber } from '../game/format';
 import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
 import { summaryModel, type PlayedRun } from './runText';
@@ -37,6 +38,22 @@ export function summaryFromLastRun(last: LastRunLike, coins: () => number, anyAf
   };
 }
 
+/** Duration of the summary count-up (real ms). */
+export const COUNT_UP_MS = 1200;
+
+/** Count-up value from `from` to `to` after `elapsedMs` of `durationMs` (ease-out cubic; exactly `to` at the end). */
+export function countUp(from: number, to: number, elapsedMs: number, durationMs = COUNT_UP_MS): number {
+  if (elapsedMs >= durationMs || durationMs <= 0) return to;
+  const t = Math.max(0, elapsedMs) / durationMs;
+  const e = 1 - (1 - t) ** 3;
+  return from + (to - from) * e;
+}
+
+/** The player asked the system for less motion (count-ups then show the final numbers at once). */
+function reducedMotion(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 /**
  * Run summary overlay (spec phase 2c "Run summary"): title, map and tier,
  * this run's progress bar with "Broken a / b (p%)", Best % on a fail, coins
@@ -58,6 +75,12 @@ export class SummaryScreen {
   private readonly note: HTMLElement;
   private readonly dot: HTMLElement;
   private lastCoins = NaN;
+  /** Count-up start (real ms), or −1 when not counting. */
+  private countStart = -1;
+  /** Balance the count-up starts from (coins before the clear bonus). */
+  private countFrom = 0;
+  private lastShownEarned = NaN;
+  private lastShownBalance = NaN;
   private played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0 };
 
   constructor(parent: HTMLElement, handlers: { onUpgrade(): void; onNext(): void }) {
@@ -96,23 +119,75 @@ export class SummaryScreen {
     this.nextBtn.id = 'btn-summary-next';
   }
 
-  /** Fills in the run that just ended (call when the summary opens). */
-  open(v: SummaryView, played: PlayedRun): void {
+  /**
+   * Fills in the run that just ended (call when the summary opens). With `countUp` (a run that just
+   * ended, not a reload or a return from the tree) the coins earned, the clear bonus and the balance
+   * count up over COUNT_UP_MS of real time.
+   */
+  open(v: SummaryView, played: PlayedRun, animate = false, nowMs = 0): void {
     this.played = played;
     this.root.hidden = false;
     this.lastCoins = NaN;
-    this.update(v);
+    this.countStart = animate && !reducedMotion() && v.run.earned > 0 ? nowMs : -1;
+    this.countFrom = v.coins - (v.run.won ? v.run.clearBonus : 0);
+    this.lastShownEarned = NaN;
+    this.lastShownBalance = NaN;
+    this.update(v, nowMs);
   }
 
   close(): void {
     this.root.hidden = true;
+    this.countStart = -1;
+    delete this.root.dataset.counting;
   }
 
-  /** Per frame while open: only rewrites text when the coins changed (test button, after the tree). */
-  update(v: SummaryView): void {
+  /** Per frame while open: only rewrites text when the coins changed (test button, after the tree) or while counting up. */
+  update(v: SummaryView, nowMs = 0): void {
     if (this.root.hidden) return;
     show(this.dot, v.anyNodeAffordable());
+    if (this.countStart >= 0) {
+      const dt = nowMs - this.countStart;
+      if (v.coins !== this.lastCoins) {
+        this.lastCoins = NaN;
+        this.writeAll(v);
+        this.lastCoins = v.coins;
+        this.lastShownEarned = NaN;
+        this.lastShownBalance = NaN;
+      }
+      if (dt < COUNT_UP_MS) {
+        this.root.dataset.counting = '1';
+        this.writeCounts(v, dt);
+        return;
+      }
+      // Done: show the exact final text.
+      this.countStart = -1;
+      delete this.root.dataset.counting;
+      this.lastCoins = NaN;
+    }
     if (v.coins === this.lastCoins) return;
+    this.lastCoins = v.coins;
+    this.writeAll(v);
+  }
+
+  /** Counting numbers (text only changes when the shown number changes). */
+  private writeCounts(v: SummaryView, dt: number): void {
+    const run = v.run;
+    const earned = Math.floor(countUp(0, run.earned, dt));
+    if (earned !== this.lastShownEarned) {
+      this.lastShownEarned = earned;
+      setText(this.earned, STR.summaryEarned(formatNumber(earned)));
+      if (run.won && run.clearBonus > 0) {
+        setText(this.bonus, STR.summaryBonus(formatNumber(Math.floor(countUp(0, run.clearBonus, dt)))));
+      }
+    }
+    const bal = Math.floor(countUp(this.countFrom, v.coins, dt));
+    if (bal !== this.lastShownBalance) {
+      this.lastShownBalance = bal;
+      setText(this.balance, STR.coinsLine(formatNumber(bal)));
+    }
+  }
+
+  private writeAll(v: SummaryView): void {
     this.lastCoins = v.coins;
     const m = summaryModel(v, this.played);
     setText(this.title, m.title);

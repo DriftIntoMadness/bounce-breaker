@@ -149,6 +149,9 @@ export class TreeScreen {
         this.select(view);
       });
       b.dataset.node = id;
+      b.addEventListener('animationend', (e) => {
+        if (e.animationName.startsWith('node-bought')) b.classList.remove('bought-a', 'bought-b');
+      });
       b.style.left = `${c.x - NODE_W / 2}px`;
       b.style.top = `${c.y - NODE_H / 2}px`;
       b.style.width = `${NODE_W}px`;
@@ -277,6 +280,19 @@ export class TreeScreen {
     }
   }
 
+  /**
+   * Purchase animation (phase 3): the node pops with a flash and a ring. Two
+   * alternating classes restart the CSS animation without forcing a layout.
+   */
+  flashBought(id: TreeNodeId): void {
+    const v = this.nodes.find((n) => n.id === id);
+    if (!v) return;
+    const r = v.root;
+    const a = r.classList.contains('bought-a');
+    r.classList.remove('bought-a', 'bought-b');
+    r.classList.add(a ? 'bought-b' : 'bought-a');
+  }
+
   /** Back to the initial look (after Reset progress). */
   resetView(): void {
     if (this.selected) this.selected.root.classList.remove('picked');
@@ -288,6 +304,7 @@ export class TreeScreen {
     setText(this.panelCost, '');
     this.buyBtn.hidden = true;
     for (const v of this.nodes) {
+      v.root.classList.remove('bought-a', 'bought-b');
       v.lastState = null;
       v.lastLevel = -1;
       v.lastCost = -2;

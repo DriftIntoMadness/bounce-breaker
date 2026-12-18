@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { levelName, levelShort, summaryModel } from './runText';
-import { summaryFromLastRun } from './summary';
+import { COUNT_UP_MS, countUp, summaryFromLastRun } from './summary';
 
 describe('summaryFromLastRun (reload on the summary)', () => {
   it('rebuilds the summary content from the saved last run; the coins stay live', () => {
@@ -27,5 +27,22 @@ describe('summaryFromLastRun (reload on the summary)', () => {
     expect(m.title).toBe(`${levelShort(1)} cleared!`);
     expect(m.bonus).toBe('incl. clear bonus +450');
     expect(m.next).toBe('Next tier');
+  });
+});
+
+describe('countUp (summary count-up, phase 3)', () => {
+  it('starts at from, rises monotonically, ends exactly at to', () => {
+    expect(countUp(10, 110, 0)).toBe(10);
+    let prev = 10;
+    for (let t = 0; t <= COUNT_UP_MS; t += 50) {
+      const v = countUp(10, 110, t);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      prev = v;
+    }
+    expect(countUp(10, 110, COUNT_UP_MS)).toBe(110);
+    expect(countUp(10, 110, 99999)).toBe(110);
+  });
+  it('eases out (more than halfway at half time)', () => {
+    expect(countUp(0, 100, COUNT_UP_MS / 2)).toBeGreaterThan(50);
   });
 });

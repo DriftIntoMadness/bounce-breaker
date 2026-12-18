@@ -1,4 +1,4 @@
-import { COLLAPSE_THRESHOLD } from '../config/balance';
+import { AUTO_SPEEDS, COLLAPSE_THRESHOLD } from '../config/balance';
 import type { BallClass } from '../game/economy';
 import { formatNumber } from '../game/format';
 import type { BombState } from '../game/game';
@@ -7,7 +7,7 @@ import type { Camera } from './camera';
 import { button, el, place, setText, show } from './dom';
 import type { GameLayout, Rect } from './layout';
 import { bannerTitle, progressLabel } from './runText';
-import type { RunPhase, RunView } from './runView';
+import type { RunInfo, RunPhase, RunView } from './runView';
 import type { TapMessages } from './tapMessages';
 
 export interface HudHandlers {
@@ -17,13 +17,15 @@ export interface HudHandlers {
 }
 
 /** What the HUD reads from the game: the phase 2c run API plus existing Game members. */
-export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'coins' | 'autoSpeed' | 'run' | 'ballsAlive'> {
+export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'coins' | 'autoSpeed' | 'ballsAlive'> {
+  /** The run, incl. the auto speed-up clock (`launched`, `realSince`; Game has both). */
+  readonly run: Readonly<RunInfo> & { readonly launched: boolean; readonly realSince: number };
   readonly progress: number;
   readonly selected: BallClass;
   readonly heavyUnlocked: boolean;
   readonly seenHeavy: boolean;
   readonly bombState: BombState;
-  readonly bomb: { readonly cooldown: number; readonly cooldownTotal: number };
+  readonly bomb: { readonly cooldown: number; readonly cooldownTotal: number; readonly launched: number };
   nextPrice(cls: BallClass): number | null;
 }
 
@@ -34,6 +36,25 @@ export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | '
  */
 export function wrapFriendly(text: string): string {
   return text.replace(/ /g, '\u00a0').replace(/\u00a0-\u00a0/g, '\u00a0- ');
+}
+
+/** Min real time between two coin counter bumps (one bump animation is 220 ms). */
+export const COIN_BUMP_GAP_MS = 260;
+
+/**
+ * Next auto speed-up (owner request, phase 3): index into AUTO_SPEEDS of the next
+ * threshold after `realSince` real seconds of the run, or −1 when there is none left.
+ */
+export function nextSpeedUpIndex(realSince: number): number {
+  for (let k = 0; k < AUTO_SPEEDS.length; k++) if (realSince < AUTO_SPEEDS[k]!.at) return k;
+  return -1;
+}
+
+/** Fill 0..1 of the speed-up bar: from the previous threshold (or the first ball) to threshold `k`. */
+export function speedUpFill(realSince: number, k: number): number {
+  const at = AUTO_SPEEDS[k]!.at;
+  const from = k > 0 ? AUTO_SPEEDS[k - 1]!.at : 0;
+  return Math.max(0, Math.min(1, (realSince - from) / Math.max(1e-9, at - from)));
 }
 
 /** Position of the progress bar marker (the collapse point, 90%), in %. */
@@ -73,7 +94,7 @@ interface Chip {
 /**
  * HTML HUD over the canvas during a run: top bar (coins, progress with the ×3/×5 auto speed badge with the
  * 90% marker, pause), bottom bar (living-ball chips, Summon, Bomb), the hint
- * above Summon, "Last bomb!", and the win / fail banner. Positioned from the computed layout; updated every frame but only
+ * above Summon, and the win / fail banner. The Bomb is a recharge indicator (it fires by itself, phase 3). Positioned from the computed layout; updated every frame but only
  * touches the DOM when a shown value changes.
  */
 export class Hud {
@@ -95,17 +116,26 @@ export class Hud {
   readonly summon: HTMLButtonElement;
   private readonly summonDot: HTMLElement;
   private readonly summonPrice: HTMLElement;
-  readonly bomb: HTMLButtonElement;
+  /** Bomb recharge indicator (not tappable since phase 3: the bomb fires by itself). */
+  readonly bomb: HTMLElement;
   private readonly bombSub: HTMLElement;
   private readonly bombFill: HTMLElement;
   readonly zoom: HTMLButtonElement;
   private readonly message: HTMLElement;
-  private readonly lastBomb: HTMLElement;
+  /** "×3 in 42s" with a thin bar filling toward the next auto speed-up (phase 3). */
+  private readonly speedUp: HTMLElement;
+  private readonly speedUpText: HTMLElement;
+  private readonly speedUpFill: HTMLElement;
+  private lastSpeedUpKey = -2;
   /** Combo milestone pop-up "x5!" under the progress bar (phase 3). */
   private readonly comboPop: HTMLElement;
   private layoutRef: GameLayout | null = null;
 
   private lastCoins = -1;
+  private lastBumpMs = -1e9;
+  private bumpFlip = false;
+  /** Coin counter bumps so far (tests). */
+  bumps = 0;
   private lastSpeed = -1;
   /** The progress text needs two lines at the current width (re-measured on text or layout change). */
   private progressTwoLine = false;
@@ -127,7 +157,10 @@ export class Hud {
   private lastHint = '\u0000';
   private lastMsgUp = false;
   private lastSummonPulse: boolean | null = null;
-  private lastBombGrace: boolean | null = null;
+  private bombFlip = false;
+  private lastBombLaunched = -1;
+  /** Auto-fire flashes of the Bomb indicator so far (tests). */
+  bombFlashes = 0;
 
   constructor(parent: HTMLElement, handlers: HudHandlers) {
     const root = el('div', 'hud', parent);
@@ -180,9 +213,9 @@ export class Hud {
     this.summonPrice = el('span', 'summon-price', sub);
     this.summonPrice.id = 'summon-price';
 
-    this.bomb = el('button', 'bomb-btn', root);
-    this.bomb.type = 'button';
+    this.bomb = el('div', 'bomb-btn bomb-gauge', root);
     this.bomb.id = 'btn-bomb';
+    this.bomb.setAttribute('role', 'status');
     el('span', 'bomb-title', this.bomb, STR.bomb);
     this.bombSub = el('span', 'bomb-sub', this.bomb);
     this.bombSub.id = 'bomb-sub';
@@ -198,9 +231,15 @@ export class Hud {
     this.message.id = 'message';
     this.message.hidden = true;
 
-    this.lastBomb = el('div', 'message last-bomb', parent, STR.lastBomb);
-    this.lastBomb.id = 'last-bomb';
-    this.lastBomb.hidden = true;
+
+    this.speedUp = el('div', 'speedup', root);
+    this.speedUp.id = 'speedup';
+    this.speedUpText = el('div', 'speedup-text', this.speedUp);
+    this.speedUpText.id = 'speedup-text';
+    const sTrack = el('div', 'speedup-track', this.speedUp);
+    this.speedUpFill = el('div', 'speedup-fill', sTrack);
+    this.speedUpFill.id = 'speedup-fill';
+    this.speedUp.hidden = true;
 
     this.comboPop = el('div', 'combo-pop', parent);
     this.comboPop.id = 'combo-pop';
@@ -228,10 +267,14 @@ export class Hud {
     if (l.buttons.chipHeavy) place(this.chips[1]!.root, l.buttons.chipHeavy);
     place(this.summon, l.buttons.summon);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
-    if (l.bombMessageRect) place(this.lastBomb, l.bombMessageRect);
     place(this.zoom, l.buttons.zoom);
     place(this.hint, l.hint);
-    place(this.comboPop, { x: l.progress.x, y: l.topBar.y + l.topBar.h + 2, w: l.progress.w, h: 40 });
+    // Speed-up timer: in the tool row, between the (test) button on the left and the zoom button.
+    const tr = l.toolRow;
+    const sx = Math.max(l.buttons.testCoins.x + l.buttons.testCoins.w, tr.x) + 8;
+    const sr = l.buttons.zoom.x - 8;
+    place(this.speedUp, { x: sx, y: tr.y + 8, w: Math.max(0, sr - sx), h: Math.max(0, tr.h - 16) });
+    place(this.comboPop, { x: l.progress.x, y: tr.y + tr.h - 4, w: l.progress.w, h: 40 });
     const p = l.playArea;
     place(this.banner, { x: p.x, y: p.y + p.h / 2 - 60, w: p.w, h: 120 });
     this.layoutRef = l;
@@ -280,9 +323,18 @@ export class Hud {
   }
 
   /** Per frame during a run. `hint` is the text above Summon ('' = none, see hints.ts). */
-  update(game: HudView, camera: Camera, messages: TapMessages, hint: string): void {
+  update(game: HudView, camera: Camera, messages: TapMessages, hint: string, nowMs = 0): void {
     const coins = Math.floor(game.coins);
     if (coins !== this.lastCoins) {
+      // Coins arrived: the counter bumps (at most every COIN_BUMP_GAP_MS, so hundreds of balls don't make it shake).
+      if (coins > this.lastCoins && this.lastCoins >= 0 && nowMs - this.lastBumpMs >= COIN_BUMP_GAP_MS) {
+        this.lastBumpMs = nowMs;
+        this.bumpFlip = !this.bumpFlip;
+        // Two classes with the same animation: swapping them restarts it without forcing a layout.
+        this.coins.classList.toggle('bump-a', this.bumpFlip);
+        this.coins.classList.toggle('bump-b', !this.bumpFlip);
+        this.bumps++;
+      }
       this.lastCoins = coins;
       setText(this.coinsText, formatNumber(coins));
     }
@@ -309,6 +361,21 @@ export class Hud {
       show(this.speedBadge, on);
       if (on) setText(this.speedBadge, STR.speedBadge(speed));
       this.fitProgressText();
+    }
+
+    // Speed-up timer: shown from the first ball until the last threshold, only while playing.
+    // Rewritten only when the whole second changes (key = threshold × 10000 + seconds left).
+    const run = game.run;
+    const k = game.runPhase === 'playing' && run.launched ? nextSpeedUpIndex(run.realSince) : -1;
+    const left = k >= 0 ? Math.ceil(AUTO_SPEEDS[k]!.at - run.realSince) : 0;
+    const key = k < 0 ? -1 : k * 10000 + left;
+    if (key !== this.lastSpeedUpKey) {
+      this.lastSpeedUpKey = key;
+      show(this.speedUp, k >= 0);
+      if (k >= 0) {
+        setText(this.speedUpText, STR.speedUpIn(AUTO_SPEEDS[k]!.speed, left));
+        this.speedUpFill.style.transform = `scaleX(${Math.round(speedUpFill(run.realSince, k) * 100) / 100})`;
+      }
     }
 
     for (const chip of this.chips) {
@@ -397,11 +464,22 @@ export class Hud {
     // Bomb.
     const bs = game.bombState;
     show(this.bomb, bs !== 'locked');
+    // It just fired by itself: a flash (two alternating classes restart the animation without a layout).
+    const launched = game.bomb.launched;
+    if (launched !== this.lastBombLaunched) {
+      if (launched > this.lastBombLaunched && this.lastBombLaunched >= 0) {
+        this.bombFlip = !this.bombFlip;
+        this.bomb.classList.toggle('fire-a', this.bombFlip);
+        this.bomb.classList.toggle('fire-b', !this.bombFlip);
+        this.bombFlashes++;
+      }
+      this.lastBombLaunched = launched;
+    }
     if (bs !== this.lastBombState) {
       this.lastBombState = bs;
       this.bomb.dataset.state = bs;
       if (bs !== 'cooling') {
-        setText(this.bombSub, bs === 'flying' ? '…' : '');
+        setText(this.bombSub, bs === 'flying' ? '…' : bs === 'ready' ? STR.bombAuto : '');
         this.lastBombSecs = -1;
         this.lastBombFill = -1;
         this.bombFill.style.transform = 'scaleX(0)';
@@ -420,14 +498,6 @@ export class Hud {
         this.lastBombFill = fill;
         this.bombFill.style.transform = `scaleX(${fill})`;
       }
-    }
-
-    // "Last bomb!" grace: the Bomb pulses with the label above it.
-    const grace = game.run.lastBombGrace !== null && bs !== 'locked';
-    if (grace !== this.lastBombGrace) {
-      this.lastBombGrace = grace;
-      this.bomb.classList.toggle('pulse', grace);
-      show(this.lastBomb, grace);
     }
 
     // Zoom button.
@@ -455,6 +525,7 @@ export class Hud {
   invalidate(): void {
     this.lastCoins = -1;
     this.lastSpeed = -1;
+    this.lastSpeedUpKey = -2;
     this.lastProgress = '';
     this.lastPct = -1;
     this.lastTier = -1;
@@ -463,7 +534,6 @@ export class Hud {
     this.lastBannerPhase = '';
     this.lastHint = '\u0000';
     this.lastSummonPulse = null;
-    this.lastBombGrace = null;
     this.lastSummonPrice = undefined;
     this.lastSummonCls = '';
     this.lastPoor = null;

@@ -135,6 +135,8 @@ test('reload on the summary reopens it from the saved last run; reload on the tr
   await endRun(page);
   await until(page, 'g.saves >= 1', 5000);
   const g0 = await game(page);
+  // Let the coin count-up (phase 3) finish before reading the numbers.
+  await expect(page.locator('#summary-screen')).not.toHaveAttribute('data-counting', '1');
   const title = await page.locator('#summary-title').textContent();
   const map = await page.locator('#summary-map').textContent();
   const earned = await page.locator('#summary-earned').textContent();

@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import {
   CLEAR_BANNER_S,
   CLEAR_BONUS_FRACTION,
-  LAST_BOMB_GRACE_S,
   OUT_OF_BALLS_BANNER_S,
   TIERS_PER_MAP,
   TUTORIAL_CLEAR_BONUS_FRACTION,
@@ -57,7 +56,7 @@ function watchRun(page: Page, timeoutMs: number) {
 }
 
 /** Like a player mashing Summon: every frame, buys a basic ball when free or affordable. Stops at a banner or the grace. */
-function mashUntil(page: Page, stopWhen: 'fail-banner' | 'grace', timeoutMs: number) {
+function mashUntil(page: Page, stopWhen: 'fail-banner', timeoutMs: number) {
   return page.evaluate(
     async ({ stopWhen, timeoutMs }) => {
       type G = {
@@ -74,7 +73,6 @@ function mashUntil(page: Page, stopWhen: 'fail-banner' | 'grace', timeoutMs: num
       let id = 100;
       while (performance.now() - t0 < timeoutMs) {
         await new Promise((r) => requestAnimationFrame(r));
-        if (stopWhen === 'grace' && g.run.lastBombGrace !== null) return { ok: true, at: g.gameTime, broken: g.events.ballsBroken, endAt: 0, text: '' };
         if (g.runState === 'fail-banner') {
           const at = g.gameTime;
           const text = document.getElementById('banner-title')?.textContent ?? '';
@@ -302,59 +300,6 @@ test('balls wear through 4 stages and break; a run with no upgrades fails "Out o
   await expect(page.locator('#summary-title')).toHaveText('Out of balls');
   await expect(page.locator('#btn-summary-next')).toHaveText('Try again');
   await page.screenshot({ path: `${SHOTS}/summary-fail-out-of-balls.png` });
-});
-
-test('last bomb: out of balls with the Bomb ready → "Last bomb!" and a pulsing Bomb, then the fail after the grace (criterion 11)', async ({ page }) => {
-  test.setTimeout(120_000);
-  await open(page, '?seed=1&nosave=1&tier=20&speed=4&bomb=1');
-  const r = await mashUntil(page, 'grace', 100_000);
-  expect(r.ok, 'the grace started').toBe(true);
-  await frames(page, 2);
-  await expect(page.locator('#last-bomb')).toBeVisible();
-  await expect(page.locator('#last-bomb')).toHaveText('Last bomb!');
-  await expect(page.locator('#btn-bomb')).toHaveClass(/pulse/);
-  expect((await game(page)).runState).toBe('playing');
-  await page.screenshot({ path: `${SHOTS}/last-bomb.png` });
-  // Not launched: the run fails after the grace (game time, ± a frame of steps at x4).
-  const f = await page.evaluate(async () => {
-    const g = (window as unknown as { __game: { runState: string; gameTime: number } }).__game;
-    while (g.runState === 'playing') await new Promise((r) => requestAnimationFrame(r));
-    const at = g.gameTime;
-    const state = g.runState;
-    await new Promise((r) => requestAnimationFrame(r));
-    await new Promise((r) => requestAnimationFrame(r));
-    return { at, state, text: document.getElementById('banner-title')?.textContent ?? '' };
-  });
-  expect(f.state).toBe('fail-banner');
-  expect(f.text).toBe('Out of balls!');
-  await page.screenshot({ path: `${SHOTS}/fail-banner.png` });
-  const failAt = f.at;
-  expect(failAt - r.at).toBeGreaterThan(LAST_BOMB_GRACE_S - 0.1);
-  expect(failAt - r.at).toBeLessThan(LAST_BOMB_GRACE_S + 0.25);
-  await expect(page.locator('#last-bomb')).toBeHidden();
-});
-
-test('last bomb launched in the grace: no fail while it flies (criterion 11)', async ({ page }) => {
-  test.setTimeout(120_000);
-  await open(page, '?seed=1&nosave=1&tier=20&speed=4&bomb=1');
-  const r = await mashUntil(page, 'grace', 100_000);
-  expect(r.ok).toBe(true);
-  await page.locator('#btn-bomb').tap({ force: true });
-  await frames(page, 1);
-  const g = await game(page);
-  expect(g.bomb.launched).toBe(1);
-  expect(g.run.lastBombGrace).toBeNull();
-  // While it flies the run goes on.
-  const states = await page.evaluate(async () => {
-    const g = (window as unknown as { __game: { runState: string; bomb: { state: string } } }).__game;
-    const out: string[] = [];
-    while (g.bomb.state === 'flying') {
-      out.push(g.runState);
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    return out;
-  });
-  for (const s of states) expect(s).toBe('playing');
 });
 
 test('one-time hints on tier 1: "Balls wear out with every bounce", then "Break 90% and the rest crumbles!" after the first summon; once per save (criterion 25)', async ({ page }) => {

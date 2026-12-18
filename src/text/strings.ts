@@ -39,7 +39,8 @@ export const STR = {
   bombFlying: 'Bomb…',
   bombSeconds: (s: number): string => `${s}s`,
   readyIn: (s: number): string => `Ready in ${s}s`,
-  lastBomb: 'Last bomb!',
+  /** Bomb sub-label while ready: it fires by itself with the first ball (phase 3). */
+  bombAuto: 'Auto',
   showAll: 'Show all',
   follow: 'Follow',
   sound: (on: boolean): string => `Sound: ${on ? 'On' : 'Off'}`,
@@ -68,6 +69,8 @@ export const STR = {
   coinPop: (coins: string): string => `+${coins}`,
   /** HUD badge while the auto speed-up is active: "×3". */
   speedBadge: (speed: number): string => `×${speed}`,
+  /** Countdown to the next auto speed-up (phase 3): "×3 in 42s". */
+  speedUpIn: (speed: number, secs: number): string => `×${speed} in ${secs}s`,
 
   // ---------- run end: banners and summary
   /** Banner and summary title; takes the short level name ("Level 1 - Tier 2" or "Tutorial"). */

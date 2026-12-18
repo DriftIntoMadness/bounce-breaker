@@ -1,4 +1,4 @@
-import { buy, expect, frames, game, node, open, openTree, play, SHOTS, test, until } from './helpers';
+import { buy, expect, summon, frames, game, node, open, openTree, play, SHOTS, test, until } from './helpers';
 
 test.describe('360 px wide', () => {
   test.use({ viewport: { width: 360, height: 740 } });
@@ -53,19 +53,20 @@ test.describe('360 px wide', () => {
   });
 });
 
-test('Bomb: launch → flying → explosion → cooling with fill bar and seconds; denied with "Ready in Ns"; ready after the cooldown (criteria 25, 28)', async ({ page }) => {
+test('Bomb fires by itself with the first ball: flying → explosion → cooling with fill bar and seconds; the indicator ignores taps; fires again after the cooldown (criteria 25, 28; phase 3 auto-fire)', async ({ page }) => {
   test.setTimeout(90_000);
   await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50');
   let g = await game(page);
   expect(g.bomb.state).toBe('ready');
+  await expect(page.locator('#bomb-sub')).toHaveText('Auto');
   const before = g;
-  await page.locator('#btn-bomb').tap();
-  g = await game(page);
-  expect(['flying', 'cooling']).toContain(g.bomb.state);
-  expect(g.bomb.launched).toBe(before.bomb.launched + 1);
-  expect(g.balls).toBe(before.balls);
-  expect(g.coins).toBeGreaterThanOrEqual(before.coins);
+  // No ball yet: the bomb waits. The first Summon starts the run, and the bomb launches by itself.
+  await page.waitForTimeout(300);
+  expect((await game(page)).bomb.launched).toBe(before.bomb.launched);
+  await summon(page, 1);
+  await until(page, `g.bomb.launched === ${before.bomb.launched + 1}`, 5000);
   await until(page, 'g.bomb.state === "cooling"', 15_000);
+  await until(page, 'g.bombFlashes >= 1', 3000);
   g = await game(page);
   expect(g.bomb.exploded + g.bomb.fizzled).toBe(1);
   await frames(page, 3);
@@ -74,13 +75,12 @@ test('Bomb: launch → flying → explosion → cooling with fill bar and second
   expect(fill).not.toBe('none');
   await page.screenshot({ path: `${SHOTS}/bomb-recharging.png` });
 
-  // Tapping while recharging: nothing changes in the game, a message and (if audio runs) the denied sound.
+  // The indicator is not a button any more: a tap on it changes nothing and shows no message.
   const c0 = await game(page);
-  await page.locator('#btn-bomb').tap();
+  await page.locator('#btn-bomb').tap({ force: true });
   const c1 = await game(page);
   expect(c1.bomb.launched).toBe(c0.bomb.launched);
-  expect(c1.messageText).toMatch(/^Ready in \d+s$/);
-  if (c1.audio.state === 'running') expect(c1.audio.played.denied).toBe(c0.audio.played.denied + 1);
+  expect(c1.messageText).toBe('');
 
   // Paused: the cooldown stops.
   await page.locator('#btn-pause').tap();
@@ -92,7 +92,7 @@ test('Bomb: launch → flying → explosion → cooling with fill bar and second
   // Ready again after the full cooldown (game time).
   const total = c0.bomb.cooldownTotal;
   const startGame = c0.gameTime - (total - c0.bomb.cooldownLeft);
-  await until(page, 'g.bomb.state === "ready" || g.bomb.state === "blocked" || g.runState !== "playing"', 60_000);
+  await until(page, `g.bomb.launched > ${c0.bomb.launched} || g.runState !== "playing"`, 60_000);
   const r = await game(page);
   if (r.runState === 'playing') {
     expect(r.gameTime - startGame).toBeGreaterThan(total - 0.1);
@@ -116,6 +116,6 @@ test('@smoke-bomb autoplay x16 with bomb=1 launches whenever ready and reaches t
   }
   const g = await game(page);
   console.log(`Autoplay x16 with Bomb: tier 2 after ${((Date.now() - t0) / 1000).toFixed(1)} s, bombs ${g.bomb.launched}, exploded ${g.bomb.exploded}`);
+  // The launch counter is read at the moment tier 2 starts, so only the increases seen on the way count.
   expect(increases).toBeGreaterThanOrEqual(2);
-  expect(g.bomb.launched).toBeGreaterThan(3);
 });

@@ -76,6 +76,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   let summaryValid = false;
   /** What the summary shows: the live game, or after a reload the saved last-run result. */
   let summarySrc: SummaryView = g;
+  /** A run just ended: the next summary opening counts its coins up (not after a reload or from the tree). */
+  let summaryFresh = false;
   let lastPhase: RunPhase = 'playing';
   /** Real-time origin of the next frame, and "forget the time away" after the page was hidden. */
   let last = performance.now();
@@ -131,10 +133,12 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     screen = s;
     if (s === 'pause') overlays.setEndRunVisible(g.tier > 0 && g.runPhase === 'playing');
     overlays.show(s);
+    if (s !== 'game') hud.clearCombo();
     if (s === 'tree') treeScreen.open();
     else treeScreen.close();
     if (s === 'summary') {
-      if (was !== 'summary') summary.open(summarySrc, played);
+      if (was !== 'summary') summary.open(summarySrc, played, summaryFresh, performance.now());
+      summaryFresh = false;
     } else {
       summary.close();
     }
@@ -202,6 +206,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (phase === 'summary') {
       summaryValid = true;
       summarySrc = g;
+      summaryFresh = true;
       hold.cancel();
       messages.clear();
       saveNow();
@@ -246,7 +251,9 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     },
     onBuy: (id) => {
       if (g.buyNode(id)) {
-        sound.play('purchase', performance.now());
+        // The chime rises a little with the node's new level (phase 3).
+        sound.play('purchase', performance.now(), 2 ** (Math.min(12, g.nodeLevel(id) - 1) / 24));
+        treeScreen.flashBought(id);
         saveNow();
       } else {
         sound.play('denied', performance.now());
@@ -493,18 +500,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (!inRect(layout.buttons.summon, e.clientX, e.clientY)) hold.release(e.pointerId);
   });
 
-  hud.bomb.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (!started || screen !== 'game' || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const r = game.launchBomb();
-    if (r !== 'launched') {
-      sound.play('denied', nowMs());
-      const mr = layout?.bombMessageRect;
-      if (r === 'cooling' && mr) messages.add(STR.readyIn(Math.ceil(game.bomb.cooldown)), mr.x, mr.y, mr.w, mr.h);
-    }
-    api.messageText = messages.latestText;
-    syncDebugApi(api, g, stats, camera, sound);
-  });
+  // The Bomb fires by itself whenever it is ready (phase 3): its button is only a recharge indicator.
 
   // ------------------------------------------------------------ play area: pinch and wheel (taps buy nothing)
 
@@ -741,14 +737,14 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     renderer.render(clock.alpha, t0 / 1000);
     // Between runs the HUD keeps showing how the run ended (the tier has already moved on after a win).
     if (screen === 'tree') treeScreen.update();
-    else if (screen === 'summary') summary.update(summarySrc);
-    else hud.update(g, camera, messages, hints.update(g, game.gameTime));
+    else if (screen === 'summary') summary.update(summarySrc, t0);
+    else hud.update(g, camera, messages, hints.update(g, game.gameTime), t0);
 
     api.taps = game.stats.taps;
     api.lastSummonResult = lastSummonResult;
     api.messageText = messages.latestText;
     syncDebugApi(api, g, stats, camera, sound);
-    syncPhase3Ui(api, g, combo, haptics);
+    syncPhase3Ui(api, g, combo, haptics, hud.bumps, hud.bombFlashes);
     const pops = renderer.pops;
     api.coinPops.count = pops.count;
     api.coinPops.spawned = pops.spawned;

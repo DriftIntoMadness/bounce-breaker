@@ -177,6 +177,10 @@ export interface DebugApi {
   combo: { count: number; best: number; milestones: number; lastPop: number };
   haptics: { supported: boolean; enabled: boolean; fired: Record<HapticKind, number> };
   settings: { sound: boolean; shake: boolean; haptics: boolean };
+  /** HUD coin counter bumps so far. */
+  coinBumps: number;
+  /** Bomb indicator flashes (one per automatic launch). */
+  bombFlashes: number;
   // phase 3 UI – end
   // fx (effects engineer) – begin
   /** Effect counters (particles, breaks/hits seen, shake, cracks); the renderer updates this object in place. */
@@ -288,6 +292,8 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     combo: { count: 0, best: 0, milestones: 0, lastPop: 0 },
     haptics: { supported: false, enabled: true, fired: { bomb: 0, ballBreak: 0, combo: 0, clear: 0 } },
     settings: { sound: true, shake: true, haptics: true },
+    coinBumps: 0,
+    bombFlashes: 0,
     // phase 3 UI – end
     // fx (effects engineer) – begin
     fx: fxStats,
@@ -462,7 +468,9 @@ export function setScreenRects(api: DebugApi, els: ScreenButtons): void {
 
 // phase 3 UI (screens engineer) – begin
 /** Copies combo, haptics and settings state into the API (no allocations). */
-export function syncPhase3Ui(api: DebugApi, game: DebugGame, combo: ComboTracker, haptics: Haptics): void {
+export function syncPhase3Ui(api: DebugApi, game: DebugGame, combo: ComboTracker, haptics: Haptics, coinBumps: number, bombFlashes: number): void {
+  api.coinBumps = coinBumps;
+  api.bombFlashes = bombFlashes;
   const c = api.combo;
   c.count = combo.count;
   c.best = combo.best;

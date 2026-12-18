@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, frames, game, open, SHOTS, test, until } from './helpers';
+import { buy, endRun, expect, frames, game, node, open, openTree, SHOTS, summon, test, until } from './helpers';
 
 /** Replaces navigator.vibrate with a counter (window.__vibes). */
 async function stubVibrate(page: Page): Promise<void> {
@@ -55,8 +55,8 @@ test('combo pops "xN!" at milestones and vibrates; bomb vibrates; Vibration Off 
   // Vibration needs a first real tap (browsers block it before): a chip tap arms it.
   await page.locator('#chip-basic').tap();
 
-  // Many balls break pixels quickly: the combo reaches x5 and the pop-up shows under the progress bar.
-  await until(page, 'g.combo.milestones >= 1', 30_000);
+  // Many balls break pixels quickly: combos reach milestones and the pop-up shows (vibration armed by the tap above).
+  await until(page, 'g.combo.milestones >= 1 && g.haptics.fired.combo >= 1', 30_000);
   await expect(page.locator('#combo-pop')).toHaveClass(/pop/);
   await expect(page.locator('#combo-pop')).toHaveText(/^x\d+!$/);
   g = await game(page);
@@ -66,11 +66,12 @@ test('combo pops "xN!" at milestones and vibrates; bomb vibrates; Vibration Off 
   expect(await vibes(page)).toBeGreaterThanOrEqual(1);
   await page.screenshot({ path: `${SHOTS}/p3-combo-pop.png` });
 
-  // Bomb explosion → one bomb vibration.
-  await page.locator('#btn-bomb').tap();
-  await until(page, 'g.bomb.state === "cooling"', 15_000);
+  // The bomb fires by itself once a ball is out; an explosion vibrates.
+  await page.locator('#btn-summon').tap({ force: true });
+  await until(page, 'g.bomb.exploded + g.bomb.fizzled >= 1', 15_000);
+  await frames(page, 2);
   g = await game(page);
-  expect(g.haptics.fired.bomb).toBe(g.bomb.exploded > 0 ? 1 : 0);
+  if (g.bomb.exploded > 0) expect(g.haptics.fired.bomb).toBeGreaterThanOrEqual(1);
 
   // Vibration Off: no more navigator.vibrate calls while combos go on.
   await page.locator('#btn-pause').tap();
@@ -94,4 +95,67 @@ test('without navigator.vibrate the game runs with no errors (phase 3)', async (
   const g = await game(page);
   expect(g.haptics.supported).toBe(false);
   expect(g.haptics.fired.combo).toBe(0);
+});
+
+test.describe('360 × 640', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+  test('speed-up timer: hidden before the first ball, "×3 in Ns" with a filling bar, then "×5 in Ns", hidden at ×5 (phase 3)', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, '?seed=1&nosave=1&tier=20&wear=0&speed=16');
+    await frames(page, 3);
+    await expect(page.locator('#speedup')).toBeHidden();
+    await summon(page, 1);
+    await expect(page.locator('#speedup')).toBeVisible();
+    await expect(page.locator('#speedup-text')).toHaveText(/^×3 in \d+s$/);
+    await until(page, 'g.autoSpeed === 1 && g.gameTime > 20', 20_000);
+    const fill = await page.locator('#speedup-fill').evaluate((e) => e.style.transform);
+    expect(fill).toMatch(/^scaleX\(0\.\d+\)$/);
+    // Fits between the test button and the zoom button, inside the screen.
+    const box = (await page.locator('#speedup').boundingBox())!;
+    const zoom = (await game(page)).layout.buttons.zoom;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    if (zoom) expect(box.x + box.width).toBeLessThanOrEqual(zoom.x);
+    const textBox = (await page.locator('#speedup-text').boundingBox())!;
+    expect(textBox.width).toBeLessThanOrEqual(box.width + 0.5);
+    await page.screenshot({ path: `${SHOTS}/p3-speedup-360.png` });
+    await until(page, 'g.autoSpeed === 3', 30_000);
+    await expect(page.locator('#speedup-text')).toHaveText(/^×5 in \d+s$/);
+    await until(page, 'g.autoSpeed === 5 || g.runState !== "playing"', 40_000);
+    await frames(page, 2);
+    await expect(page.locator('#speedup')).toBeHidden();
+  });
+});
+
+test('coin counter bumps when coins arrive (phase 3)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&tier=1&balls=30&wear=0');
+  await until(page, 'g.coinBumps >= 2', 15_000);
+  await expect(page.locator('#coins')).toHaveClass(/bump-[ab]/);
+});
+
+test('summary: coins earned and balance count up, then show the exact numbers (phase 3)', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&tier=1&balls=30&wear=0');
+  await until(page, 'g.run.earned > 50', 15_000);
+  await endRun(page);
+  await expect(page.locator('#summary-screen')).toHaveAttribute('data-counting', '1');
+  await page.screenshot({ path: `${SHOTS}/p3-summary-counting.png` });
+  await expect(page.locator('#summary-screen')).not.toHaveAttribute('data-counting', '1', { timeout: 4000 });
+  const g = await game(page);
+  const earned = await page.locator('#summary-earned').textContent();
+  expect(earned).toMatch(/^Coins earned \+\d/);
+  const bal = await page.locator('#summary-balance').textContent();
+  expect(bal).toMatch(/^Coins \d/);
+  expect(g.run.earned).toBeGreaterThan(50);
+});
+
+test('tree: affordable nodes glow and pulse; a purchase pops the node (phase 3)', async ({ page }) => {
+  await openTree(page, '?seed=1&nosave=1&tier=1&bank=1e9');
+  const anim = await node(page, 'power').evaluate((e) => getComputedStyle(e).animationName);
+  expect(anim).toBe('node-glow');
+  await page.screenshot({ path: `${SHOTS}/p3-tree-glow.png` });
+  await node(page, 'power').tap();
+  await page.locator('#tree-buy').tap();
+  await expect(node(page, 'power')).toHaveClass(/bought-[ab]/);
+  // The pop ends and the glow comes back.
+  await expect(node(page, 'power')).not.toHaveClass(/bought-[ab]/, { timeout: 3000 });
+  expect(await buy(page, 'power')).toBeGreaterThan(0);
 });

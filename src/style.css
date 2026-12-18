@@ -354,7 +354,7 @@ button {
 .summon-btn.poor {
   opacity: 0.6;
 }
-/* Summon (no ball alive but one affordable) and Bomb ("Last bomb!") pulse: scale 1.0 <-> 1.08 at 2 Hz. */
+/* Summon (no ball alive but one affordable) pulse: scale 1.0 <-> 1.08 at 2 Hz. */
 .summon-btn.pulse,
 .bomb-btn.pulse {
   opacity: 1;
@@ -437,10 +437,6 @@ button {
   text-shadow: 0 2px 0 var(--bg), 0 0 6px var(--bg);
   white-space: nowrap;
   pointer-events: none;
-}
-.last-bomb {
-  color: #ff8a2a;
-  font-weight: 900;
 }
 .hint-arrow {
   display: inline-block;
@@ -891,5 +887,185 @@ button {
   }
   100% {
     opacity: 0;
+  }
+}
+
+/* Phase 3: affordable tree nodes glow and pulse. */
+.node.affordable {
+  animation: node-glow 1.4s ease-in-out infinite;
+}
+@keyframes node-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(247, 187, 53, 0.3);
+    border-color: var(--accent);
+  }
+  50% {
+    /* Pulse by light only (no scale): taps and tests never wait for a moving node. */
+    box-shadow: 0 0 22px rgba(247, 187, 53, 0.85), inset 0 0 12px rgba(247, 187, 53, 0.3);
+    border-color: #ffe08a;
+  }
+}
+/* Purchase: a pop with a white flash and an expanding ring (two names so it can restart). */
+.node.bought-a,
+.node.affordable.bought-a {
+  animation: node-bought-a 0.5s ease-out;
+}
+.node.bought-b,
+.node.affordable.bought-b {
+  animation: node-bought-b 0.5s ease-out;
+}
+@keyframes node-bought-a {
+  0% {
+    transform: scale(1);
+    background: #fff6d6;
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.9);
+  }
+  30% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 18px rgba(247, 187, 53, 0);
+  }
+}
+@keyframes node-bought-b {
+  0% {
+    transform: scale(1);
+    background: #fff6d6;
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.9);
+  }
+  30% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 18px rgba(247, 187, 53, 0);
+  }
+}
+
+/* Phase 3: the HUD coin counter bumps when coins arrive. */
+.coins.bump-a {
+  animation: coin-bump-a 0.22s ease-out;
+}
+.coins.bump-b {
+  animation: coin-bump-b 0.22s ease-out;
+}
+@keyframes coin-bump-a {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.12);
+    color: #ffe08a;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes coin-bump-b {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.12);
+    color: #ffe08a;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.hud .coins {
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node.affordable,
+  .node.bought-a,
+  .node.bought-b,
+  .coins.bump-a,
+  .coins.bump-b {
+    animation: none;
+  }
+  .node.affordable {
+    box-shadow: 0 0 14px rgba(247, 187, 53, 0.55);
+  }
+}
+
+/* Phase 3 (owner request): countdown to the next auto speed-up, in the tool row. */
+.speedup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.speedup-text {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.speedup-track {
+  width: 100%;
+  max-width: 120px;
+  height: 5px;
+  border-radius: 3px;
+  background: #0d0a15;
+  border: 1px solid var(--bar-line);
+  overflow: hidden;
+}
+.speedup-fill {
+  height: 100%;
+  background: var(--muted);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 1s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .speedup-fill {
+    transition: none;
+  }
+}
+
+/* Phase 3: the Bomb fires by itself; its button is a recharge indicator with a flash on every launch. */
+.bomb-gauge {
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.bomb-gauge.fire-a {
+  animation: bomb-fire-a 0.45s ease-out;
+}
+.bomb-gauge.fire-b {
+  animation: bomb-fire-b 0.45s ease-out;
+}
+@keyframes bomb-fire-a {
+  0% {
+    transform: scale(1.12);
+    background: #fff1c2;
+    box-shadow: 0 0 22px rgba(255, 138, 42, 0.95);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(255, 138, 42, 0);
+  }
+}
+@keyframes bomb-fire-b {
+  0% {
+    transform: scale(1.12);
+    background: #fff1c2;
+    box-shadow: 0 0 22px rgba(255, 138, 42, 0.95);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(255, 138, 42, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bomb-gauge.fire-a,
+  .bomb-gauge.fire-b {
+    animation: none;
   }
 }

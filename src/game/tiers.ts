@@ -1,5 +1,8 @@
 import {
   BALL_PRICE_TIER_EXP,
+  BOSS_FROM_LEVEL,
+  BOSS_HP_DECAY,
+  BOSS_HP_PEAK,
   MAP_FINAL_TIER_HP_MULT,
   MAPS,
   TIER_HP_BASE,
@@ -17,15 +20,27 @@ import {
  */
 
 /**
- * Total HP of every map at tier T ≥ 1: TIER_HP_BASE × GROWTH^(min(T, 30) − 1)
- * × LATE_GROWTH^max(0, T − 30) × (MAP_FINAL_TIER_HP_MULT on each map's last tier, T % TIERS_PER_MAP == 0).
+ * HP multiplier of the boss tier (Tier 3) of level L (phase 2d boss tiers):
+ * MAP_FINAL_TIER_HP_MULT before BOSS_FROM_LEVEL; from there
+ * MAP_FINAL_TIER_HP_MULT + (BOSS_HP_PEAK − MAP_FINAL_TIER_HP_MULT) × BOSS_HP_DECAY^(L − BOSS_FROM_LEVEL).
+ * The player's lead over the tier HP shrinks with the tier, so the boss
+ * extra shrinks too: each boss stays roughly one failed run.
+ */
+export function bossMult(level: number): number {
+  if (level < BOSS_FROM_LEVEL) return MAP_FINAL_TIER_HP_MULT;
+  return MAP_FINAL_TIER_HP_MULT + (BOSS_HP_PEAK - MAP_FINAL_TIER_HP_MULT) * BOSS_HP_DECAY ** (level - BOSS_FROM_LEVEL);
+}
+
+/**
+ * Total HP of every map at tier T ≥ 1: TIER_HP_BASE × GROWTH^(min(T, LATE_FROM) − 1)
+ * × LATE_GROWTH^max(0, T − LATE_FROM) × (bossMult(levelNumber(T)) on each level's boss tier, T % TIERS_PER_MAP == 0).
  * Tier 0 has no budget (pixels keep their base HP): returns 0.
  */
 export function budget(tier: number): number {
   if (tier < 1) return 0;
   const early = Math.min(tier, TIER_HP_LATE_FROM) - 1;
   const late = Math.max(0, tier - TIER_HP_LATE_FROM);
-  const final = tier % TIERS_PER_MAP === 0 ? MAP_FINAL_TIER_HP_MULT : 1;
+  const final = tier % TIERS_PER_MAP === 0 ? bossMult(Math.floor((tier - 1) / TIERS_PER_MAP) + 1) : 1;
   return TIER_HP_BASE * TIER_HP_GROWTH ** early * TIER_HP_LATE_GROWTH ** late * final;
 }
 

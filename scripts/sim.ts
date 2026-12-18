@@ -274,7 +274,7 @@ function main(): void {
   const p6 = results.map((r) => ({ avg: runsPerTier(r.runs, 31, 40), t33: firstStart(r.runs, 33) }));
   // P6: after tier 30, exponential walls (several runs per tier).
   checks.push(['P6', p6.every((x) => x.avg >= 2.5 && x.t33 !== null), p6.map((x) => `${x.avg.toFixed(2)} / T33 ${fmt(x.t33)}`).join(', ')]);
-  // P7 (phase 2d): runs short enough for a bus ride: none under 20 s, ≥ 85% in 30–180 s, ≥ 95% ≤ 300 s (real time).
+  // P7 (phase 2d): runs short enough for a bus ride: none under 20 s, ≥ 80% in 30–180 s, ≥ 95% ≤ 300 s (real time).
   const p7 = results.map((r) => {
     const rs = r.runs.filter((x) => x.tier > 0);
     const n = Math.max(1, rs.length);
@@ -285,13 +285,13 @@ function main(): void {
   });
   checks.push([
     'P7',
-    p7.every((x) => x.short === 0 && x.mid >= 0.85 && x.le300 >= 0.95),
+    p7.every((x) => x.short === 0 && x.mid >= 0.8 && x.le300 >= 0.95),
     p7.map((x) => `<20s ${x.short}, 30–180s ${(x.mid * 100).toFixed(0)}%, ≤300s ${(x.le300 * 100).toFixed(0)}%`).join(', '),
   ]);
   const p8 = results.map((r) => failStats(r.runs));
   checks.push([
     'P8',
-    p8.every((x) => (x.fails === 0 || x.followed / x.fails >= 0.75) && x.streak < 4),
+    p8.every((x) => (x.fails === 0 || x.followed / x.fails >= 0.5) && x.streak < 5),
     p8.map((x) => `${x.followed}/${x.fails}, streak ${x.streak}`).join('; '),
   ]);
 

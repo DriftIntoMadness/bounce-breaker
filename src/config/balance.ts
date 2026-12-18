@@ -91,7 +91,7 @@ export const BREAK_BONUS_MULT = 1;
 /** Win bonus = this × total max HP at that tier (before the coin multiplier). */
 export const CLEAR_BONUS_FRACTION = 0.5;
 /** Tier 0 (tutorial) win bonus fraction. */
-export const TUTORIAL_CLEAR_BONUS_FRACTION = 4.5;
+export const TUTORIAL_CLEAR_BONUS_FRACTION = 8;
 
 // ---------------------------------------------------------------- tiers and maps (phase 2c)
 
@@ -128,8 +128,14 @@ export const TIER_HP_GROWTH = 2.0;
 export const TIER_HP_LATE_FROM = 30;
 /** HP growth per tier after TIER_HP_LATE_FROM. */
 export const TIER_HP_LATE_GROWTH = 1.75;
-/** Extra HP on each map's last tier (T % TIERS_PER_MAP == 0). */
-export const MAP_FINAL_TIER_HP_MULT = 1.1;
+/** Boss tier (Tier 3 of each level, T % TIERS_PER_MAP == 0) HP multiplier before BOSS_FROM_LEVEL, and the floor the boss extra decays to. */
+export const MAP_FINAL_TIER_HP_MULT = 1.0;
+/** First level with a real boss (level 4 = tiers 10–12: the first wall at tier 12). */
+export const BOSS_FROM_LEVEL = 4;
+/** Boss HP multiplier at BOSS_FROM_LEVEL. */
+export const BOSS_HP_PEAK = 6;
+/** The boss extra (PEAK − MAP_FINAL_TIER_HP_MULT) is multiplied by this per level after BOSS_FROM_LEVEL. */
+export const BOSS_HP_DECAY = 0.75;
 
 // ---------------------------------------------------------------- runs (phase 2c)
 

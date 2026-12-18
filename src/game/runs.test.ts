@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   LAST_BOMB_GRACE_S,
-  MAP_FINAL_TIER_HP_MULT,
   MAPS,
   MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
@@ -20,7 +19,7 @@ import { BREAK_FX_CAPACITY, Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import { makeGame, makePictureDef } from './testing';
-import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel } from './tiers';
+import { bossMult, budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel } from './tiers';
 import { NODE_BOMB_UNLOCK, NODE_COUNT, NODE_POWER, NODE_ROOT, nextNodeCost, nodeIndex, nodeState } from './tree';
 
 const all = loadLevelPictures();
@@ -332,8 +331,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
 describe('budget(T) and tier HP (criteria 22, 23)', () => {
   const L = TIER_HP_LATE_FROM;
   const base = TIER_HP_BASE * TIER_HP_GROWTH ** (L - 1);
-  const fin = MAP_FINAL_TIER_HP_MULT;
-  const f = (t: number): number => (t % TIERS_PER_MAP === 0 ? fin : 1);
+  const f = (t: number): number => (t % TIERS_PER_MAP === 0 ? bossMult(levelNumber(t)) : 1);
   it.each([
     [1, TIER_HP_BASE * f(1)],
     [2, TIER_HP_BASE * TIER_HP_GROWTH * f(2)],
@@ -403,7 +401,7 @@ describe('maps for tiers (criterion 24)', () => {
 
   it('the map-final HP multiplier applies exactly on T % TIERS_PER_MAP == 0', () => {
     for (let t = 2; t <= 3 * N; t++) {
-      const plain = budget(t) / (t % N === 0 ? MAP_FINAL_TIER_HP_MULT : 1);
+      const plain = budget(t) / (t % N === 0 ? bossMult(levelNumber(t)) : 1);
       expect(plain / (TIER_HP_BASE * TIER_HP_GROWTH ** (t - 1))).toBeCloseTo(1, 9);
     }
   });

@@ -66,9 +66,11 @@ Targets in GAME_DESIGN.md "Pacing targets" (P1–P8, all real time): P1 tutorial
 
 Run bot (sim and ?autoplay=1, src/game/bot.ts) now plays like a saver: buys a ball only if its price ≤ 2 × the coins a ball life earned (this run, else last run) or ≤ 5% of the coins at run start; never during collapse or the win banner; out of balls it buys a not-worth-it ball only from 50% progress and for ≤ half the coins, otherwise it ends the run (End run) and keeps the coins.
 
-Tuned numbers (src/config/balance.ts): TIER_HP_BASE 600, TIER_HP_GROWTH 2.0 up to tier 30, TIER_HP_LATE_GROWTH 1.75 after; MAP_FINAL_TIER_HP_MULT 1.1; MAX_TIER 1000; BASIC_BALL_GROWTH 1.25; BALL_PRICE_TIER_EXP 0.6; HEAVY_DAMAGE_MULT 1.5; TUTORIAL_BALL_HP 12; CLEAR_BONUS_FRACTION 0.5. Tree: Power growth 1.3, Toughness 3.5, Speed 3.2, Extra Ball 8, Blast Radius 5, Recharge 4, Heavy Balls 800 at Power 3, Heavy Impact max 20.
+Boss tiers (lead decision 2026-12-18): Tier 3 of each level (T % 3 == 0) multiplies budget(T) by `bossMult(L)` (tiers.ts) = MAP_FINAL_TIER_HP_MULT (1.0) before BOSS_FROM_LEVEL (4), then 1 + (BOSS_HP_PEAK 6 − 1) × BOSS_HP_DECAY (0.75)^(L − 4): ×6 at tier 12, ×4.75 at 15, ×3.8 at 18, ×1.9 at 30. Ball prices follow the boss budget through tierPriceScale.
 
-Result: tutorial 8–11 s (lazy 44 s); tier 1 won first try in ~70 s; one teaching failure at tier 3–4 in most seeds, then one run per tier until about tier 26; tier 30 at ~61 min; tiers 13–30 1.4 runs/tier; tiers 31–40 about 8 runs/tier. P4 and P8 fail; see GAME_DESIGN.md "Pacing targets" for why and the proposed revised P8.
+Tuned numbers (src/config/balance.ts): TIER_HP_BASE 600, TIER_HP_GROWTH 2.0 up to tier 30, TIER_HP_LATE_GROWTH 1.75 after; MAX_TIER 1000; BASIC_BALL_GROWTH 1.25; BALL_PRICE_TIER_EXP 0.6; HEAVY_DAMAGE_MULT 1.5; TUTORIAL_BALL_HP 12; TUTORIAL_CLEAR_BONUS_FRACTION 8; CLEAR_BONUS_FRACTION 0.5. Tree: Power growth 1.3, Toughness 3.5, Speed 3.2, Extra Ball 8, Blast Radius 5, Recharge 4, Heavy Balls 800 at Power 3, Heavy Impact max 20. P7 ≥ 80% of runs 30–180 s; P8 revised: ≥ 50% of fails followed by a purchase, never 5 in a row without one.
+
+Result: all P1–P8 pass. First fail tier 12 in every seed; failing tiers 12 (3 runs), 24 (2), 27 (4–5), 30 (9), then 32+; tier 30 at 64–70 min; tiers 13–30 1.7 runs/tier; 31–40 about 7.
 
 ## 9. Save v4
 

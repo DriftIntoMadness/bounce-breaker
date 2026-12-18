@@ -563,6 +563,25 @@ button {
     display: none;
   }
 }
+/* Landscape phones: tighter still, so both buttons show without scrolling. */
+@media (max-height: 450px) {
+  .summary-card {
+    padding: 10px 14px;
+    gap: 5px;
+  }
+  .summary-card .card-title {
+    font-size: 20px;
+  }
+  .summary-card .summary-btn {
+    min-height: 44px;
+  }
+}
+/* Wide screens: the card is centred well clear of the test button, so it needs no room above it. */
+@media (min-width: 640px) {
+  .with-test-btn .summary-screen {
+    padding-top: var(--safe-top);
+  }
+}
 
 .build-line {
   margin-top: 6px;

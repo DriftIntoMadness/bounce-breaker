@@ -170,6 +170,11 @@
     font-size: 13px;
   }
 }
+@media (max-height: 450px) {
+  .skins-summary-btns .menu-btn {
+    min-height: 36px;
+  }
+}
 
 /* ------------------------------------------------------------ collection */
 

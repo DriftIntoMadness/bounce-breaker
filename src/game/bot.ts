@@ -1,13 +1,5 @@
-import type { BallClass } from './economy';
 import type { Game } from './game';
 import { isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeDef } from './tree';
-
-/**
- * Run bot class preference (phase 4, shared price ladder): it buys the first
- * affordable unlocked class of this list, strongest first, Basic as the
- * cheap filler, like a player who sticks to the best ball they can afford.
- */
-export const BOT_CLASS_PREFERENCE: readonly BallClass[] = ['heavy', 'explosive', 'splitter', 'seeker', 'drill', 'bouncy', 'burning', 'midas', 'basic'];
 
 /** Most summons per run-bot tick. */
 export const BOT_MAX_SUMMONS = 10;
@@ -29,11 +21,10 @@ export function makeBotAction(): BotAction {
 }
 
 /**
- * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run): summon while
- * affordable (free balls first), at most BOT_MAX_SUMMONS, choosing a free Basic ball, else the
- * first affordable unlocked class of BOT_CLASS_PREFERENCE; then launch the Bomb
- * if ready, a ball is alive and pixels are left. Only during 'playing' (never in the win banner) and,
- * with balls alive, not while the picture collapses.
+ * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run): Summon while
+ * affordable (free balls first, then paid summons that roll their class, phase 4c), at most
+ * BOT_MAX_SUMMONS; then launch the Bomb if ready, a ball is alive and pixels are left. Only during
+ * 'playing' (never in the win banner) and, with balls alive, no paid summons while the picture collapses.
  *
  * Phase 3b: coins reset at every run start and only buy balls, so the bot
  * spends them freely (nothing to save for); skill points pay the tree.
@@ -46,25 +37,9 @@ export function runBotTurn(game: Game, out: BotAction): BotAction {
   // Never buy during the win banner.
   if (game.runPhase !== 'playing') return out;
   for (let k = 0; k < BOT_MAX_SUMMONS; k++) {
-    // A free Basic ball first; otherwise the first affordable unlocked class in BOT_CLASS_PREFERENCE.
-    let cls: BallClass | null = null;
-    let price = 0;
-    if (game.nextPrice('basic') === 0) {
-      cls = 'basic';
-    } else {
-      for (let j = 0; j < BOT_CLASS_PREFERENCE.length; j++) {
-        const name = BOT_CLASS_PREFERENCE[j]!;
-        const p = game.nextPrice(name);
-        if (p !== null && p >= 0 && game.coins >= p) {
-          cls = name;
-          price = p;
-          break;
-        }
-      }
-    }
-    if (cls === null) break;
+    const price = game.summonPrice;
+    if (price < 0 || game.coins < price) break;
     if (price > 0 && game.totalBalls > 0 && game.collapsing) break;
-    game.select(cls);
     if (game.summon() !== 'bought') break;
     out.summons++;
   }
@@ -75,7 +50,7 @@ export function runBotTurn(game: Game, out: BotAction): BotAction {
 
 /**
  * Tree bot policy (pure): index of the cheapest available, non-maxed node
- * affordable from skill points (ties: TREE_NODES order), or −1.
+ * affordable from skill points (ties: TREE_NODES order), or −1. Includes the phase 4c Chance nodes.
  */
 export function cheapestNode(game: Game): number {
   let best = -1;

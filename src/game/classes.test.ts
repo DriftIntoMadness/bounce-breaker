@@ -34,13 +34,14 @@ import {
   EXPLOSIVE_SPLASH_MAX,
   EXPLOSIVE_UNLOCK_LEVEL,
   EXPLOSIVE_WEAR_MULT,
+  SPAWN_CHANCE_BASE,
   STEP_HZ,
   TREE_NODES,
   TUTORIAL_BALL_HP,
 } from '../config/balance';
 import type { Board } from './board';
 import { BurnField } from './burn';
-import { BOT_CLASS_PREFERENCE, makeBotAction, runBotTurn } from './bot';
+import { BOT_MAX_SUMMONS, makeBotAction, runBotTurn } from './bot';
 import {
   ballPrice,
   BUYABLE_CLASSES,
@@ -57,7 +58,6 @@ import {
   CLS_SEEKER,
   CLS_SPLITTER,
 } from './economy';
-import type { BallClass } from './economy';
 import { DEG } from './direction';
 import { Game } from './game';
 import { HIT_BROKE, HIT_DAMAGED, HIT_KIND_BOMB, HIT_KIND_BURN, HIT_KIND_SPLASH, findSeekerTarget, stepBalls, type HitSink } from './physics';
@@ -67,7 +67,6 @@ import { loadLevelPictures } from './levels';
 import { levelNumber } from './tiers';
 import {
   NODE_BOUNCY_SPEED,
-  NODE_BOUNCY_UNLOCK,
   NODE_BURN_DAMAGE,
   NODE_BURNING_UNLOCK,
   NODE_EXPLOSIVE_POWER,
@@ -137,7 +136,7 @@ describe('class table and unlocks', () => {
     expect(BUYABLE_CLASSES).not.toContain(CLS_MINI);
   });
 
-  it('a class unlock node is locked ("Reach Level N") until its level is reached, then buyable; nextPrice null until bought', () => {
+  it('a class unlock node is locked ("Reach Level N") until its level is reached, then buyable; spawn chance 0 until bought', () => {
     const g = blockGame(tierOfLevel(EXPLOSIVE_UNLOCK_LEVEL - 1));
     g.tree[NODE_POWER] = 1;
     g.refreshDerived();
@@ -148,42 +147,37 @@ describe('class table and unlocks', () => {
     g.tier = tierOfLevel(EXPLOSIVE_UNLOCK_LEVEL);
     expect(levelNumber(g.tier)).toBe(EXPLOSIVE_UNLOCK_LEVEL);
     expect(g.nodeState('explosiveUnlock')).toBe('affordable');
-    expect(g.nextPrice('explosive')).toBeNull();
+    expect(g.isClassUnlocked('explosive')).toBe(false);
+    expect(g.spawnChance[CLS_EXPLOSIVE]).toBe(0);
     expect(g.buyNode('explosiveUnlock')).toBe(true);
     expect(g.isClassUnlocked('explosive')).toBe(true);
-    g.startRun();
-    expect(g.nextPrice('explosive')).toBe(ballPrice(CLS_EXPLOSIVE, 0, g.ballPriceMult));
-    // Each class has its own branch: Unlock + 2 upgrades under it.
+    expect(g.spawnChance[CLS_EXPLOSIVE]).toBeCloseTo(SPAWN_CHANCE_BASE.epic, 12);
+    // Each class has its own branch: Unlock + 2 upgrades + (phase 4c) its Chance node under it.
     for (const id of ['explosiveUnlock', 'bouncyUnlock', 'burningUnlock']) {
-      expect(TREE_NODES.filter((n) => n.parent === id).length).toBe(2);
+      expect(TREE_NODES.filter((n) => n.parent === id).length).toBe(3);
     }
     expect(TREE_NODES[NODE_BURNING_UNLOCK]!.minLevel).toBe(BURNING_UNLOCK_LEVEL);
   });
 
-  it('one shared price ladder: every paid ball of any class raises every class\'s next price; select accepts any unlocked class', () => {
+  it('one price per summon (phase 4c): every paid ball of any class raises the next price; the mini is never bought', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
     g.run.freeLeft = 0;
     g.coins = 1e12;
-    const p0 = g.nextPrice('bouncy')!;
-    expect(g.select('bouncy')).toBe(true);
-    expect(g.summon()).toBe('bought');
+    const p0 = g.summonPrice;
+    expect(p0).toBe(ballPrice(0, g.ballPriceMult));
+    expect(g.buyBall('bouncy')).toBe('bought');
     expect(g.ballsAlive.bouncy).toBe(1);
     expect(g.run.bought[CLS_BOUNCY]).toBe(1);
     expect(g.paidBalls).toBe(1);
-    expect(g.nextPrice('bouncy')).toBe(ballPrice(CLS_BOUNCY, 1, g.ballPriceMult));
-    expect(g.nextPrice('bouncy')!).toBeGreaterThan(p0);
-    expect(g.nextPrice('burning')).toBe(ballPrice(CLS_BURNING, 1, g.ballPriceMult));
-    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 1, g.ballPriceMult));
-    g.select('basic');
-    g.summon();
-    expect(g.nextPrice('bouncy')).toBe(ballPrice(CLS_BOUNCY, 2, g.ballPriceMult));
-    expect(g.select('mini')).toBe(false);
-    // Locking a class again (tree reset) falls back to Basic.
-    g.tree[NODE_BOUNCY_UNLOCK] = 0;
-    g.refreshDerived();
-    expect(g.selected).toBe('basic');
+    expect(g.summonPrice).toBe(ballPrice(1, g.ballPriceMult));
+    expect(g.summonPrice).toBeGreaterThan(p0);
+    expect(g.buyBall('basic')).toBe('bought');
+    expect(g.summonPrice).toBe(ballPrice(2, g.ballPriceMult));
+    expect(g.summon()).toBe('bought'); // a rolled class, same ladder
+    expect(g.summonPrice).toBe(ballPrice(3, g.ballPriceMult));
+    expect(g.buyBall('mini')).toBe('locked');
   });
 
   it('ball HP per class: Burning × BURNING_HP_MULT_BASE (tier ≥ 1 and the tutorial)', () => {
@@ -210,24 +204,17 @@ describe('class table and unlocks', () => {
     expect(g.derived.burnFrac).toBe(BURN_FRAC_BASE);
   });
 
-  it('no balls, selected class unaffordable: the cheapest affordable class is selected; prices restart each run', () => {
+  it('no balls, the one price affordable: Summon pulses and works; prices restart each run', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
     g.run.freeLeft = 0;
     g.run.bought[CLS_BOUNCY] = 3;
     expect(g.paidBalls).toBe(3);
-    g.select('explosive');
-    // The cheapest unlocked class by price factor (tuning decides which one).
-    let cheapest: BallClass = 'basic';
-    for (const c of BUYABLE_CLASSES) {
-      const p = g.nextPrice(CLASS_NAMES[c]!);
-      if (p !== null && p < g.nextPrice(cheapest)!) cheapest = CLASS_NAMES[c]!;
-    }
-    g.coins = g.nextPrice(cheapest)!;
+    g.coins = g.summonPrice;
     g.step();
     expect(g.runPhase).toBe('playing');
-    expect(g.selected).toBe(cheapest);
+    expect(g.run.summonPulse).toBe(true);
     expect(g.summon()).toBe('bought');
     g.startRun();
     expect(g.paidBalls).toBe(0);
@@ -378,24 +365,20 @@ describe('Burning', () => {
   });
 });
 
-describe('save v6 (classes)', () => {
-  it('round trip keeps any-class balls, per-class bought counts and the selected class', () => {
+describe('save v7 (classes)', () => {
+  it('round trip keeps any-class balls and per-class bought counts', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
+    g.run.freeLeft = 0;
     g.coins = 1e12;
-    for (const cls of ['explosive', 'bouncy', 'burning', 'heavy', 'basic'] as const) {
-      g.select(cls);
-      g.summon();
-    }
-    g.select('burning');
+    for (const cls of ['explosive', 'bouncy', 'burning', 'heavy', 'basic'] as const) expect(g.buyBall(cls)).toBe('bought');
     const raw = saveToJson(g, 0);
     const data = parseSave(raw).data!;
-    expect(data.v).toBe(6);
+    expect(data.v).toBe(7);
     const h = makeGame(20, 20, 3, 10, [], 1000);
     // Same picture id ('test') so the run is restored.
     applySave(h, JSON.parse(JSON.stringify(data)) as Record<string, unknown>);
-    expect(h.selected).toBe('burning');
     expect(Array.from(h.run.bought)).toEqual(Array.from(g.run.bought));
     expect(h.ballsAlive).toEqual(g.ballsAlive);
     expect(Array.from(h.balls.cls.subarray(0, h.balls.count))).toEqual(Array.from(g.balls.cls.subarray(0, g.balls.count)));
@@ -424,7 +407,7 @@ describe('save v6 (classes)', () => {
     expect(p.status).toBe('ok');
     const h = makeGame(20, 20, 3, 10, [], 1000);
     applySave(h, p.data!);
-    expect(h.selected).toBe('heavy');
+    expect('selected' in p.data!).toBe(false); // phase 4c: ignored and dropped
     expect(h.run.bought[CLS_BASIC]).toBe(4);
     expect(h.run.bought[CLS_HEAVY]).toBe(2);
     expect(h.run.boughtHeavy).toBe(2);
@@ -434,7 +417,7 @@ describe('save v6 (classes)', () => {
 });
 
 describe('bot (classes)', () => {
-  it('takes a free Basic first, then the first affordable class of BOT_CLASS_PREFERENCE', () => {
+  it('takes the free (Basic) balls first, then just taps Summon while affordable (rolled classes), at most BOT_MAX_SUMMONS', () => {
     const g = blockGame(tierOfLevel(5));
     unlockAll(g);
     g.startRun();
@@ -442,12 +425,15 @@ describe('bot (classes)', () => {
     g.coins = 0;
     runBotTurn(g, makeBotAction());
     expect(g.ballsAlive.basic).toBe(g.derived.freeBalls);
-    // Coins for exactly one Explosive (the best unlocked class in the list here): it buys that, not Basics.
-    g.coins = g.nextPrice('explosive')!;
+    expect(g.run.freeLeft).toBe(0);
+    // Coins for exactly two summons: it buys two (whatever they roll), then stops.
+    g.coins = ballPrice(0, g.ballPriceMult) + ballPrice(1, g.ballPriceMult);
     const a = runBotTurn(g, makeBotAction());
-    expect(BOT_CLASS_PREFERENCE.indexOf('explosive')).toBeLessThan(BOT_CLASS_PREFERENCE.indexOf('basic'));
-    expect(g.ballsAlive.explosive).toBe(1);
-    expect(a.summons).toBeGreaterThanOrEqual(1);
+    expect(a.summons).toBe(2);
+    expect(g.paidBalls).toBe(2);
+    // Plenty of coins: at most BOT_MAX_SUMMONS per tick.
+    g.coins = 1e12;
+    expect(runBotTurn(g, makeBotAction()).summons).toBe(BOT_MAX_SUMMONS);
     expect(NODE_EXPLOSIVE_UNLOCK).toBeGreaterThan(0);
   });
 });
@@ -467,7 +453,7 @@ function openGame(w: number, h: number, cells: Array<[number, number]>, hp = 1e6
 }
 
 describe('piece B unlocks', () => {
-  it('Splitter and Midas hang off Coin Value, Drill and Seeker off Power, each with its level and 2 upgrades', () => {
+  it('Splitter and Midas hang off Coin Value, Drill and Seeker off Power, each with its level, 2 upgrades and a Chance node', () => {
     const def = (id: string) => TREE_NODES[nodeIndex(id)]!;
     expect(def('splitterUnlock').parent).toBe('coinValue');
     expect(def('midasUnlock').parent).toBe('coinValue');
@@ -478,13 +464,15 @@ describe('piece B unlocks', () => {
     expect(def('seekerUnlock').minLevel).toBe(SEEKER_UNLOCK_LEVEL);
     expect(def('midasUnlock').minLevel).toBe(MIDAS_UNLOCK_LEVEL);
     for (const id of ['splitterUnlock', 'drillUnlock', 'seekerUnlock', 'midasUnlock']) {
-      expect(TREE_NODES.filter((n) => n.parent === id).length).toBe(2);
+      expect(TREE_NODES.filter((n) => n.parent === id).length).toBe(3);
     }
     const g = blockGame(1);
-    expect(g.nextPrice('mini')).toBeNull();
+    expect(g.isClassUnlocked('mini')).toBe(false);
+    expect(g.isClassUnlocked('splitter')).toBe(false);
     g.tree[nodeIndex('splitterUnlock')] = 1;
     g.refreshDerived();
-    expect(g.nextPrice('splitter')).toBe(ballPrice(CLS_SPLITTER, 0, g.ballPriceMult));
+    expect(g.isClassUnlocked('splitter')).toBe(true);
+    expect(g.spawnChance[CLS_SPLITTER]).toBeGreaterThan(0);
   });
 
   it('upgrade values base → max: split every, mini HP, drill depth, seeker turn, Midas coin mult', () => {
@@ -538,8 +526,8 @@ describe('Splitter', () => {
     g.board.special?.fill(0);
     for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.board.hp[i] = 1e-3; // every hit breaks
     g.coins = 1e12;
-    g.select('splitter');
-    expect(g.summon()).toBe('bought');
+    g.run.freeLeft = 0;
+    expect(g.buyBall('splitter')).toBe('bought');
     const coins = g.coins;
     while (g.events.splits === 0 && g.steps < 5000) g.step();
     expect(g.events.splits).toBeGreaterThan(0);

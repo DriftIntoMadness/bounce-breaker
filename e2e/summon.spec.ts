@@ -52,23 +52,23 @@ test('holding Summon repeats at 0.4 s then every 0.15 s; release and sliding off
   expect(n2 - n1).toBeGreaterThanOrEqual(2);
 });
 
-test('the Heavy chip only selects; Summon then buys a heavy ball at the heavy price (criterion 16)', async ({ page }) => {
-  // Heavy unlocked through the tree (saved), then the saved run reloaded with a wallet to spend.
+test('phase 4c: no class picker; ?force=heavy makes Summon spawn Heavy at the one summon price', async ({ page }) => {
+  // Heavy unlocked through the tree (saved), then the saved run reloaded with coins and the force param.
   await runWithHeavy(page, '', true);
-  await open(page, '?seed=1&coins=100000');
+  await open(page, '?seed=1&coins=1e15&force=heavy');
   const before = await game(page);
   expect(before.tree.heavyUnlock).toBe(1);
-  await page.locator('#chip-heavy').tap();
-  await page.locator('#chip-basic').tap();
-  await page.locator('#chip-heavy').tap();
+  expect(before.forceClass).toBe(1);
+  expect(before.spawnChance[1]).toBeGreaterThan(0);
+  await expect(page.locator('#class-picker')).toHaveCount(0);
   await frames(page, 2);
-  const mid = await game(page);
-  expect(mid.balls).toBe(before.balls);
-  expect(mid.selected).toBe('heavy');
-  const r = await syncSummon(page);
+  // Free balls first (always Basic), then the paid one is Heavy.
+  let r = await syncSummon(page);
+  while (r.priceBefore === 0) r = await syncSummon(page);
   expect(r.result).toBe('bought');
-  expect(r.priceBefore).toBe(before.nextPrice.heavy);
-  expect(r.coins).toBe(r.coinsBefore - r.priceBefore!);
+  expect(r.priceBefore).toBeGreaterThan(0);
+  expect(r.shownPrice).not.toBe('FREE');
+  expect(r.coins).toBe(r.coinsBefore - r.priceBefore);
   expect(r.snapshot[r.snapshot.length - 1]!.cls).toBe('heavy');
 });
 

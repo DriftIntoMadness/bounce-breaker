@@ -132,11 +132,11 @@ describe('ball wear (criteria 4, 5)', () => {
     const g = blockGame(0, 1e6);
     g.run.freeLeft = 0;
     g.coins = 0;
-    expect(g.nextPrice('basic')).toBeGreaterThan(0);
+    expect(g.summonPrice).toBeGreaterThan(0);
     g.step();
     expect(g.runPhase).toBe('playing');
     expect(g.run.freeLeft).toBe(1);
-    expect(g.nextPrice('basic')).toBe(0);
+    expect(g.summonPrice).toBe(0);
     expect(g.run.summonPulse).toBe(true);
     expect(g.summon()).toBe('bought');
     expect(g.coins).toBe(0);
@@ -237,7 +237,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
 
   it('wallet ≥ next price with no living balls: no fail for 60 s; Summon pulses; a summon continues', () => {
     const g = outOfBalls('locked');
-    g.coins = g.nextPrice('basic')!;
+    g.coins = g.summonPrice;
     stepN(g, 60 * STEP_HZ);
     expect(g.runPhase).toBe('playing');
     expect(g.run.summonPulse).toBe(true);
@@ -315,7 +315,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(g.stats.ballsBroken).toBe(1);
     // Its hits paid some coins: with a ball affordable the run waits (Summon pulses); without, it fails.
     g.step();
-    if (g.coins >= g.nextPrice('basic')!) expect(g.run.summonPulse).toBe(true);
+    if (g.coins >= g.summonPrice) expect(g.run.summonPulse).toBe(true);
     g.coins = 0;
     g.step();
     expect(g.runPhase).toBe('fail-banner');
@@ -520,26 +520,6 @@ describe('gate fixes', () => {
     expect(g.coins).toBe(0);
   });
 
-  it('no living balls, selected class unaffordable, the other affordable: it is selected and Summon works', () => {
-    const g = blockGame(1);
-    g.tree[NODE_POWER] = 5;
-    g.tree[nodeIndex('heavyUnlock')] = 1;
-    g.refreshDerived();
-    g.startRun();
-    g.run.freeLeft = 0;
-    g.select('heavy');
-    g.seenHeavy = false;
-    g.coins = g.nextPrice('basic')!;
-    expect(g.coins).toBeLessThan(g.nextPrice('heavy')!);
-    g.step();
-    expect(g.runPhase).toBe('playing');
-    expect(g.selected).toBe('basic');
-    expect(g.seenHeavy).toBe(false);
-    expect(g.summon()).toBe('bought');
-    // (Phase 4 shared price ladder: which class is cheapest depends only on the price factors; the general
-    // "cheapest affordable class is selected" case is in classes.test.ts.)
-  });
-
   it('tier is clamped to MAX_TIER and max HP stays finite with empty cells exactly 0', () => {
     const g = blockGame(1);
     g.setTier(1e9);
@@ -556,12 +536,9 @@ describe('gate fixes', () => {
     for (const t of [1000, MAX_TIER]) {
       g.setTier(t);
       g.run.freeLeft = 0;
-      for (const cls of ['basic', 'heavy'] as const) {
-        const p = g.nextPrice(cls);
-        expect(p, `${cls} T${t}`).not.toBeNull();
-        expect(Number.isFinite(p)).toBe(true);
-        expect(p!).toBeGreaterThan(0);
-      }
+      const p = g.summonPrice;
+      expect(Number.isFinite(p), `T${t}`).toBe(true);
+      expect(p).toBeGreaterThan(0);
       expect(Number.isFinite(runPoints(t, 100, true))).toBe(true);
       const i = g.board.maxHp.findIndex((v) => v > 0);
       expect(Number.isFinite(pixelCoins(g.board.maxHp[i]!, g.derived.coinMult))).toBe(true);

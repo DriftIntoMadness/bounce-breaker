@@ -35,15 +35,11 @@ async function allHp(page: Page): Promise<number[]> {
   });
 }
 
-test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, earned, free/bought, ball classes and HP, tree, best (2c criterion 26, 2d §9)', async ({ page, context }) => {
-  // Heavy unlocked and saved; then a run with coins so heavy and basic balls can be bought.
+test('reload mid-run restores the run (save v7): tier, map, pixel HP, coins, earned, free/bought, ball classes and HP, tree, best (2c criterion 26, 2d §9)', async ({ page, context }) => {
+  // Heavy unlocked and saved (Level 9); then a run with coins where every paid summon is Heavy (?force=heavy).
   await runWithHeavy(page, '', true);
-  await open(page, '?seed=1&coins=20000');
-  await page.locator('#chip-heavy').tap();
-  await summon(page); // heavy
-  await page.locator('#chip-basic').tap();
-  await summon(page, 3); // free basic + 2 paid
-  await page.locator('#chip-heavy').tap(); // selection is saved
+  await open(page, '?seed=1&coins=1e15&force=heavy');
+  await summon(page, 3); // free basic + 2 paid heavy
   await page.waitForTimeout(1500); // let the balls break some pixels and wear a little
 
   // Freeze, then force a save by hiding the page.
@@ -65,11 +61,14 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   });
   expect(storage.keys).toEqual([KEY]);
   const d = storage.data;
-  expect(d.v).toBe(6); // save v6 (phase 4)
+  expect(d.v).toBe(7); // save v7 (phase 4c)
   expect(d).not.toHaveProperty('bank');
-  for (const f of ['savedAt', 'coins', 'skillPoints', 'tier', 'best', 'tree', 'run', 'selected', 'seenHeavy', 'hintDone', 'hintWearDone', 'hint90Done', 'stats', 'settings']) {
+  for (const f of ['savedAt', 'coins', 'skillPoints', 'tier', 'best', 'tree', 'run', 'hintDone', 'hintWearDone', 'hint90Done', 'stats', 'settings']) {
     expect(d, f).toHaveProperty(f);
   }
+  // Phase 4c: no class picker, so no selection is saved.
+  expect(d).not.toHaveProperty('selected');
+  expect(d).not.toHaveProperty('seenHeavy');
   for (const f of ['mapId', 'tier', 'hp', 'earned', 'freeLeft', 'boughtBasic', 'boughtHeavy', 'balls', 'bombCooldown', 'launched', 'realSince']) {
     expect(d.run, f).toHaveProperty(f);
   }
@@ -77,9 +76,10 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
     expect(d.stats, f).toHaveProperty(f);
   }
   for (const id of ['power', 'toughness', 'extraBall', 'heavyUnlock', 'bombUnlock']) expect(d.tree, id).toHaveProperty(id);
-  expect(d.tier).toBe(1);
-  expect(d.run.tier).toBe(1);
-  expect(d.run.mapId).toBe('p1');
+  expect(d.tier).toBe(saved.tier);
+  expect(d.run.tier).toBe(saved.tier);
+  expect(d.run.mapId).toBe(saved.mapId);
+  expect(d.run.boughtHeavy).toBe(2);
   expect(d.run.balls.length).toBe(saved.balls);
   expect(d.settings).toEqual({ sound: true, shake: true, haptics: true });
   await page.close();
@@ -103,7 +103,7 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
   expect(g.run.boughtBasic).toBe(saved.run.boughtBasic);
   expect(g.run.boughtHeavy).toBe(saved.run.boughtHeavy);
   expect(g.ballsAlive).toEqual(saved.ballsAlive);
-  expect(g.selected).toBe('heavy');
+  expect(g.ballsAlive.heavy).toBe(2);
   expect(g.tree).toEqual(saved.tree);
   // Phase 2d §7: every first load starts with the 1 s whole-picture intro, also mid-run.
   expect(g.camera.mode).toBe('intro');
@@ -125,7 +125,6 @@ test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, ear
     expect(b.x).toBe(sx);
     expect(b.y).toBe(sy);
   }
-  await expect(page2.locator('#chip-heavy .chip-new')).toBeHidden();
 
   // Becoming visible continues the game.
   await setVisibility(page2, 'visible');

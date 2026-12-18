@@ -61,7 +61,7 @@ function mashUntil(page: Page, stopWhen: 'fail-banner', timeoutMs: number) {
       type G = {
         runState: string;
         coins: number;
-        nextPrice: { basic: number | null };
+        summonPrice: number;
         run: { freeLeft: number };
         events: { ballsBroken: number };
         gameTime: number;
@@ -86,8 +86,8 @@ function mashUntil(page: Page, stopWhen: 'fail-banner', timeoutMs: number) {
           return { ok: stopWhen === 'fail-banner', at, broken: g.events.ballsBroken, endAt: g.gameTime, text };
         }
         if (g.runState !== 'playing') continue;
-        const p = g.nextPrice.basic;
-        if (p !== null && p >= 0 && (g.run.freeLeft > 0 || g.coins >= p)) {
+        const p = g.summonPrice;
+        if (p >= 0 && (g.run.freeLeft > 0 || g.coins >= p)) {
           const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id++, isPrimary: true };
           b.dispatchEvent(new PointerEvent('pointerdown', init));
           b.dispatchEvent(new PointerEvent('pointerup', init));

@@ -141,7 +141,7 @@ test('tutorial balls wear out and break quickly, but the tutorial cannot be lost
   await frames(page, 3);
   const a = await game(page);
   expect(a.runState).toBe('playing');
-  expect(a.run.freeLeft > 0 || a.coins >= a.nextPrice.basic!).toBe(true);
+  expect(a.run.freeLeft > 0 || a.coins >= a.summonPrice).toBe(true);
 });
 
 test('fresh load and every run start: whole picture for 1 s, then the zoom-in; Summon works during the intro (§7)', async ({ page }) => {

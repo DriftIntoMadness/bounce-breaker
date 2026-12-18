@@ -1,5 +1,5 @@
 import { TREE_NODES, type TreeNodeId } from '../config/balance';
-import type { BallClass } from '../game/economy';
+import { CLASS_COUNT } from '../game/economy';
 import type { BallSnapshot, BombState, Game } from '../game/game';
 import type { Camera, CameraMode } from './camera';
 import type { FrameStats } from './frameStats';
@@ -116,8 +116,14 @@ export interface DebugApi {
   };
   events: { ballsBroken: number; runEnds: number };
   stats: { runs: number; runsFailed: number; ballsBroken: number };
-  selected: BallClass;
-  nextPrice: { basic: number | null; heavy: number | null };
+  /** Phase 4c: price of the next Summon (−1 at max balls, 0 free). */
+  summonPrice: number;
+  /** Phase 4c: spawn chance per class id (sums to 1). */
+  spawnChance: number[];
+  /** Phase 4c: game.forceClass (−1 = roll; URL `force=<key>`). */
+  forceClass: number;
+  /** Phase 4c: game.spawnFx.head (balls spawned by Summon this session). */
+  spawnFxHead: number;
   mapId: string;
   mapIndex: number;
   /** Alias of mapId (phase 2b name). */
@@ -223,8 +229,10 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     run: { earned: 0, freeLeft: 0, boughtBasic: 0, boughtHeavy: 0, alive: 0 },
     events: { ballsBroken: 0, runEnds: 0 },
     stats: { runs: 0, runsFailed: 0, ballsBroken: 0 },
-    selected: 'basic',
-    nextPrice: { basic: 0, heavy: null },
+    summonPrice: 0,
+    spawnChance: new Array<number>(CLASS_COUNT).fill(0),
+    forceClass: -1,
+    spawnFxHead: 0,
     mapId: '',
     mapIndex: -1,
     levelId: '',
@@ -345,9 +353,10 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   api.stats.runs = game.stats.runs;
   api.stats.runsFailed = game.stats.runsFailed;
   api.stats.ballsBroken = game.stats.ballsBroken;
-  api.selected = game.selected;
-  api.nextPrice.basic = game.nextPrice('basic');
-  api.nextPrice.heavy = game.nextPrice('heavy');
+  api.summonPrice = game.summonPrice;
+  for (let c = 0; c < CLASS_COUNT; c++) api.spawnChance[c] = game.spawnChance[c]!;
+  api.forceClass = game.forceClass;
+  api.spawnFxHead = game.spawnFx.head;
   api.mapId = game.mapId;
   api.mapIndex = game.mapIndex;
   api.levelId = game.mapId;

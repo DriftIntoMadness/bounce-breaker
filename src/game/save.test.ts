@@ -11,10 +11,12 @@ import {
   LocalSaveStore,
   MemorySaveStore,
   migrateV4,
+  migrateV6,
   type Migrations,
   parseSave,
   roundHp,
   SAVE_KEY,
+  SAVE_VERSION,
   saveToJson,
   serializeSave,
   type StorageLike,
@@ -45,22 +47,25 @@ function playedGame(): Game {
   g.endRunNow();
   g.skillPoints = 1e6;
   for (let i = 0; i < 5; i++) g.buyNode('power');
-  for (const id of ['heavyUnlock', 'speed', 'coinValue', 'toughness', 'bombUnlock']) expect(g.buyNode(id)).toBe(true);
+  for (const id of ['speed', 'coinValue', 'toughness', 'bombUnlock']) expect(g.buyNode(id)).toBe(true);
+  // Phase 4c: Heavy needs Level 9 to buy; an owned unlock (e.g. from an old save) still counts.
+  g.tree[nodeIndex('heavyUnlock')] = 1;
+  g.refreshDerived();
   g.startRun();
   g.coins = 1e6;
-  for (let i = 0; i < 3; i++) g.summon();
-  g.select('heavy');
-  g.summon();
+  // buyBall does not roll (deterministic classes): a free Basic, 2 paid Basic, 1 paid Heavy.
+  for (let i = 0; i < 3; i++) g.buyBall('basic');
+  g.buyBall('heavy');
   for (let i = 0; i < 300; i++) g.step();
   return g;
 }
 
-describe('save v5 format (phase 3b)', () => {
-  it('serializes every field of version 5', () => {
+describe('save v7 format (phase 4c)', () => {
+  it('serializes every field of version 7 (no selected / seenHeavy)', () => {
     const g = playedGame();
     expect(g.runPhase).toBe('playing');
     const s = serializeSave(g, 1234);
-    expect(s.v).toBe(6);
+    expect(s.v).toBe(7);
     expect(s.savedAt).toBe(1234);
     expect(s.coins).toBe(g.coins);
     expect(s.skillPoints).toBe(g.skillPoints);
@@ -83,12 +88,13 @@ describe('save v5 format (phase 3b)', () => {
     expect(r.boughtBasic).toBe(2);
     expect(r.boughtHeavy).toBe(1);
     expect(r.earned).toBe(g.run.earned);
-    expect(s.selected).toBe('heavy');
+    expect('selected' in s).toBe(false);
+    expect('seenHeavy' in s).toBe(false);
     expect(s.stats.runs).toBe(1);
     expect(s.stats.runsFailed).toBe(1);
     expect(s.hintWearDone).toBe(false);
     expect(s.settings).toEqual({ sound: true, shake: true, haptics: true });
-    expect(JSON.parse(saveToJson(g, 5)).v).toBe(6);
+    expect(JSON.parse(saveToJson(g, 5)).v).toBe(7);
   });
 
   it('a save made between runs has run null', () => {
@@ -168,8 +174,8 @@ describe('save v5 round trip', () => {
     expect(h.runPhase).toBe('playing');
     expect(Array.from(h.tree)).toEqual(Array.from(g.tree));
     expect(h.run.earned).toBe(g.run.earned);
-    expect(h.nextPrice('basic')).toBe(g.nextPrice('basic'));
-    expect(h.nextPrice('heavy')).toBe(g.nextPrice('heavy'));
+    expect(h.summonPrice).toBe(g.summonPrice);
+    expect(Array.from(h.run.bought)).toEqual(Array.from(g.run.bought));
     expect(Array.from(h.board.hp)).toEqual(Array.from(g.board.hp, (v, i) => Math.min(roundHp(v), g.board.maxHp[i]!)));
     expect(h.pixelsLeft).toBe(g.pixelsLeft);
     expect(h.ballsAlive).toEqual(g.ballsAlive);
@@ -179,7 +185,6 @@ describe('save v5 round trip', () => {
     expect(h.stats).toEqual(g.stats);
     expect(h.hintWearDone).toBe(true);
     expect(h.hint90Done).toBe(false);
-    expect(h.selected).toBe('heavy');
   });
 
   it('a save between runs on tier ≥ 1 loads on the summary; tier 0 with run null starts the tutorial run', () => {
@@ -313,7 +318,6 @@ describe('migration v1/v2 → v3 → v4 → v5 (criterion 28)', () => {
     expect(h.stats.ballsBroken).toBe(0);
     expect(h.stats.runs).toBe(0);
     expect(h.settings.sound).toBe(false);
-    expect(h.seenHeavy).toBe(true);
     expect(h.hintWearDone).toBe(false);
     expect(h.hint90Done).toBe(false);
   });
@@ -322,7 +326,7 @@ describe('migration v1/v2 → v3 → v4 → v5 (criterion 28)', () => {
     const v1 = { ...v2, v: 1, level: undefined };
     const p = parseSave(JSON.stringify(v1));
     expect(p.status).toBe('ok');
-    expect(p.data!.v).toBe(6);
+    expect(p.data!.v).toBe(SAVE_VERSION);
     const h = new Game(all);
     applySave(h, p.data!);
     expect(h.nodeLevel('power')).toBe(200);
@@ -331,11 +335,11 @@ describe('migration v1/v2 → v3 → v4 → v5 (criterion 28)', () => {
     expect(h.skillPoints).toBe(0);
   });
 
-  it('migration helpers: a future v7, a missing migration, a non-increasing one', () => {
-    const v7: Migrations = { 6: (o) => ({ ...o, v: 7, renamedCoins: o.coins }) };
+  it('migration helpers: a future v8, a missing migration, a non-increasing one', () => {
+    const v8: Migrations = { 7: (o) => ({ ...o, v: 8, renamedCoins: o.coins }) };
     const g = playedGame();
     const raw = saveToJson(g, 0);
-    const p = parseSave(raw, v7, 7);
+    const p = parseSave(raw, v8, 8);
     expect(p.status).toBe('ok');
     expect(p.data!.renamedCoins).toBe(g.coins);
     expect(parseSave('{"v":1}', {}, 2).status).toBe('corrupt');
@@ -446,7 +450,6 @@ describe('migration v3 → v4 (phase 2d section 9)', () => {
     expect(h.nodeLevel('power')).toBe(7);
     expect(h.nodeLevel('toughness')).toBe(2);
     expect(h.nodeLevel('recharge')).toBe(TREE_NODES.find((n) => n.id === 'recharge')!.max);
-    expect(h.seenHeavy).toBe(true);
     expect(h.hintWearDone).toBe(true);
     expect(h.hint90Done).toBe(true);
     expect(h.stats.pixelsBroken).toBe(77);
@@ -523,7 +526,7 @@ describe('migration v4 → v5 (phase 3b)', () => {
     o.coins = 4321;
     const p = parseSave(JSON.stringify(o));
     expect(p.status).toBe('ok');
-    expect(p.data!.v).toBe(6);
+    expect(p.data!.v).toBe(SAVE_VERSION);
     const h = new Game(all);
     applySave(h, p.data!);
     expect(h.runPhase).toBe('playing');
@@ -540,5 +543,79 @@ describe('migration v4 → v5 (phase 3b)', () => {
     applySave(k, parseSave(JSON.stringify(q)).data!);
     expect(k.runPhase).toBe('summary');
     expect(k.lastRun).toMatchObject({ pointsEarned: 0, pointsAfter: k.skillPoints });
+  });
+});
+
+describe('save v6 → v7 (phase 4c random spawns)', () => {
+  /** A v6 save as phase 4 wrote it: selected / seenHeavy, no Chance nodes, a run with Heavy and Bouncy balls. */
+  function v6Save(): Record<string, unknown> {
+    const g = playedGame();
+    const o = JSON.parse(saveToJson(g, 0)) as Record<string, unknown>;
+    o.v = 6;
+    o.selected = 'heavy';
+    o.seenHeavy = true;
+    const tree = o.tree as Record<string, number>;
+    for (const id of ['bouncyChance', 'burningChance', 'drillChance', 'splitterChance', 'seekerChance', 'midasChance', 'explosiveChance', 'heavyChance']) delete tree[id];
+    return o;
+  }
+
+  it('migrateV6 drops selected / seenHeavy, sets v 7 and keeps everything else', () => {
+    const o = v6Save();
+    const m = migrateV6(o);
+    expect(m.v).toBe(7);
+    expect('selected' in m).toBe(false);
+    expect('seenHeavy' in m).toBe(false);
+    expect(m.tree).toEqual(o.tree);
+    expect(m.run).toEqual(o.run);
+    expect(m.coins).toBe(o.coins);
+    expect(m.skillPoints).toBe(o.skillPoints);
+  });
+
+  it('a v6 save loads: owned Heavy kept (even below Level 9), Chance nodes 0, run balls and bought counts kept', () => {
+    const o = v6Save();
+    const p = parseSave(JSON.stringify(o));
+    expect(p.status).toBe('ok');
+    expect(p.data!.v).toBe(7);
+    const h = new Game(all);
+    applySave(h, p.data!);
+    expect(h.runPhase).toBe('playing');
+    expect(h.levelNumber).toBeLessThan(9);
+    expect(h.nodeLevel('heavyUnlock')).toBe(1);
+    expect(h.isClassUnlocked('heavy')).toBe(true);
+    expect(h.nodeLevel('heavyChance')).toBe(0);
+    expect(h.spawnChance[CLS_HEAVY]).toBeCloseTo(0.01, 12);
+    expect(h.ballsAlive.heavy).toBe(1);
+    expect(h.run.boughtHeavy).toBe(1);
+    expect(h.run.boughtBasic).toBe(2);
+    // Saving again writes v7 without the picker fields.
+    const again = serializeSave(h, 0);
+    expect(again.v).toBe(7);
+    expect('selected' in again).toBe(false);
+  });
+
+  it('v1–v5 saves still load and end on v7', () => {
+    const g = playedGame();
+    for (const v of [5, 4]) {
+      const o = JSON.parse(saveToJson(g, 0)) as Record<string, unknown>;
+      o.v = v;
+      o.selected = 'heavy';
+      o.seenHeavy = true;
+      if (v === 4) delete o.skillPoints;
+      const p = parseSave(JSON.stringify(o));
+      expect(p.status, `v${v}`).toBe('ok');
+      expect(p.data!.v).toBe(7);
+      expect('selected' in p.data!).toBe(false);
+      const h = new Game(all);
+      applySave(h, p.data!);
+      expect(h.tier).toBe(g.tier);
+    }
+    for (const v of [1, 2, 3]) {
+      const p = parseSave(JSON.stringify({ v, savedAt: 0, tree: { power: 3 }, selected: 'heavy', seenHeavy: true, stats: {}, settings: {} }));
+      expect(p.status, `v${v}`).toBe('ok');
+      expect(p.data!.v).toBe(7);
+      const h = new Game(all);
+      applySave(h, p.data!);
+      expect(h.nodeLevel('power')).toBe(3);
+    }
   });
 });

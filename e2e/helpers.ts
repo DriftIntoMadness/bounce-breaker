@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { HEAVY_UNLOCK_LEVEL, TIERS_PER_MAP } from '../src/config/balance';
 
 export const SHOTS = 'qa/screenshots';
 mkdirSync(SHOTS, { recursive: true });
@@ -69,8 +70,13 @@ export interface GameApi {
   run: { earned: number; freeLeft: number; boughtBasic: number; boughtHeavy: number; alive: number };
   events: { ballsBroken: number; runEnds: number };
   stats: { runs: number; runsFailed: number; ballsBroken: number };
-  selected: 'basic' | 'heavy';
-  nextPrice: { basic: number | null; heavy: number | null };
+  /** Phase 4c: price of the next Summon (−1 at max balls, 0 free). */
+  summonPrice: number;
+  /** Phase 4c: spawn chance per class id. */
+  spawnChance: number[];
+  /** Phase 4c: forced class id (URL force=<key>), −1 = roll. */
+  forceClass: number;
+  spawnFxHead: number;
   mapId: string;
   mapIndex: number;
   levelId: string;
@@ -237,7 +243,7 @@ export function syncSummon(page: Page) {
     const init = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 77, isPrimary: true };
     const g = (window as unknown as Win).__game;
     const coinsBefore = g.coins;
-    const priceBefore = g.nextPrice[g.selected];
+    const priceBefore = g.summonPrice;
     const shownPrice = document.getElementById('summon-price')?.textContent ?? '';
     b.dispatchEvent(new PointerEvent('pointerdown', init));
     const out = { coinsBefore, priceBefore, shownPrice, result: g.lastSummonResult, balls: g.balls, coins: g.coins, message: g.messageText, taps: g.taps, snapshot: g.ballsSnapshot() };
@@ -346,13 +352,20 @@ export async function measure(page: Page, ms: number): Promise<{ fps: number; fr
  * A fresh run on tier 1 with Heavy unlocked (Power to its Heavy prerequisite, then Heavy Balls), via
  * the tree between runs. `extra` is added to the query (e.g. `&bomb=1`); the skill points come from `bank=`.
  */
+/** First tier of the level that opens Heavy Balls (phase 4c: Level 9). */
+export const HEAVY_TIER = (HEAVY_UNLOCK_LEVEL - 1) * TIERS_PER_MAP + 1;
+
 export async function runWithHeavy(page: Page, extra = '', save = false): Promise<void> {
-  await openTree(page, `?seed=1${save ? '' : '&nosave=1'}&tier=1&bank=1e12${extra}`);
+  // Phase 4c: Heavy Balls needs Level 9 (tier 25) and Power 3. Add '&force=heavy' to make paid summons Heavy.
+  await openTree(page, `?seed=1${save ? '' : '&nosave=1'}&tier=${HEAVY_TIER}&bank=1e12${extra}`);
   // Raise Power until Heavy Balls opens (its prerequisite level is a balance number).
   for (let i = 0; i < 50 && (await node(page, 'heavyUnlock').getAttribute('data-state')) === 'locked'; i++) {
     await buy(page, 'power');
   }
   await buy(page, 'heavyUnlock');
+  // Tier 25 pixels are tough: max Power (right click buys max) so the balls break pixels and Heavy plows.
+  await node(page, 'power').click({ button: 'right' });
+  await until(page, 'g.tree.power >= 100', 5000);
   await play(page);
   // Phase 3b: ?bank=N funds the tree (skill points); coins start over every run, so give this run coins
   // for Heavy balls with the test button (+100T coins).

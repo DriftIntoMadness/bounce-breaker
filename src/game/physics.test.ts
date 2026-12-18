@@ -160,7 +160,8 @@ describe('speed invariant (criterion 11)', () => {
         const b = next[i]!;
         const want = b.cls === 'heavy' ? g.derived.speedHeavy : g.derived.speedBasic;
         expect(Math.abs(Math.hypot(b.vx, b.vy) - want)).toBeLessThan(1e-6);
-        if (b.nudges === snap[i]!.nudges) {
+        // A broken ball pixel may append a new ball (phase 4c: Heavy hits hard enough to reach one): compare old ones only.
+        if (i < snap.length && b.nudges === snap[i]!.nudges) {
           expect(Math.abs(b.vx)).toBe(Math.abs(snap[i]!.vx));
           expect(Math.abs(b.vy)).toBe(Math.abs(snap[i]!.vy));
         }

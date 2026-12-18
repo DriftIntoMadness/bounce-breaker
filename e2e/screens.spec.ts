@@ -80,17 +80,16 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   expect(g.mapId).toBe('p0');
   expect(g.camera.mode).toBe('intro');
   expect(g.progress).toBe(0);
-  expect(g.nextPrice.basic).toBe(0);
-  expect(g.nextPrice.heavy).toBeNull();
+  expect(g.summonPrice).toBe(0);
+  expect(g.spawnChance[0]).toBe(1);
   expect(g.layout.buttons.chipHeavy).toBeNull();
   for (const [id, lv] of Object.entries(g.tree)) expect(lv, id).toBe(0);
   await expect(page.locator('#progress-text')).toHaveText('0% · Tutorial');
   expect(g.saves).toBeGreaterThan(saves);
-  await expect(page.locator('#chip-basic .chip-price')).toHaveText('FREE');
+  await expect(page.locator('#summon-price')).toHaveText('FREE');
   await expect(page.locator('#hint')).toBeVisible();
-  await expect(page.locator('#chip-heavy')).toBeHidden();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
-  expect(saved.v).toBe(6); // save v6 (phase 4)
+  expect(saved.v).toBe(7); // save v7 (phase 4c)
   expect(saved.tier).toBe(0);
   expect(saved.coins).toBe(0);
   expect(saved.settings).toEqual({ sound: false, shake: true, haptics: true });

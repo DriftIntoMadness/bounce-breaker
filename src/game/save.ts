@@ -1,6 +1,5 @@
 import { HP_EPSILON, MAX_BALLS, MAX_TIER, TIERS_PER_MAP, TREE_NODES, V4_COINS_PER_CLEAR_BUDGETS } from '../config/balance';
-import { BUYABLE_CLASSES, CLASS_COUNT, classId, CLS_MINI, runPoints } from './economy';
-import type { BallClass } from './economy';
+import { CLASS_COUNT, CLS_MINI, runPoints } from './economy';
 import type { BetweenRunsScreen, Game, GameStats, LastRunResult } from './game';
 import { budget, levelNumber } from './tiers';
 import { freshTreeLevels, isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT, NODE_ROOT, nodeIndex } from './tree';
@@ -8,7 +7,7 @@ import { freshTreeLevels, isNodeMaxed, isNodeUnlocked, nextNodeCost, NODE_COUNT,
 /** localStorage key of the save (namespaced: all of the account's Pages sites share one origin). */
 export const SAVE_KEY = 'bounce-breaker:save';
 /** Current save format version. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 /** Where the save JSON lives. Phase 2: localStorage; phase 5: Capacitor Preferences; phase 6: cloud. */
 export interface SaveStore {
@@ -74,7 +73,7 @@ export class MemorySaveStore implements SaveStore {
   }
 }
 
-/** The run in progress (save v4–v6), or null between runs. */
+/** The run in progress (save v4–v7), or null between runs. */
 export interface SavedRun {
   mapId: string;
   tier: number;
@@ -97,14 +96,15 @@ export interface SavedRun {
 }
 
 /**
- * Save format version 6 (phase 4, docs/specs/phase4-content.md §5): v5
- * (docs/specs/phase3b-skill-points.md: per-run coins, persistent skill points)
- * + new class tree nodes (missing = 0), `selected` may be any buyable class,
- * `run.bought` per class, run balls of any class, `lastRun.endedByPlayer`,
- * `screen` hint. Burns, special pixels and fx are not saved.
+ * Save format version 7 (phase 4c, docs/specs/phase4c-random-spawns.md §5): v6
+ * (phase 4: class tree nodes, `run.bought` per class, run balls of any class,
+ * `lastRun.endedByPlayer`, `screen` hint) without `selected` / `seenHeavy` (the
+ * class picker is gone: they are ignored when loading older saves and no longer
+ * written) + the 8 Chance tree nodes (missing = 0). Burns, special pixels, fx
+ * and `forceClass` are not saved.
  */
-export interface SaveDataV6 {
-  v: 6;
+export interface SaveDataV7 {
+  v: 7;
   savedAt: number;
   /** Coins of the run in progress (a fresh run starts at RUN_START_COINS anyway). */
   coins: number;
@@ -116,9 +116,6 @@ export interface SaveDataV6 {
   best: number;
   tree: Record<string, number>;
   run: SavedRun | null;
-  /** Any buyable class key; unknown or locked = basic. */
-  selected: BallClass;
-  seenHeavy: boolean;
   hintDone: boolean;
   hintWearDone: boolean;
   hint90Done: boolean;
@@ -160,7 +157,7 @@ function parseLastRun(o: unknown): LastRunResult | null {
  * applied, run null, its skill points credited), so loading it shows the
  * summary. Coins already hold everything earned.
  */
-export function serializeSave(game: Game, now: number): SaveDataV6 {
+export function serializeSave(game: Game, now: number): SaveDataV7 {
   const tree: Record<string, number> = {};
   for (let i = 0; i < TREE_NODES.length; i++) if (i !== NODE_ROOT) tree[TREE_NODES[i]!.id] = game.tree[i]!;
   const coins = game.coins;
@@ -220,7 +217,7 @@ export function serializeSave(game: Game, now: number): SaveDataV6 {
     if (phase === 'fail-banner') stats.runsFailed++;
   }
   return {
-    v: 6,
+    v: 7,
     savedAt: now,
     coins,
     skillPoints,
@@ -228,8 +225,6 @@ export function serializeSave(game: Game, now: number): SaveDataV6 {
     best,
     tree,
     run,
-    selected: game.selected,
-    seenHeavy: game.seenHeavy,
     hintDone: game.hintDone,
     hintWearDone: game.hintWearDone,
     hint90Done: game.hint90Done,
@@ -285,7 +280,18 @@ const MIGRATIONS: Migrations = {
   // v5 → v6 (phase 4): lossless. New tree nodes default to 0, run.bought is rebuilt from boughtBasic/boughtHeavy,
   // lastRun.endedByPlayer missing = false, screen missing = 'summary' (applySave handles every default).
   5: (o) => ({ ...o, v: 6 }),
+  // v6 → v7 (phase 4c random spawns): the class picker is gone: `selected` and `seenHeavy` are dropped; the new
+  // Chance nodes default to 0 (applySave). Everything else (tree incl. owned unlocks, run, balls) is kept.
+  6: (o) => migrateV6(o),
 };
+
+/** v6 → v7: drops `selected` / `seenHeavy` (no class picker any more); lossless otherwise. */
+export function migrateV6(o: Obj): Obj {
+  const next: Obj = { ...o, v: 7 };
+  delete next.selected;
+  delete next.seenHeavy;
+  return next;
+}
 
 /**
  * v4 → v5: skillPoints = round(runPoints(T, 100, won) × coins / (V4_COINS_PER_CLEAR_BUDGETS × budget(T)))
@@ -418,7 +424,7 @@ function bool(x: unknown): boolean {
 }
 
 /**
- * Second half of the loading rules (save v6): puts a parsed save into
+ * Second half of the loading rules (save v7): puts a parsed save into
  * `game`, field by field. Missing or bad fields take fresh defaults; unknown
  * tree ids are ignored; levels clamped to 0..max; a run whose tier, map or
  * hp length does not match is dropped with its coins (skill points kept). Run null: tier 0 starts
@@ -445,13 +451,7 @@ export function applySave(game: Game, data: Obj): void {
   game.tier = typeof tierRaw === 'number' && Number.isInteger(tierRaw) && tierRaw >= 0 ? Math.min(tierRaw, MAX_TIER) : 0;
   game.bestProgress = Math.min(100, nonNeg(data.best));
 
-  game.selected = 'basic';
-  // v6: any unlocked buyable class (select() refuses locked ones; unknown keys stay basic).
-  if (typeof data.selected === 'string') {
-    const c = classId(data.selected);
-    if (c >= 0 && BUYABLE_CLASSES.includes(c)) game.select(data.selected as BallClass);
-  }
-  game.seenHeavy = bool(data.seenHeavy);
+  // v7: `selected` / `seenHeavy` of older saves are ignored (phase 4c: no class picker).
   game.hintWearDone = bool(data.hintWearDone);
   game.hint90Done = bool(data.hint90Done);
 

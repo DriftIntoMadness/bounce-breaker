@@ -16,9 +16,13 @@
  * (src/core/rng.ts) that varies the bot's timing: the first tick of every run is offset by a
  * random 0–0.5 s, and every tick interval is jittered by up to ±0.1 s (like a
  * human tapping), so the five seeds are five different games.
+ *
+ * Phase 4c: the bot just taps Summon (classes are rolled by the game Rng, seeded too); per seed the sim
+ * prints the Basic share of paid (rolled) summons around tiers 10 / 20 / 30 and the spawn count per class.
  */
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, SIM_RUN_OVERHEAD_S, STEP_HZ, TREE_NODES } from '../src/config/balance';
 import { makeBotAction, runBotTurn, treeBot } from '../src/game/bot';
+import { CLASS_COUNT, CLASS_NAMES, CLS_BASIC } from '../src/game/economy';
 import { Game } from '../src/game/game';
 import { STEP_S } from '../src/game/physics';
 import { loadLevelPictures } from '../src/game/levels';
@@ -51,6 +55,8 @@ interface RunRecord {
   points: number;
   /** Skill points left after the tree bot bought. */
   pointsLeft: number;
+  /** Paid (rolled) summons per class id this run. */
+  rolled: Int32Array;
 }
 
 interface SeedResult {
@@ -134,6 +140,7 @@ function runSeed(seed: number): SeedResult {
         spent,
         points: g.run.pointsEarned,
         pointsLeft: g.skillPoints,
+        rolled: Int32Array.from(g.run.bought),
       });
       spent = 0;
       overhead += SIM_RUN_OVERHEAD_S;
@@ -206,6 +213,27 @@ function failStats(runs: RunRecord[]): { fails: number; followed: number; streak
   return { fails, followed, streak };
 }
 
+/** Basic share of the paid (rolled) summons of runs on tiers t−1..t+1, or NaN without any. */
+function basicShare(runs: RunRecord[], t: number): number {
+  let basic = 0;
+  let all = 0;
+  for (const r of runs) {
+    if (r.tier < t - 1 || r.tier > t + 1) continue;
+    for (let c = 0; c < CLASS_COUNT; c++) all += r.rolled[c]!;
+    basic += r.rolled[CLS_BASIC]!;
+  }
+  return all > 0 ? basic / all : NaN;
+}
+
+/** "basic 1234, bouncy 56, ...": paid summons per class over all runs (classes never rolled left out). */
+function spawnCounts(runs: RunRecord[]): string {
+  const n = new Array<number>(CLASS_COUNT).fill(0);
+  for (const r of runs) for (let c = 0; c < CLASS_COUNT; c++) n[c] += r.rolled[c]!;
+  return n.map((v, c) => (v > 0 ? `${CLASS_NAMES[c]} ${v}` : '')).filter(Boolean).join(', ');
+}
+
+const pct = (x: number): string => (Number.isFinite(x) ? `${(100 * x).toFixed(1)}%` : '-');
+
 function main(): void {
   const t0 = performance.now();
   const lazy = runLazy();
@@ -250,6 +278,8 @@ function main(): void {
       `skill points: total earned ${pts}, unspent at end ${r.runs.length ? r.runs[r.runs.length - 1]!.pointsLeft : 0} | per run T0 ${ptsAt(0)}, T1 ${ptsAt(1)}, T10 ${ptsAt(10)}, T12 ${ptsAt(12)}, T20 ${ptsAt(20)}, T30 ${ptsAt(30)}`,
     );
     console.log(`failed runs ${f.fails}, followed by a purchase ${f.followed}, longest no-purchase fail streak ${f.streak}`);
+    console.log(`spawns: Basic share of rolled summons at tier 10 ${pct(basicShare(r.runs, 10))}, 20 ${pct(basicShare(r.runs, 20))}, 30 ${pct(basicShare(r.runs, 30))}`);
+    console.log(`spawns per class (paid): ${spawnCounts(r.runs)}`);
     console.log(
       'tree: ' +
         TREE_NODES.map((n, i) => (i === 0 ? '' : `${n.id} ${r.tree[i]}`))
@@ -333,6 +363,9 @@ function main(): void {
   console.log('\n=== summary (all seeds) ===');
   console.log(`first failed tier ${results.map((r) => r.runs.find((x) => !x.won && x.tier > 0)?.tier ?? '-').join(' ')} | tier 30 reached at ${results.map((r) => fmt(firstStart(r.runs, 30))).join(' ')}`);
   console.log(`runs/tier 1–12 ${band(1, 12)} | 13–30 ${band(13, 30)} | 31–40 ${band(31, 40)}`);
+  console.log(
+    `Basic share of rolled summons, tier 10 / 20 / 30: ${results.map((r) => `${pct(basicShare(r.runs, 10))} / ${pct(basicShare(r.runs, 20))} / ${pct(basicShare(r.runs, 30))}`).join(' | ')}`,
+  );
   console.log(
     `run length real s: min ${Math.min(...durAll).toFixed(0)} med ${median(durAll).toFixed(0)} max ${Math.max(...durAll).toFixed(0)} | 30–180 s ${share((x) => x.duration >= 30 && x.duration <= 180)} | reaching x3 ${share((x) => x.maxSpeed >= 3)}, x5 ${share((x) => x.maxSpeed >= 5)}`,
   );

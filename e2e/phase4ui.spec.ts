@@ -112,57 +112,24 @@ for (const [w, h] of [
       await page.screenshot({ path: `${SHOTS}/p4-tree-bottom-${w}x${h}.png` });
     });
 
-    test('class picker: a chip per unlocked class (dot, name, price, alive count), scrolls sideways; Summon buys the selected class (phase 4)', async ({ page }) => {
+    test('phase 4c: every class unlocked, no picker; Summon rolls classes by chance and ?force=<key> spawns that class', async ({ page }) => {
       test.setTimeout(120_000);
-      await openTree(page, `?seed=1&nosave=1&tier=${ALL_TIER}`);
+      const last = BALL_CLASSES.filter((c) => c.buyable).at(-1)!;
+      await openTree(page, `?seed=1&nosave=1&tier=${ALL_TIER}&force=${last.key}`);
       await page.locator('#btn-test-coins').tap();
       await buyEveryNode(page);
       await play(page);
       await page.locator('#btn-test-coins').tap(); // coins for this run
       await frames(page, 2);
-      const buyable = BALL_CLASSES.filter((c) => c.buyable);
-      for (const c of buyable) await expect(page.locator(`#chip-${c.key}`)).toBeAttached();
-      for (const c of buyable) await expect(page.locator(`#chip-${c.key}`)).not.toHaveAttribute('hidden', '');
-      await expect(page.locator('#chip-mini')).toHaveCount(0);
-      const sizes = await page.locator('#class-picker').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
-      expect(sizes.sw).toBeGreaterThan(sizes.cw);
-      // It hints that it scrolls: a fade at the right edge, none at the left.
-      await expect(page.locator('#class-picker')).toHaveClass(/fade-right/);
-      await expect(page.locator('#class-picker')).not.toHaveClass(/fade-left/);
-      await page.screenshot({ path: `${SHOTS}/p4-picker-${w}x${h}.png` });
-      // The last chip: scroll the row, select it, Summon buys that class.
-      const last = buyable[buyable.length - 1]!;
-      const chip = page.locator(`#chip-${last.key}`);
-      await chip.scrollIntoViewIfNeeded();
-      await chip.tap();
-      await until(page, `g.selected === "${last.key}"`, 3000);
-      await expect(chip).toHaveClass(/selected/);
-      await expect(chip.locator('.chip-name')).toHaveText(/\S/);
-      await expect(chip.locator('.chip-price')).toHaveText(/^\d|FREE/);
-      await summon(page, 1);
+      await expect(page.locator('#class-picker')).toHaveCount(0);
+      const g = await game(page);
+      // Every buyable class can spawn; the chances add up to 1; Basic keeps at least the floor.
+      for (const c of BALL_CLASSES) expect(g.spawnChance[c.id]! > 0, c.key).toBe(c.buyable);
+      expect(g.spawnChance.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
+      expect(g.forceClass).toBe(last.id);
+      await summon(page, 1 + g.run.freeLeft);
       await until(page, `g.ballsSnapshot().some((b) => b.cls === "${last.key}")`, 3000);
-      await expect(chip.locator('.chip-count')).toHaveText('1');
-      // The chip is inside the screen after the selection scrolled it in.
-      const box = (await chip.boundingBox())!;
-      const pick = (await page.locator('#class-picker').boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(pick.x - 0.5);
-      expect(box.x + box.width).toBeLessThanOrEqual(pick.x + pick.width + 0.5);
-      // Scrolled to the end: the right fade is gone, the left one shows.
-      await expect(page.locator('#class-picker')).not.toHaveClass(/fade-right/);
-      await expect(page.locator('#class-picker')).toHaveClass(/fade-left/);
-      // Selecting the first chip again brings it fully into view.
-      const first = page.locator('#chip-basic');
-      await page.evaluate(() => {
-        const b = document.getElementById('chip-basic')!;
-        const r = b.getBoundingClientRect();
-        const init = { clientX: r.x + 5, clientY: r.y + 5, bubbles: true };
-        b.dispatchEvent(new MouseEvent('click', init));
-      });
-      await until(page, 'g.selected === "basic"', 3000);
-      await frames(page, 2);
-      const fb = (await first.boundingBox())!;
-      expect(fb.x).toBeGreaterThanOrEqual(pick.x - 0.5);
-      await page.screenshot({ path: `${SHOTS}/p4-picker-selected-${w}x${h}.png` });
+      await page.screenshot({ path: `${SHOTS}/p4c-force-${w}x${h}.png` });
     });
   });
 }

@@ -1,0 +1,147 @@
+# Phase 4c: random ball spawns (lead contract, 2026-12-18)
+
+## Owner's words (source of truth)
+
+- "Instead of being able to choose which ball you're shooting, let's make it so that you have one button to spawn balls, but they're spawned randomly based on chance."
+- "Depending on the power of a ball, it should have lower spawn chance."
+- "Skill trees should be able to increase the spawn chance of all balls."
+- "The basic ball is the default one and I'd say that when you increase spawn % chance for a certain ball, you're lowering basic ball spawn chance."
+- He approved the lead's proposal below ("Yes, build it"), including moving Heavy to a late Legendary unlock.
+
+## 1. Rarities, unlocks, odds
+
+| Class | Rarity | Unlock node needs | Chance when unlocked | Chance at max Chance node | Value target (× Basic) |
+|---|---|---|---|---|---|
+| Basic | common | always | the rest | n/a | 1 |
+| Bouncy | uncommon | Level 2 | 8% | 15% (7 levels, +1%) | ~1.5 |
+| Burning | uncommon | Level 3 | 8% | 15% (7 levels, +1%) | ~1.5 |
+| Drill | uncommon | Level 4 | 8% | 15% (7 levels, +1%) | ~1.5 |
+| Splitter | rare | Level 5 | 4% | 8% (4 levels, +1%) | ~2.5 |
+| Seeker | rare | Level 6 | 4% | 8% (4 levels, +1%) | ~2.5 |
+| Midas | rare | Level 7 | 4% | 8% (4 levels, +1%) | ~2.5 in coins |
+| Explosive | epic | Level 8 | 2% | 5% (6 levels, +0.5%) | ~6 |
+| Heavy | legendary | Level 9 (still also Power ≥ 3) | 1% | 3% (4 levels, +0.5%) | ~10 |
+
+- Basic's chance = 1 − sum of the unlocked specials' chances, never below `SPAWN_BASIC_FLOOR` = 20% (if the specials add up to more than 80%, scale them all down proportionally). With the table the floor is never reached (max sum 77%), it is a safety net.
+- Locked classes have chance 0. The mini ball is never rolled.
+- "Value target" = how many Basic balls one ball is worth in the sim (what `priceFactor` measured before). Today Bouncy 0.8, Drill 0.9, Burning 1.0 are below target: buff them (damage, HP, their own numbers) so rolling a special never feels like a loss. Rarer = stronger.
+- Old saves that already own `heavyUnlock` (or any unlock now behind a higher Level) keep it. The Level requirement only gates buying.
+
+## 2. Summon
+
+- One Summon button. Each paid summon rolls the class with the game `Rng` (seeded, reproducible) from `spawnChance`, then spawns it exactly like today (summon direction, ball HP, etc.).
+- Free balls (`run.freeLeft`, tutorial) are always Basic.
+- One price for every summon: the shared ladder without a class factor: `round(BALL_PRICE_BASE × BALL_PRICE_GROWTH^(paid this run) × discount × tierPriceScale)`, at least 1. Remove `priceFactor` from the price (remove the field if nothing else needs it). Retune BASE/GROWTH as needed.
+- Hold to repeat Summon stays as it is.
+- The class picker, `selected`, `select()`, `seenHeavy` / the Heavy "NEW" badge and `selectAffordable` go away.
+
+## 3. Skill tree
+
+- 8 new nodes, one per special class: `bouncyChance`, `burningChance`, `drillChance`, `splitterChance`, `seekerChance`, `midasChance`, `explosiveChance`, `heavyChance`. Parent = that class's Unlock node (level 1). Max levels as in the table. Costs: designer (cheap enough that a player picks one up soon after the unlock).
+- No global "luck" node for now.
+
+## 4. Logic API (contract between designer and UI)
+
+- `BALL_CLASSES[c].rarity: Rarity` with `type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary'`; export `RARITIES` (that order). Balance: `SPAWN_CHANCE_BASE`, `SPAWN_CHANCE_MAX` (per class, or as fields on BALL_CLASSES), `SPAWN_BASIC_FLOOR`.
+- `game.spawnChance: Float64Array` (length BALL_CLASSES.length), recomputed in `refreshDerived()`, sums to 1.
+- `game.summonPrice: number` getter: −1 at MAX_BALLS, 0 for a free ball, else the price. Replaces `nextPrice(cls)` for the UI and bot.
+- `game.summon(): SummonResult` rolls and buys. `game.buyBall(cls)` stays (tests, debug), does not roll.
+- `game.spawnFx` ring buffer like `breakFx` (capacity 32): `head`, `cls: Uint8Array`, `time: Float64Array`; written on every spawned ball (paid or free, not minis). The UI reads entries since the last head it saw.
+- Debug: `game.forceClass: number` (−1 = roll). URL `force=<class key>` sets it (only if unlocked), so QA can see each rarity's effect.
+- Run summary keeps per-class counts (`run.bought`).
+
+## 5. Save (v7)
+
+- `selected` and `seenHeavy` are ignored when loading and no longer written. New nodes missing = 0. Old saves (v1–v6) still load.
+
+## 6. Bot and sim
+
+- Bot: just calls `summon()` while affordable (free balls first); `BOT_CLASS_PREFERENCE` goes. Tree bot also buys Chance nodes.
+- Sim: P1–P8 still pass (first wall ~tier 12, tier 30 ~45–65 min). Also print per seed: average Basic share of spawns at tier 10 / 20 / 30, and spawn counts per class.
+
+## 7. UI (preview 2)
+
+- Summon button: price + a neutral ball icon (no class colour). The picker row's space goes back to the layout.
+- Spawn reveal at the start cell, by rarity: uncommon green `#4ade80`, rare blue `#3b9cff`, epic purple `#b05cff`, legendary gold `#ffc83d`. Ring flash in that colour; from rare up a short label pop ("RARE!", "EPIC!", "LEGENDARY!"); a chime that rises with rarity; legendary adds a bigger flash, a short shake and a vibration (respect the Shake and Vibration settings). Basic: today's summon flash only. Capped and allocation-free like other FX.
+- Odds panel: a small "%" button beside Summon opens a panel (like the pause overlay; the game pauses) listing unlocked balls with rarity colour, name and chance; locked ones show "?" and "Reach Level N". Close returns to play.
+- Tree: Unlock nodes say they add the ball to Summon at its base chance; Chance nodes show "8% → 9%".
+- All text in `src/text/strings.ts`.
+
+## Ownership
+
+- **Designer (preview 1)**: `src/config/balance.ts`, `src/game/**` (+ tests, README), `scripts/sim.ts`, `GAME_DESIGN.md`, and the minimum UI glue so it builds and plays: remove the picker and `selected` uses in `src/ui/hud.ts`, `src/ui/app.ts`, `src/ui/debugApi.ts`, names for the new nodes in `src/text/strings.ts` / `src/ui/treeText.ts`, e2e specs that used the picker.
+- **Screens engineer (preview 2)**: `src/ui/**`, `src/style.css`, `src/text/strings.ts`, sounds, e2e for the reveal, odds panel and tree text.
+
+## Designer notes (preview 1, 2026-12-18)
+
+Final numbers as built (`src/config/balance.ts`; `npm run sim` P1–P8 all pass).
+
+### Odds and Chance nodes
+
+| Class | Rarity | Unlock (Level / cost) | Chance 0 → max | Chance node: base cost × 1.6^level, max level |
+|---|---|---|---|---|
+| Basic | common | – | the rest (floor 20%; 23% with every Chance node maxed) | – |
+| Bouncy | uncommon | L2 / 40 | 8% → 15% | 30, 7 |
+| Burning | uncommon | L3 / 80 | 8% → 15% | 60, 7 |
+| Drill | uncommon | L4 / 120 | 8% → 15% | 90, 7 |
+| Splitter | rare | L5 / 100 | 4% → 8% | 120, 4 |
+| Seeker | rare | L6 / 160 | 4% → 8% | 150, 4 |
+| Midas | rare | L7 / 200 | 4% → 8% | 180, 4 |
+| Explosive | epic | L8 / 220 | 2% → 5% | 240, 6 |
+| Heavy | legendary | L9 + Power 3 / 260 | 1% → 3% | 300, 4 |
+
+The tree bot buys each Chance node within one or two runs of its unlock (a tier-4 clear pays ~500 points, a tier-25 clear ~600k), so "picked up soon after the unlock" holds. Open question for later: from Level 5 on, unlocks and Chance nodes cost a tiny share of a run's points (no decision at all). Scaling them to 10–30% of a clear at their level cost 10–18 min to tier 30 in the sim (points diverted from Power), so that needs its own pass.
+
+### Class strength (worth = Basic balls one ball replaces)
+
+Measured with the bot's own tree at tiers 12 / 20 / 26 / 30, two ways (15 balls on a fresh picture until they wear out; a whole clear at one summon per 0.5 s), averaged:
+
+| Class | Changes | Worth |
+|---|---|---|
+| Bouncy | damage 0.8 → 0.85 | ~1.8 |
+| Burning | ball HP × 0.35 → 0.4 (max 0.8 unchanged) | ~1.6 |
+| Drill | ball HP × 0.6 → 1.0, max 1.2 → 1.5; damage 1 | ~1.6 |
+| Splitter | damage 1 → 1.6 | ~2.3 |
+| Seeker | damage 1 → 1.75 | ~2.4 |
+| Midas | coins × 3 → 5 (max 6 → 7); Midas Damage +0.1 → +0.05 per level | 2.5 → 7 in coins |
+| Explosive | damage 1 → 2; splash 0.3 → 0.5 (max 0.5 → 0.7) | ~4 at unlock, ~9 with Explosive Power / Size (avg ~6) |
+| Heavy | damage 3.5 → 16; Heavy Impact +5% → +2.5% per level; wear 2× and speed 0.75× kept (owner) | ~9.5 |
+
+Note: the old price factors (Bouncy 0.8, Drill 0.9, Burning 1.0) under-rated those classes: in this measure Bouncy at 0.8 damage is already ~1.6× Basic (frame bounces are free), so it needed only a small buff.
+
+### Economy
+
+- One price per summon: 4 × 1.11^(paid summons) × Cheaper Balls × tier scale (growth 1.12 → 1.11, base 4 unchanged).
+- Skill points: 120 × (HP / boss / 900)^0.46 (was 82 × …^0.48): more points early, about the same by tier 30.
+- Toughness / Speed / Cheaper Balls cost growth 1.73 / 1.67 / 1.5 → 1.45 / 1.45 / 1.35 (they arrive by tiers 5–10, still max before tier 30).
+- Why: Heavy used to be bought from about tier 4 at 10× price for one ladder step, a big early boost. As a Level 9 legendary it is gone from the early game; without these changes tiers 7–11 ran 45–110 s, the first fail came at tier 10–11 and tier 30 at 66–72 min.
+
+### Sim, before / after (seeds 1–5)
+
+| | Before (phase 4b, picker) | After (phase 4c) |
+|---|---|---|
+| P1 tutorial bot / lazy | 0:05 / 0:36 | 0:05 / 0:36 |
+| P2 tier 1 | W 37–40 s | W 42–47 s |
+| P3 tiers 1–9 | 1.00 runs/tier, 21–40 s, T7–9 med 24–26 | 1.00 runs/tier, 20–47 s, T7–9 med 34–37 (< T1 42–47) |
+| P4 first fail | 12 (all seeds) | 12 (all seeds) |
+| P5 tier 30 / runs 13–30 | 48:29–50:31 / 1.78–1.83 | 48:54–50:48 / 1.78–1.89 |
+| P6 runs 31–40 / tier 33 | 6.0–6.2 / 68–70 min | 5.9–6.1 / 74–77 min |
+| P7 runs 30–180 s | 92–95% | 94–96% (min 20 s) |
+| P8 fails followed by a purchase | 45–48 of 64–67, streak ≤ 3 | 38–41 of 57–60, streak ≤ 3 |
+| Basic share of rolled summons, tier 10 / 20 / 30 | – | ~65–70% / ~29–34% / ~22–23% |
+
+Paid spawns per seed (150 sim minutes): ~4,100 Basic, 2,050–2,300 each uncommon, 1,020–1,160 each rare, ~630–650 Explosive, ~340–375 Heavy.
+
+The P-target texts did not change.
+
+### Player check (5 minutes on a bus)
+
+- Tiers 1–11 are one run each of 20–60 s: the next upgrade and the next tier are always close.
+- Wow moments: a new class every level from Level 2 to 9 (one per ~3 tiers), rarity rolls on every summon, and late runs see a Heavy or Explosive several times per run (Explosive 2–5%, Heavy 1–3% of ~100 summons).
+- Quit risks to watch: boss walls after tier 30 are still steep (one seed needed 15 runs on tier 36; P8 still holds because fails keep buying nodes). Seeds see the first Heavy only at tier 25+, so the owner's favourite ball now arrives about 25 minutes in.
+
+### Implementation notes for preview 2
+
+- `game.summonPrice`, `game.spawnChance`, `game.spawnFx` (cls, time; written for paid and free Summon balls, not for minis or ball-pixel balls), `game.forceClass` / `setForceClass(key)`, `BALL_CLASSES[c].rarity`, `RARITIES` as in §4. `classChanceAt(cls, level)` (spawn.ts) gives a class's own chance at a Chance level (tree text uses it).
+- `?force=<key>` is stored for any buyable class and applies only while that class is unlocked (so QA can pass it before buying the unlock in the tree).
+- The class picker row's slot is still reserved by `src/ui/layout.ts` (`chipBasic` / `chipHeavy` rects) and its CSS is still in `src/style.css`: both are for the screens engineer.

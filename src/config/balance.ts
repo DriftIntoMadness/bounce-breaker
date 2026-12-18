@@ -408,13 +408,13 @@ export interface BallClassDef {
 export const BALL_CLASSES: readonly BallClassDef[] = [
   { id: 0, key: 'basic', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceFactor: 1, color: '#f4f4f4', unlockNode: null },
   { id: 1, key: 'heavy', buyable: true, halfSize: HEAVY_HALF_SIZE, speedMult: HEAVY_SPEED_MULT, damageMult: HEAVY_DAMAGE_MULT, hpMult: 1, wearMult: HEAVY_WEAR_MULT, plows: true, priceFactor: 10, color: '#8c939e', unlockNode: 'heavyUnlock' },
-  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: 1, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, priceFactor: 6, color: '#ff5a1f', unlockNode: 'explosiveUnlock' },
+  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: 1, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, priceFactor: 6, color: '#ff2a2a', unlockNode: 'explosiveUnlock' },
   { id: 3, key: 'bouncy', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: BOUNCY_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, priceFactor: 0.8, color: '#52ff6e', unlockNode: 'bouncyUnlock' },
-  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, priceFactor: 1, color: '#ff9a1a', unlockNode: 'burningUnlock' },
+  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, priceFactor: 1, color: '#ffc21a', unlockNode: 'burningUnlock' },
   { id: 5, key: 'splitter', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceFactor: 2.5, color: '#a35cff', unlockNode: 'splitterUnlock' },
   { id: 6, key: 'drill', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: DRILL_HP_MULT_BASE, wearMult: 1, plows: false, priceFactor: 0.9, color: '#9aa6b8', unlockNode: 'drillUnlock' },
   { id: 7, key: 'seeker', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceFactor: 2, color: '#36e0ff', unlockNode: 'seekerUnlock' },
-  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceFactor: 1.5, color: '#ffcc2a', unlockNode: 'midasUnlock' },
+  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceFactor: 1.5, color: '#b8780c', unlockNode: 'midasUnlock' },
   { id: 9, key: 'mini', buyable: false, halfSize: 0.18, speedMult: 1, damageMult: 0.75, hpMult: 1, wearMult: 1, plows: false, priceFactor: 0.3, color: '#c99aff', unlockNode: null },
 ];
 

@@ -1162,3 +1162,29 @@ button {
 .chip-dot {
   box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25);
 }
+/* "from Power": the branch grows from a node of another branch (phase 4 polish). */
+.tree-section-from {
+  margin-top: -6px;
+  padding: 0 10px;
+  height: 14px;
+  line-height: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9c8cc9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The class picker hints that it scrolls: a fade at the edge that has more chips behind it. */
+.class-picker.fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.class-picker.fade-left {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+}
+.class-picker.fade-left.fade-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}

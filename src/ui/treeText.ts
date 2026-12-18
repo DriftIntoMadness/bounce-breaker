@@ -64,7 +64,15 @@ interface Stat {
 }
 
 const e4 = STR.effects;
-const pctOf = (v: number): string => e4.pct(trim2(v * 100));
+/**
+ * A percentage from a 0..1 fraction: one decimal at most, trailing zero dropped ("33%", "64.3%");
+ * below 1% two decimals so small chances stay visible ("0.15%").
+ */
+export function formatPct(frac: number): string {
+  const p = frac * 100;
+  return String(p < 1 ? Math.round(p * 100) / 100 : Math.round(p * 10) / 10);
+}
+const pctOf = (v: number): string => e4.pct(formatPct(v));
 const dmg = (v: number): string => formatDamage(v);
 
 /**
@@ -74,15 +82,15 @@ const dmg = (v: number): string => formatDamage(v);
 const STATS: Partial<Record<TreeNodeId, Stat>> = {
   critChance: { value: (_d, l) => critChance(l), show: pctOf },
   critDamage: { value: (_d, l) => critMult(l), show: (v) => e4.times(trim2(v)) },
-  explosivePower: { value: (d) => d.explosiveSplash, show: (v) => e4.pctOfHit(trim2(v * 100)) },
-  explosiveSize: { value: (d) => d.explosiveRadius, show: (v) => e4.cells(trim2(v)) },
+  explosivePower: { value: (d) => d.explosiveSplash, show: (v) => e4.pctOfHit(formatPct(v)) },
+  explosiveSize: { value: (d) => d.explosiveRadius, show: (v) => e4.cells(trim2(v), v === 1) },
   bouncySpeed: { value: (d) => d.bouncyCap, show: (v) => e4.times(trim2(v)) },
   bouncyDamage: { value: (d) => d.classDamage[CLS_BOUNCY]!, show: dmg },
-  burnDamage: { value: (d) => d.burnFrac, show: (v) => e4.pctOfHit(trim2(v * 100)) },
+  burnDamage: { value: (d) => d.burnFrac, show: (v) => e4.pctOfHit(formatPct(v)) },
   burningToughness: { value: (d) => d.classBallHp[CLS_BURNING]!, show: (v) => String(Math.round(v)) },
-  splitRate: { value: (d) => d.splitEvery, show: (v) => e4.breaks(String(v)) },
+  splitRate: { value: (d) => d.splitEvery, show: (v) => e4.breaks(String(v), v === 1) },
   miniLifespan: { value: (d) => d.miniHp, show: (v) => String(v) },
-  drillDepth: { value: (d) => d.drillDepth, show: (v) => e4.pixels(String(v)) },
+  drillDepth: { value: (d) => d.drillDepth, show: (v) => e4.pixels(String(v), v === 1) },
   drillToughness: { value: (d) => d.classBallHp[CLS_DRILL]!, show: (v) => String(Math.round(v)) },
   seekerTurn: { value: (d) => d.seekerTurnDeg, show: (v) => e4.degPerSec(String(Math.round(v))) },
   seekerDamage: { value: (d) => d.classDamage[CLS_SEEKER]!, show: dmg },

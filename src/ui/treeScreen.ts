@@ -27,6 +27,8 @@ export const NODE_H = 78;
 export const ROW_H = 90;
 /** Branch header strip above a branch's nodes. */
 export const HEADER_H = 24;
+/** Header with a second line "from <parent>" (a branch that grows from another branch's node). */
+export const HEADER_FROM_H = 38;
 /** Gap between branches on one shelf, and between shelves. */
 export const SECTION_GAP = 4;
 export const SHELF_GAP = 12;
@@ -38,6 +40,8 @@ export type BranchKey = keyof typeof STR.branchNames | BallClassKey;
 export interface TreeSectionLayout {
   key: BranchKey;
   title: string;
+  /** "↳ Power" when the branch's first node needs a node of another branch (not the root), else ''. */
+  from: string;
   /** Panel rect in tree-area px. */
   x: number;
   y: number;
@@ -98,6 +102,16 @@ function branchTitle(key: BranchKey): string {
   return key in STR.branchNames ? STR.branchNames[key as keyof typeof STR.branchNames] : STR.classNames[key as BallClassKey];
 }
 
+/** "↳ <parent>" for a branch whose first node grows from another branch's node (not the root). */
+function fromLabel(ids: readonly TreeNodeId[]): string {
+  const inside = new Set(ids);
+  for (const id of ids) {
+    const p = BY_ID.get(id)!.parent;
+    if (p !== null && p !== 'root' && !inside.has(p)) return STR.branchFrom(STR.nodeNames[p]);
+  }
+  return '';
+}
+
 /**
  * Skill tree layout (phase 4, data-driven from TREE_NODES): every node belongs to a branch
  * (core stats, coins, Bomb, Crit, one per ball class). A branch is drawn top-down as a small tidy
@@ -156,11 +170,13 @@ export function computeTreeLayout(): TreeLayout {
     for (const key of shelf) {
       const d = dims.get(key)!;
       const sw = d.cols * COL_W;
-      const sh = HEADER_H + d.rows * ROW_H;
-      sections.push({ key, title: branchTitle(key), x, y, w: sw, h: sh, cols: d.cols, rows: d.rows });
+      const from = fromLabel(members.get(key)!);
+      const hh = from ? HEADER_FROM_H : HEADER_H;
+      const sh = hh + d.rows * ROW_H;
+      sections.push({ key, title: branchTitle(key), from, x, y, w: sw, h: sh, cols: d.cols, rows: d.rows });
       for (const id of members.get(key)!) {
         const l = local.get(id)!;
-        nodes.set(id, { x: x + (l.col + 0.5) * COL_W, y: y + HEADER_H + l.row * ROW_H + ROW_H / 2 });
+        nodes.set(id, { x: x + (l.col + 0.5) * COL_W, y: y + hh + l.row * ROW_H + ROW_H / 2 });
       }
       x += sw + SECTION_GAP;
       h = Math.max(h, sh);
@@ -264,6 +280,7 @@ export class TreeScreen {
       panel.style.width = `${sec.w}px`;
       panel.style.height = `${sec.h}px`;
       el('div', 'tree-section-title', panel, sec.title);
+      if (sec.from) el('div', 'tree-section-from', panel, sec.from);
     }
 
     const svgNs = 'http://www.w3.org/2000/svg';

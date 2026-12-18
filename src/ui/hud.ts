@@ -44,6 +44,8 @@ export function wrapFriendly(text: string): string {
 
 /** Room above the chips inside the class picker for the "NEW" badge (CSS px). */
 export const NEW_BADGE_ROOM = 10;
+/** Width of the class picker's edge fades (CSS px; same as in style.css). */
+export const PICKER_FADE_PX = 28;
 
 /** Min real time between two coin counter bumps (one bump animation is 220 ms). */
 export const COIN_BUMP_GAP_MS = 260;
@@ -204,6 +206,7 @@ export class Hud {
     this.picker.id = 'class-picker';
     this.picker.setAttribute('role', 'group');
     this.picker.setAttribute('aria-label', STR.classPicker);
+    this.picker.addEventListener('scroll', () => this.updatePickerFade(), { passive: true });
     this.chips = BUYABLE_CLASSES.map((id) => {
       const def = BALL_CLASSES[id]!;
       const cls = def.key;
@@ -287,6 +290,7 @@ export class Hud {
       c.root.style.width = `${cb.w}px`;
       c.root.style.height = `${cb.h}px`;
     }
+    this.updatePickerFade();
     place(this.summon, l.buttons.summon);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
     place(this.zoom, l.buttons.zoom);
@@ -407,6 +411,7 @@ export class Hud {
     if (mask !== this.lastPickerKey) {
       this.lastPickerKey = mask;
       for (const chip of this.chips) show(chip.root, (mask & (1 << chip.id)) !== 0);
+      this.updatePickerFade();
     }
     for (const chip of this.chips) {
       if ((mask & (1 << chip.id)) === 0) continue;
@@ -558,13 +563,29 @@ export class Hud {
     this.lastSpeedUpKey = -1;
   }
 
-  /** Scrolls the picker so a chip is fully visible (only when the selection changes). */
+  /**
+   * Scrolls the picker so a chip is fully visible, clear of the edge fades (only when the selection
+   * changes). The fades only show where more chips hide, so a chip at either end needs no margin.
+   */
   private revealChip(chip: HTMLElement): void {
     const p = this.picker;
-    const left = chip.offsetLeft;
-    const right = left + chip.offsetWidth;
-    if (left < p.scrollLeft) p.scrollLeft = left;
-    else if (right > p.scrollLeft + p.clientWidth) p.scrollLeft = right - p.clientWidth;
+    const max = p.scrollWidth - p.clientWidth;
+    if (max <= 0) return;
+    const left = chip.offsetLeft - PICKER_FADE_PX;
+    const right = chip.offsetLeft + chip.offsetWidth + PICKER_FADE_PX;
+    let to = p.scrollLeft;
+    if (left < to) to = left;
+    else if (right > to + p.clientWidth) to = right - p.clientWidth;
+    p.scrollLeft = Math.max(0, Math.min(max, to));
+    this.updatePickerFade();
+  }
+
+  /** Edge fades on the picker where more chips are hidden (hint that it scrolls). On scroll and chip changes only. */
+  private updatePickerFade(): void {
+    const p = this.picker;
+    const max = p.scrollWidth - p.clientWidth;
+    p.classList.toggle('fade-left', max > 1 && p.scrollLeft > 1);
+    p.classList.toggle('fade-right', max > 1 && p.scrollLeft < max - 1);
   }
 
   /** Forget cached values so the next update rewrites everything (after reset or load). */

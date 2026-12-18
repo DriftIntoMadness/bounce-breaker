@@ -134,6 +134,8 @@ export const STR = {
   reachLevel: (level: number): string => `Reach Level ${level}`,
   /** Skill tree branch headers (phase 4); ball class branches use classNames. */
   branchNames: { core: 'Ball', economy: 'Coins', bomb: 'Bomb', crit: 'Crit' } as const,
+  /** Under a branch header when the branch grows from a node of another branch: "↳ Power" (fits a 1-column branch). */
+  branchFrom: (parentName: string): string => `↳ ${parentName}`,
   owned: 'Owned',
   buy: 'Buy',
   cost: (cost: string): string => `Cost ${cost}`,
@@ -231,9 +233,9 @@ export const STR = {
     pct: (n: string): string => `${n}%`,
     times: (n: string): string => `×${n}`,
     pctOfHit: (n: string): string => `${n}% of hit`,
-    cells: (n: string): string => `${n} cells`,
-    breaks: (n: string): string => `${n} breaks`,
-    pixels: (n: string): string => `${n} pixels`,
+    cells: (n: string, one: boolean): string => `${n} ${one ? 'cell' : 'cells'}`,
+    breaks: (n: string, one: boolean): string => `${n} ${one ? 'break' : 'breaks'}`,
+    pixels: (n: string, one: boolean): string => `${n} ${one ? 'pixel' : 'pixels'}`,
     degPerSec: (n: string): string => `${n}°/s`,
     /** Unlock node lines of the ball classes (phase 4). */
     classUnlock: {

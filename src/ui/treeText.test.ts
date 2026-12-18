@@ -11,7 +11,7 @@ import {
   TREE_NODES,
   type TreeNodeId,
 } from '../config/balance';
-import { formatDamage, formatMult, nodeEffect, type TreeTextView } from './treeText';
+import { formatDamage, formatMult, formatPct, nodeEffect, type TreeTextView } from './treeText';
 
 function view(levels: Partial<Record<TreeNodeId, number>>): TreeTextView {
   return {
@@ -104,5 +104,26 @@ describe('nodeEffect phase 4 (classes and crit, values from the game formulas)',
       expect(nodeEffect(view({ [id]: maxOf(id) }), id), id).not.toContain('→');
     }
     expect(nodeEffect(view({}), 'splitRate')).toMatch(/^Mini ball every \d+ breaks → \d+ breaks$/);
+  });
+});
+
+describe('phase 4 number formatting (polish)', () => {
+  it('percentages: at most 1 decimal, no trailing zeros; tiny ones keep 2', () => {
+    expect(formatPct(0.3333333)).toBe('33.3');
+    expect(formatPct(0.642857)).toBe('64.3');
+    expect(formatPct(0.33)).toBe('33');
+    expect(formatPct(1)).toBe('100');
+    expect(formatPct(0.001)).toBe('0.1');
+    expect(formatPct(0.0015)).toBe('0.15');
+  });
+  it('no node line has long decimals or "1 cells" / "1 pixels"', () => {
+    for (const n of TREE_NODES) {
+      for (const lv of [0, 1, Math.floor(n.max / 2), n.max]) {
+        const line = nodeEffect(view({ [n.id]: lv }), n.id);
+        expect(line, `${n.id} ${lv}`).not.toMatch(/\d\.\d{3,}/);
+        expect(line, `${n.id} ${lv}`).not.toMatch(/(^|\D)1 (cells|pixels|breaks)/);
+        expect(line, `${n.id} ${lv}`).not.toMatch(/\d+\.\d{2,}% of hit/);
+      }
+    }
   });
 });

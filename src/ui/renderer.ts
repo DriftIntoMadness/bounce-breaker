@@ -1,7 +1,7 @@
 import { BOMB_RING_S, HIT_FLASH_S } from '../config/balance';
 import type { Board } from '../game/board';
 import { cellColor } from '../game/cellColor';
-import { CLASS_COUNT, CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY } from '../game/economy';
+import { CLASS_COUNT, CLS_MIDAS, CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY } from '../game/economy';
 import { ballLook, BALL_LOOKS, type BallLook } from './fx/ballLooks';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
@@ -45,6 +45,8 @@ const BASIC_COLOR = '#ffffff';
 const HEAVY_COLOR = '#5a5f6e';
 const HEAVY_RIM = '#c9cfdb';
 const SCLERA = '#ffffff';
+const FUSE_SPARK = '#ffe14a';
+const SPARKLE = '#ffffff';
 const BOMB_COLOR = '#ff8a2a';
 const BOMB_RIM = '#5a1e00';
 const RING_COLOR = '#ffd07a';
@@ -430,9 +432,12 @@ export class Renderer {
     g.fillStyle = lk.accent;
     switch (lk.detail) {
       case 'core':
+        // Explosive: a small red core and a yellow fuse spark at the top right.
         g.beginPath();
-        g.arc(c, c, Math.max(1, r * 0.4), 0, Math.PI * 2);
+        g.arc(c, c, Math.max(1, r * 0.3), 0, Math.PI * 2);
         g.fill();
+        g.fillStyle = FUSE_SPARK;
+        g.fillRect(Math.round(c + r * 0.45), Math.round(c - r * 0.95), u, u);
         break;
       case 'flame':
         // Yellow heart sitting low, with a tongue up to the top.
@@ -645,6 +650,16 @@ export class Renderer {
         ctx.drawImage(sprites[c]!, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
       } else {
         ctx.drawImage(sprites[c]!, Math.round(x - hs), Math.round(y - hs));
+      }
+      if (cl === CLS_MIDAS && hs >= 3) {
+        // Midas sparkle: one white pixel block hopping round the rim, shown half the time, out of step per ball.
+        const ph = (Math.floor(now * 8) + i * 3) & 7;
+        if (ph < 4) {
+          const u = Math.max(1, Math.round(hs * 0.3));
+          const o = Math.round(hs * 0.45);
+          ctx.fillStyle = SPARKLE;
+          ctx.fillRect(Math.round(x + (ph & 1 ? o : -o) - u / 2), Math.round(y + (ph & 2 ? o : -o) - u / 2), u, u);
+        }
       }
     }
 

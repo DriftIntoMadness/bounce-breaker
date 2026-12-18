@@ -97,6 +97,9 @@ for (const [w, h] of [
         return { out, scrolls: s.scrollHeight > s.clientHeight };
       });
       expect(fits.out).toEqual([]);
+      // A branch that grows from another branch says so under its header (polish).
+      await expect(page.locator('.tree-section[data-branch="crit"] .tree-section-from')).toHaveText('↳ Power');
+      await expect(page.locator('.tree-section[data-branch="core"] .tree-section-from')).toHaveCount(0);
       expect(fits.scrolls).toBe(true);
       await page.screenshot({ path: `${SHOTS}/p4-tree-top-${w}x${h}.png` });
       await buyEveryNode(page);
@@ -124,6 +127,9 @@ for (const [w, h] of [
       await expect(page.locator('#chip-mini')).toHaveCount(0);
       const sizes = await page.locator('#class-picker').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
       expect(sizes.sw).toBeGreaterThan(sizes.cw);
+      // It hints that it scrolls: a fade at the right edge, none at the left.
+      await expect(page.locator('#class-picker')).toHaveClass(/fade-right/);
+      await expect(page.locator('#class-picker')).not.toHaveClass(/fade-left/);
       await page.screenshot({ path: `${SHOTS}/p4-picker-${w}x${h}.png` });
       // The last chip: scroll the row, select it, Summon buys that class.
       const last = buyable[buyable.length - 1]!;
@@ -139,8 +145,24 @@ for (const [w, h] of [
       await expect(chip.locator('.chip-count')).toHaveText('1');
       // The chip is inside the screen after the selection scrolled it in.
       const box = (await chip.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(w + 0.5);
+      const pick = (await page.locator('#class-picker').boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(pick.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(pick.x + pick.width + 0.5);
+      // Scrolled to the end: the right fade is gone, the left one shows.
+      await expect(page.locator('#class-picker')).not.toHaveClass(/fade-right/);
+      await expect(page.locator('#class-picker')).toHaveClass(/fade-left/);
+      // Selecting the first chip again brings it fully into view.
+      const first = page.locator('#chip-basic');
+      await page.evaluate(() => {
+        const b = document.getElementById('chip-basic')!;
+        const r = b.getBoundingClientRect();
+        const init = { clientX: r.x + 5, clientY: r.y + 5, bubbles: true };
+        b.dispatchEvent(new MouseEvent('click', init));
+      });
+      await until(page, 'g.selected === "basic"', 3000);
+      await frames(page, 2);
+      const fb = (await first.boundingBox())!;
+      expect(fb.x).toBeGreaterThanOrEqual(pick.x - 0.5);
       await page.screenshot({ path: `${SHOTS}/p4-picker-selected-${w}x${h}.png` });
     });
   });

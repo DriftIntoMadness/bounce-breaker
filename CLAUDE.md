@@ -73,8 +73,10 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 
 - **Phase 3 + 3b (2026-12-18)** (`docs/specs/phase3-juice.md`, `phase3b-skill-points.md`): juice (break particles, hit puffs, crack stages, punchy shake with a Shake setting, ball trails/squash, Heavy dust, ball shards, summon flash, "+X" flying to the coin counter, clear fireworks + whole picture, combo "xN!" look/sound only, vibration on big moments with a Vibration setting, tree glow/buy pop, summary count-up, speed-up countdown bar, auto-firing Bomb with a recharge meter); balls +20% speed, Heavy 3.5× damage / 2× wear; skill points (coins reset every run and only buy balls; the tree uses points earned at every run end; save v5). Sim P1–P8 pass (first fail tier 12, tier 30 ~52–54 min). Gate: QA PASS, review must-fixes fixed.
 
+- **Phase 4 (2026-12-18)** (`docs/specs/phase4-content.md`): special pixels (ball/gold/bomb, procedural per map+tier), critical hits (0.1%→1% chance, 1.5×→4× damage), 7 new ball classes each with its own tree branch (Bouncy L2, Explosive L3, Burning L4, Splitter L5 + minis capped at 100, Drill L6, Seeker L8, Midas L10), one shared ball-price ladder per run with per-class price factors, data-driven scrollable tree (36 nodes) and class picker row, Bomb fires only with a ball in play, End run → "Run ended", reload returns to the tree, save v6. Sim P1–P8 pass (first fail tier 12, tier 30 ~50 min). Gate: QA PASS, review must-fixes fixed. `PW_PORT` lets parallel Playwright runs use their own port + build folder.
+
 ### Next
-- Owner playtest of phase 3 + skill points, then phase 4 (content and economy per START_HERE.md; most of it exists — decide with the owner).
+- Owner playtest of phase 4, then phase 5 (Android app) or a prestige layer — decide with the owner.
 
 ### Known issues / to handle later (from phase 1 review)
 - TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
@@ -92,7 +94,6 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - Landscape leaves the picture small (tool row + HUD).
 - After tier 30 boss walls are steep (tier 30 ~9 runs, tier 33 ~15 runs); watch in playtests.
 - v1/v2 saves lose coins and tier (tree kept) by the phase 2c migration design.
-- Ending a run with End run still shows "Out of balls" (needs a lastRun flag for player-ended runs).
-- The speed-up countdown bar stays visible (dimmed) behind the summary; reload on the tree lands on the summary.
+- Sim bot buys mostly Heavy after tier 12 (BOT_CLASS_PREFERENCE), so Burning/Midas aren't exercised by the sim; tiers 31–40 ~6 runs per tier (steep).
+- Drill does nothing special until its first frame bounce (dense pictures: behaves like Basic for a while).
 - With coins resetting per run, runs end before ×5; consider earlier speed-up thresholds if the owner wants to see ×5.
-- `run.clearBonus` / `RunInfo.clearBonus` and `STR.clearBonus`/`STR.summaryBonus` are dead (always 0); remove in hud.ts/runText.ts.

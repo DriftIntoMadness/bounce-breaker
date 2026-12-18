@@ -14,7 +14,7 @@ export const SEEKER_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'seeker.sleepy': { name: 'Sleepy Seer', flavour: 'Half asleep, still finds every pixel.' },
   'seeker.porthole': { name: 'Porthole', flavour: 'Something is watching from the deep.' },
   'seeker.tide': { name: 'Tidewatcher', flavour: 'Rolls in with the waves.' },
-  'seeker.bullseye': { name: 'Bullseye', flavour: 'It aims. It hits. Repeat.' },
+  'seeker.bullseye': { name: 'Dartboard Eye', flavour: 'Eight wedges, one bull. Guess where it looks.' },
   'seeker.glacier': { name: 'Glacier Gaze', flavour: 'An icy stare you cannot dodge.' },
   // Uncommon
   'seeker.monocle': { name: 'Sir Monocle', flavour: 'Most distinguished. Pixels are inspected.' },

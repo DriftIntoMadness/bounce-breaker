@@ -293,22 +293,15 @@ const CHOMP_OPEN = ball([...CHOMP_TOP, 'ddffddddffdd', 'dddfddddfddd', 'dddddddd
 const CHOMP_HALF = ball([...CHOMP_TOP, 'vvvvvvvvvvvv', 'ddffddddffdd', 'dddddddddddd', 'vddttttttddv', 'vvvvvvvvvsss', 'vvvvvvvsssss', 'vvvvvsssssss']);
 const CHOMP_SHUT = ball([...CHOMP_TOP, 'vvvvvvvvvvvv', 'vvvvvvvvvvvv', 'dddddddddddd', 'dddfddddfddd', 'vvvvvvvvvsss', 'vvvvvvvsssss', 'vvvvvsssssss']);
 
-/** 15. Disco: mirror tiles round a dark seam band; bright tiles twinkle. */
-const DISCO_COL = [0, 1, 1, 2, 2, -1, -1, 3, 3, 4, 4, 5];
-function disco(bright: readonly (readonly [number, number])[]): string[] {
-  return gen((x, y) => {
-    const cx = DISCO_COL[x]!;
-    if (cx < 0) return 'd';
-    const cy = y >> 1;
-    if (bright.some(([bx, by]) => bx === cx && by === cy)) return 'c';
-    const light = (cx + cy) % 2 === 0;
-    const shade = x + y >= 13;
-    return light ? (shade ? 'a' : 'b') : shade ? 's' : 'a';
-  });
-}
-const DISCO_A = disco([[1, 1], [4, 3]]);
-const DISCO_B = disco([[0, 3], [3, 1], [4, 4]]);
-const DISCO_C = disco([[2, 2], [3, 4], [1, 4]]);
+/**
+ * 15. Butterfly: two wings either side of a dark body (the split line). The waist between the
+ * big pale-tipped upper wings and the magenta lower wings is cut out (12 see-through pixels),
+ * so the outline itself is a butterfly; on the flap the pale tips turn to the dark underside.
+ */
+const wingRows = (left: readonly string[]): string[] => left.map((l) => l + 'kk' + [...l].reverse().join(''));
+const WINGS_A = wingRows(['....b', '..bpu', '.bppu', '.bppu', 'bpuuu', '..buu', '..bbu', '..blu', '.blll', '.bpll', '..bll', '....b']);
+const WINGS_B = wingRows(['....b', '..bsu', '.bspu', '.bspu', 'bsuuu', '..buu', '..bbu', '..blu', '.bsll', '.bsll', '..bsl', '....b']);
+const WINGS_C = wingRows(['....b', '..bsu', '.bssu', '.bssu', 'bssuu', '..bsu', '..bbu', '..bsu', '.bssl', '.bssl', '..bsl', '....b']);
 
 /** 16. Rune stone: vivid violet stone split by a glowing forked glyph (white-lilac core); the glow runs along it. */
 const RUNE_UP = [[4, 4], [3, 3], [2, 2], [7, 4], [8, 3], [9, 2]];
@@ -366,18 +359,25 @@ const SPIN_D = spin(3);
 // ==================================================================== EPIC
 
 /**
- * 18. Void rift: a flat violet-black void in a violet portal rim, torn by a clean
- * bright zig-zag with a lilac edge; three plus-shaped stars twinkle in turn.
+ * 18. Void rift: a deep violet void inside a lit violet portal rim (light top-left, shadow
+ * bottom-right), torn by a bright white-lilac zig-zag with a lilac edge and a soft glow band.
+ * Small branch cracks flicker off the tear and three plus-shaped stars twinkle in turn.
  */
 const RIFT_X = [6, 6, 5, 5, 4, 4, 5, 5, 6, 6, 5, 5];
 const RIFT_STARS: readonly (readonly [number, number])[] = [[2, 7], [8, 3], [9, 7]];
+const RIFT_BRANCH: readonly (readonly (readonly [number, number])[])[] = [
+  [[6, 4], [7, 4], [8, 5]],
+  [[4, 9], [3, 9]],
+  [[8, 8], [9, 9]],
+];
 function rift(f: number): string[] {
   return gen((x, y) => {
     const rx = RIFT_X[y]!;
     if (x === rx) return 'e';
     if (x === rx - 1 || x === rx + 1) return 'g';
     const isEdge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
-    if (isEdge) return 'r';
+    if (isEdge) return x + y <= 11 ? 'R' : 'r';
+    if (RIFT_BRANCH[f]!.some(([bx, by]) => bx === x && by === y)) return 'g';
     for (let i = 0; i < RIFT_STARS.length; i++) {
       const [sx, sy] = RIFT_STARS[i]!;
       const bright = i === f;
@@ -385,7 +385,7 @@ function rift(f: number): string[] {
       if (m === 0) return bright ? 'w' : 'p';
       if (m === 1) return bright ? 'p' : 'q';
     }
-    return 'v';
+    return Math.abs(x - rx) === 2 ? 'n' : 'v';
   });
 }
 const RIFT_A = rift(0);
@@ -669,22 +669,22 @@ export const SPLITTER_SKINS: readonly SkinDef[] = [
     },
   },
   {
-    id: 'splitter.disco',
+    id: 'splitter.butterfly',
     cls: 'splitter',
     rarity: 'rare',
     source: 'box',
     body: {
       kind: 'pixels',
-      rows: DISCO_A,
-      palette: { a: '#7a3ee0', b: '#b48cff', s: '#5a28b0', c: '#f0e6ff', d: '#2a0a52' },
-      anim: { frames: [DISCO_B, DISCO_C], fps: 6 },
-      outline: '#e6d6ff',
-      lod: { fill: '#8a50e6', rim: '#2a0a52' },
-      mini: { fill: '#b48cff', rim: '#4a1a8a', trail: 'rgba(180,140,255,0.24)', trailCore: 'rgba(240,230,255,0.45)' },
+      rows: WINGS_A,
+      palette: { k: '#1e0840', b: '#4a1a9c', s: '#5e26b8', u: '#9a5cf6', p: '#e8d2ff', l: '#c84ee0' },
+      anim: { frames: [WINGS_B, WINGS_C], fps: 8, pingPong: true },
+      outline: '#ecd8ff',
+      lod: { fill: '#9050f0', rim: '#1e0840' },
+      mini: { fill: '#e0c4ff', rim: '#7a2cb8', trail: 'rgba(192,80,224,0.26)', trailCore: 'rgba(240,226,255,0.45)' },
     },
-    trail: { kind: 'sparkle', colors: ['rgba(140,80,230,0.35)', '#ffffff', '#d2b2ff'], count: 5 },
+    trail: { kind: 'sparkle', colors: ['rgba(192,80,224,0.38)', '#ffffff', '#e0c4ff'], count: 5, width: 1, length: 1.3 },
     effects: {
-      bounce: { shape: 'star', colors: ['#ffffff', '#d2b2ff'], count: 6, speed: 6, size: 0.3, life: 0.35 },
+      bounce: { shape: 'diamond', colors: ['#ffffff', '#e0c4ff', '#d070f0'], count: 7, speed: 6, size: 0.3, life: 0.4, gravity: 2 },
     },
   },
   {
@@ -735,19 +735,19 @@ export const SPLITTER_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: RIFT_A,
-      palette: { v: '#22093f', q: '#40197c', r: '#8a4cf0', g: '#b47cff', e: '#f6ecff', w: '#ffffff', p: '#c8a0ff' },
+      palette: { v: '#22093f', n: '#3e1474', q: '#40197c', R: '#b07cff', r: '#6a34c8', g: '#b47cff', e: '#f6ecff', w: '#ffffff', p: '#c8a0ff' },
       anim: { frames: [RIFT_B, RIFT_C], fps: 8 },
       outline: '#c89cff',
-      glow: { color: 'rgba(170,100,255,0.7)', radius: 0.7, pulse: 1.6 },
+      glow: { color: 'rgba(176,104,255,0.75)', radius: 1.4, pulse: 1.6 },
       lod: { fill: '#2a0e52', rim: '#b47cff' },
       mini: { fill: '#f0dcff', rim: '#7a3ee8', trail: 'rgba(170,100,255,0.3)', trailCore: 'rgba(244,228,255,0.55)' },
     },
-    trail: { kind: 'zigzag', colors: ['#f4e4ff', 'rgba(150,80,255,0.45)'], width: 0.7, wave: 3 },
+    trail: { kind: 'zigzag', colors: ['#d8b4ff', 'rgba(150,80,255,0.45)'], width: 1.5, length: 1.6, wave: 3 },
     effects: {
-      bounce: { shape: 'bolt', colors: ['#f4e4ff', '#b47cff'], count: 5, speed: 6, size: 0.32, life: 0.35 },
-      aura: { kind: 'flicker', colors: ['#f4e4ff', '#a860ff'], count: 6, size: 0.3, speed: 12 },
-      ambient: { shape: 'spark', colors: ['#f4e4ff', '#b47cff'], rate: 5, size: 0.25, speed: 0.8, life: 0.7, gravity: -1, spread: 0.5 },
-      breakTint: { colors: ['#b47cff', '#f4e4ff'], count: 3, shape: 'diamond' },
+      bounce: { shape: 'bolt', colors: ['#f4e4ff', '#b47cff', '#ffffff'], count: 10, speed: 7, size: 0.48, life: 0.4 },
+      aura: { kind: 'flicker', colors: ['#f4e4ff', '#a860ff'], count: 8, size: 0.36, speed: 12 },
+      ambient: { shape: 'spark', colors: ['#f4e4ff', '#b47cff', '#ffffff'], rate: 12, size: 0.42, speed: 0.9, life: 0.8, gravity: -1, spread: 0.6 },
+      breakTint: { colors: ['#b47cff', '#f4e4ff'], count: 4, shape: 'diamond' },
     },
   },
   {
@@ -761,16 +761,16 @@ export const SPLITTER_SKINS: readonly SkinDef[] = [
       palette: { p: '#2a1470', v: '#7a3ce0', o: '#d07cff', c: '#f6d0ff', w: '#ffffff' },
       anim: { frames: [NEB_B, NEB_C], fps: 5 },
       outline: '#e8c0ff',
-      glow: { color: 'rgba(210,120,255,0.6)', radius: 0.8, pulse: 0.8 },
+      glow: { color: 'rgba(210,120,255,0.65)', radius: 1.4, pulse: 0.8 },
       lod: { fill: '#7a3ce0', rim: '#f6d0ff' },
       mini: { fill: '#d07cff', rim: '#2a1470', trail: 'rgba(208,124,255,0.28)', trailCore: 'rgba(246,208,255,0.5)' },
     },
-    trail: { kind: 'pixelDust', colors: ['#7a3ce0', '#d07cff', '#f6d0ff', '#ffffff'], count: 6 },
+    trail: { kind: 'pixelDust', colors: ['#7a3ce0', '#d07cff', '#f6d0ff', '#ffffff'], count: 8, width: 1.6, length: 1.6 },
     effects: {
-      bounce: { shape: 'star', colors: ['#ffffff', '#f6d0ff'], count: 6, speed: 6, size: 0.3, life: 0.4 },
-      aura: { kind: 'halo', shape: 'star', colors: ['#f6d0ff', '#ffffff'], count: 4, size: 1.0, speed: 0.4, dot: 0.22 },
-      ambient: { shape: 'star', colors: ['#ffffff', '#f6d0ff'], rate: 4, size: 0.25, speed: 0.3, life: 1.2, spread: 0.8 },
-      breakTint: { colors: ['#d07cff', '#ffffff'], count: 3, shape: 'star' },
+      bounce: { shape: 'star', colors: ['#ffffff', '#f6d0ff', '#d07cff'], count: 10, speed: 7, size: 0.48, life: 0.45 },
+      aura: { kind: 'halo', shape: 'star', colors: ['#f6d0ff', '#ffffff'], count: 5, size: 1.1, speed: 0.4, dot: 0.26 },
+      ambient: { shape: 'star', colors: ['#ffffff', '#f6d0ff', '#d07cff'], rate: 10, size: 0.42, speed: 0.4, life: 1.2, spread: 0.8 },
+      breakTint: { colors: ['#d07cff', '#ffffff'], count: 4, shape: 'star' },
     },
   },
 
@@ -786,15 +786,15 @@ export const SPLITTER_SKINS: readonly SkinDef[] = [
       palette: { L: '#8a40f0', M: '#5a22c0', P: '#e0c4ff', w: '#ffffff', y: '#ffd86a', d: '#1a0634', e: '#ffe9a0' },
       anim: { frames: [TWIN[1]!, TWIN[2]!, TWIN[3]!], fps: 8 },
       outline: '#ffd36e',
-      glow: { color: 'rgba(190,130,255,0.65)', radius: 0.8, pulse: 1.5 },
+      glow: { color: 'rgba(196,136,255,0.7)', radius: 1.3, pulse: 1.5 },
       lod: { fill: '#c89cff', rim: '#ffd36e' },
       mini: { fill: '#e0c4ff', rim: '#ffd36e', trail: 'rgba(190,130,255,0.3)', trailCore: 'rgba(255,236,170,0.55)' },
     },
-    trail: { kind: 'doubleHelix', colors: ['#9a50ff', '#e2c8ff', 'rgba(255,255,255,0.7)'], width: 0.9, length: 1.3, wave: 3 },
+    trail: { kind: 'doubleHelix', colors: ['#9a50ff', '#ffd86a', 'rgba(255,255,255,0.75)'], width: 1.5, length: 1.7, wave: 3 },
     effects: {
-      bounce: { shape: 'star', colors: ['#e2c8ff', '#ffffff'], count: 7, speed: 7, size: 0.3, life: 0.4 },
+      bounce: { shape: 'star', colors: ['#e2c8ff', '#ffffff', '#ffd86a'], count: 12, speed: 8, size: 0.48, life: 0.45 },
       aura: { kind: 'rays', color: 'rgba(210,170,255,0.45)', count: 8, size: 1.4, speed: 0.2 },
-      ambient: { shape: 'spark', colors: ['#ffffff', '#e2c8ff', '#b070ff'], rate: 6, size: 0.3, speed: 0.8, life: 0.8, gravity: -1, spread: 0.5 },
+      ambient: { shape: 'spark', colors: ['#ffffff', '#e2c8ff', '#ffd86a'], rate: 12, size: 0.42, speed: 0.9, life: 0.9, gravity: -1, spread: 0.6 },
       breakTint: { colors: ['#e2c8ff', '#9a50ff'], count: 3, shape: 'star' },
       orbit: {
         sprites: [
@@ -807,7 +807,7 @@ export const SPLITTER_SKINS: readonly SkinDef[] = [
         tilt: 0.5,
         smear: true,
       },
-      breakBurst: { shape: 'star', colors: ['#9a50ff', '#e2c8ff', '#ffffff'], count: 10, speed: 9, size: 0.3, life: 0.45, ring: true, flash: 'rgba(220,190,255,0.8)' },
+      breakBurst: { shape: 'star', colors: ['#9a50ff', '#e2c8ff', '#ffffff', '#ffd86a'], count: 14, speed: 10, size: 0.45, life: 0.5, ring: true, flash: 'rgba(230,200,255,0.85)' },
       spawn: { kind: 'implode', colors: ['#e2c8ff', '#9a50ff', '#ffffff'], duration: 0.7, count: 16 },
     },
   },

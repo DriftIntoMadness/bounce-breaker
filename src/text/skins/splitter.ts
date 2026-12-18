@@ -24,7 +24,7 @@ export const SPLITTER_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'splitter.twins': { name: 'Back to Back', flavour: 'Twins who never agree on direction.' },
   // Rare
   'splitter.chomper': { name: 'Chomper', flavour: 'Chomp! Now there are crumbs everywhere.' },
-  'splitter.disco': { name: 'Disco Split', flavour: 'Every bounce is a dance floor.' },
+  'splitter.butterfly': { name: 'Split Wings', flavour: 'One flutter, and the whole swarm takes off.' },
   'splitter.rune-stone': { name: 'Forked Rune', flavour: 'The glyph forks, glows, and so do you.' },
   'splitter.double-spin': { name: 'Double Spin', flavour: 'Two wheels, one ball, spinning opposite ways.' },
   // Epic

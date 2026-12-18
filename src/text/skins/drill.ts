@@ -21,9 +21,9 @@ export const DRILL_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'drill.frost-steel': { name: 'Frost Steel', flavour: 'Cold-forged. Extra chilly on contact.' },
   'drill.headlamp': { name: "Miner's Helmet", flavour: 'Lamp on, head down, pixels out.' },
   'drill.circuit': { name: 'Etched Circuit', flavour: 'Zero chill, all signal.' },
-  'drill.porthole': { name: 'Seaview Ring', flavour: 'A clear view of the deep end.' },
+  'drill.porthole': { name: 'Three-Jaw Chuck', flavour: 'Three jaws, one hungry hole.' },
   // Rare
-  'drill.sawblade': { name: 'Buzz Saw', flavour: 'Sparks fly. So do the pixels.' },
+  'drill.sawblade': { name: 'Buzz Saw', flavour: 'Zzzzip. And the wall is two walls.' },
   'drill.turbine': { name: 'Turbine', flavour: 'Spins up fast and blows the picture away.' },
   'drill.mole-bot': { name: 'Mole Bot', flavour: 'Blinks twice, then goes underground.' },
   'drill.clockwork': { name: 'Clockwork', flavour: 'Tick, tick, crunch. Right on schedule.' },

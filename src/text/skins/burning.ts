@@ -14,7 +14,7 @@ export const BURNING_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'burning.honeycomb': { name: 'Honeycomb Heat', flavour: 'Sweet and sticky. One cell is already on fire.' },
   'burning.marigold': { name: 'Marigold', flavour: 'Ruffled petals, a flame for a heart.' },
   'burning.paper-lantern': { name: 'Paper Lantern', flavour: 'Glows from within. Please keep it away from the picture.' },
-  'burning.knit-flame': { name: 'Cosy Knit', flavour: 'Hand-knitted warmth. A little too warm.' },
+  'burning.knit-flame': { name: 'Cozy Knit', flavour: 'Hand-knitted warmth. A little too warm.' },
   'burning.citrus-slice': { name: 'Citrus Slice', flavour: 'Zesty, bright, and it leaves a burn mark.' },
   // Uncommons
   'burning.fire-opal': { name: 'Fire Opal', flavour: 'A gem with a flame trapped inside. It wants out.' },
@@ -25,7 +25,7 @@ export const BURNING_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   // Rares
   'burning.flicker-wick': { name: 'Flicker Wick', flavour: 'A flame that dances on every bounce.' },
   'burning.sparkler': { name: 'Party Sparkler', flavour: 'Fizz, crackle, light up the picture.' },
-  'burning.fire-pinwheel': { name: 'Fire Pinwheel', flavour: 'It spins, it sparks, and it sets things on fire.' },
+  'burning.fire-hoop': { name: 'Fire Hoop', flavour: 'A ring of flames with a show-off in the middle.' },
   'burning.hearth-sprite': { name: 'Hearth Sprite', flavour: 'A cheeky little flame that loves to light things up.' },
   // Epics
   'burning.solar-flare': { name: 'Solar Flare', flavour: 'A tiny sun that boils over. Pixels melt on contact.' },

@@ -24,7 +24,7 @@ export const EXPLOSIVE_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'explosive.sparkler': { name: 'Fizzing Fuse', flavour: 'The spark cannot sit still.' },
   'explosive.siren': { name: 'Panic Siren', flavour: 'Flashing light, flashing pixels.' },
   'explosive.pinwheel': { name: 'Spinwheel Burst', flavour: 'Spins up, lets go, lights the sky.' },
-  'explosive.doom-skull': { name: 'Skullbuster', flavour: 'It grins because you are in range.' },
+  'explosive.doom-skull': { name: 'Skull Cracker', flavour: 'It grins because you are in range.' },
   'explosive.reactor': { name: 'Meltdown Core', flavour: 'Rings pulse faster as things go wrong.' },
   'explosive.cataclysm': { name: 'The Last Cataclysm', flavour: 'Three little bombs orbit. Something bigger is coming.' },
 };

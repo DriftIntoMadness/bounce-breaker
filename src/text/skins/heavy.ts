@@ -14,10 +14,10 @@ export const HEAVY_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'heavy.bowling': { name: 'Strike Force', flavour: 'Three holes, zero mercy.' },
   'heavy.manhole': { name: 'Cover Charge', flavour: 'Lifted from the street. You are welcome.' },
   'heavy.coal': { name: 'Lump of Coal', flavour: 'Bad news, delivered in a very dense lump.' },
-  'heavy.grump': { name: 'Grumpy Iron', flavour: 'Woke up heavy. Chose violence.' },
+  'heavy.grump': { name: 'Grumpy Iron', flavour: 'Frowns for a living. Pays well.' },
   'heavy.ton': { name: 'One Tonne', flavour: 'It says T. It means it.' },
   // Uncommon
-  'heavy.damascus': { name: 'Folded Steel', flavour: 'Folded a thousand times. Still grumpy.' },
+  'heavy.damascus': { name: 'Folded Steel', flavour: 'A thousand folds. Not one wrinkle.' },
   'heavy.chainmail': { name: 'Chain Reaction', flavour: 'Every link is in on it.' },
   'heavy.knight': { name: 'Sir Clunk', flavour: 'Charges first, asks questions never.' },
   'heavy.vault': { name: 'Combo Lock', flavour: 'The code is "smash". Works every time.' },
@@ -25,11 +25,11 @@ export const HEAVY_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   // Rare
   'heavy.cogwork': { name: 'Cogwheel Crusher', flavour: 'Wound tight, ground fine.' },
   'heavy.golem': { name: 'Golem Heart', flavour: 'Stone cold. Eyes wide awake.' },
-  'heavy.forge': { name: 'Molten Ingot', flavour: 'Fresh from the fire. Please do not lick.' },
+  'heavy.forge': { name: 'Molten Ingot', flavour: 'Still glowing. Mind your fingers.' },
   'heavy.moon': { name: 'Lunar Lump', flavour: 'A whole moon, minus the gravity jokes.' },
   // Epic
-  'heavy.storm': { name: 'Thunder Hammer', flavour: 'First the flash, then the crunch.' },
-  'heavy.horizon': { name: 'Event Horizon', flavour: 'Anything that gets close is not coming back.' },
+  'heavy.storm': { name: 'Stormforged Mass', flavour: 'Lightning struck it twice. It struck back harder.' },
+  'heavy.horizon': { name: 'Gravity Well', flavour: 'Everything falls in. Nobody files a complaint.' },
   // Legendary
   'heavy.worldbreaker': { name: 'Worldbreaker', flavour: 'Fell from the sky. Landed on your picture.' },
 };

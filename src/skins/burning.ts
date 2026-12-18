@@ -129,7 +129,7 @@ const SUNNY_GRIN: SkinDef = {
       '..ssssssrr..',
       '....srrr....',
     ], 'r', 'fe'),
-    palette: { l: '#ffe066', s: '#ffd23a', e: '#c85000', f: '#fff6c8', r: '#f26a0a' },
+    palette: { l: '#fff0a0', s: '#ffe066', e: '#c85000', f: '#fff6c8', r: '#f26a0a' },
     lod: { fill: '#ffd23a', rim: '#ff8c1a' },
   },
   trail: { kind: 'plain', colors: ['rgba(255,210,58,0.3)'] },
@@ -156,7 +156,7 @@ const HOTROD_DECAL: SkinDef = {
       '..oooooooo..',
       '....oooo....',
     ],
-    palette: { y: '#ffd84d', p: '#fff6c8', t: '#f26a0a', m: '#ffb52e', o: '#e85d04' },
+    palette: { y: '#ffe066', p: '#fff6c8', t: '#f26a0a', m: '#ffb52e', o: '#e85d04' },
     lod: { fill: '#ffd84d', rim: '#e85d04' },
   },
   trail: { kind: 'plain', colors: ['rgba(255,140,26,0.3)', 'rgba(255,224,102,0.5)'] },
@@ -183,9 +183,9 @@ const HONEYCOMB: SkinDef = {
       const cx = (x + (band % 2) * 3) % 5;
       if (lr === 3 || cx === 4) return 'w';
       if ((lr === 0 || lr === 2) && (cx === 0 || cx === 3)) return 'w';
-      return 'c';
+      return x + y > 14 ? 'b' : 'c';
     }),
-    palette: { c: '#ffe066', w: '#e8690a', p: '#fff8dc' },
+    palette: { c: '#ffe066', b: '#ffc933', w: '#e8690a', p: '#fff8dc' },
     lod: { fill: '#ffd84d', rim: '#e8690a' },
   },
   trail: { kind: 'plain', colors: ['rgba(255,214,90,0.32)'] },
@@ -209,7 +209,7 @@ const MARIGOLD: SkinDef = {
       }),
       MARK.map((r) => r.slice(1) + '.'),
     ),
-    palette: { a: '#ffb52e', n: '#e05a04', b: '#ffe066', p: '#fff8dc', h: '#ffffff' },
+    palette: { a: '#ffb52e', n: '#e05a04', b: '#ffe066', p: '#fff8dc', h: '#fffbe6' },
     lod: { fill: '#ffd23a', rim: '#e05a04' },
   },
   trail: { kind: 'plain', colors: ['rgba(255,190,70,0.3)', 'rgba(255,236,150,0.45)'] },
@@ -236,7 +236,7 @@ const PAPER_LANTERN: SkinDef = {
       '..kkkkkkkk..',
       '....kkkk....',
     ],
-    palette: { k: '#e8690a', d: '#ffd84d', g: '#ffe680', e: '#ffc23a', p: '#fff8dc', h: '#ffffff' },
+    palette: { k: '#e8690a', d: '#ffe066', g: '#ffec8a', e: '#ffcf33', p: '#fff8dc', h: '#fffbe6' },
     lod: { fill: '#ffd84d', rim: '#e8690a' },
   },
   trail: { kind: 'plain', colors: ['rgba(255,216,77,0.28)'] },
@@ -306,7 +306,7 @@ const CITRUS_SLICE: SkinDef = {
         '............',
       ],
     ),
-    palette: { o: '#d85a04', a: '#ff9a1f', b: '#ffd84d', p: '#fff8dc' },
+    palette: { o: '#d85a04', a: '#ff9a1f', b: '#ffe066', p: '#fff8dc' },
     lod: { fill: '#ffc94a', rim: '#d85a04' },
   },
   trail: { kind: 'plain', colors: ['rgba(255,200,60,0.3)'] },
@@ -345,7 +345,7 @@ const FIRE_OPAL: SkinDef = {
         '............',
       ],
     ),
-    palette: { t: '#ffcf40', l: '#fff0a0', s: '#ffe066', c: '#ff9a1f', o: '#e05a04', p: '#fff8dc', h: '#ffffff' },
+    palette: { t: '#ffcf40', l: '#fff0a0', s: '#ffe066', c: '#ff9a1f', o: '#e05a04', p: '#fff8dc', h: '#fffbe6' },
     outline: '#ffe680',
     lod: { fill: '#ffd23a', rim: '#f26a0a' },
   },
@@ -403,7 +403,7 @@ const CAUTION_STRIPE: SkinDef = {
       '..oooooooo..',
       '....oooo....',
     ],
-    palette: { y: '#ffd84d', k: '#c85000', t: '#fff6c8', f: '#f26a0a', o: '#ff9a1f' },
+    palette: { y: '#ffe066', k: '#c85000', t: '#fff6c8', f: '#f26a0a', o: '#ff9a1f' },
     outline: '#ffe680',
     lod: { fill: '#ffd23a', rim: '#c85000' },
   },
@@ -517,7 +517,7 @@ const FLICKER_WICK: SkinDef = {
   body: {
     kind: 'pixels',
     rows: WICK_L,
-    palette: { o: '#f5820f', d: '#d85a04', y: '#ffd84d', p: '#fff6c8', h: '#ffffff' },
+    palette: { o: '#f5820f', d: '#d85a04', y: '#ffd84d', p: '#fff6c8', h: '#fffbe6' },
     anim: { frames: [WICK_R], fps: 5 },
     outline: '#ffe9a8',
     lod: { fill: '#ff9a1f', rim: '#d85a04' },
@@ -555,7 +555,7 @@ const SPARKLER: SkinDef = {
   body: {
     kind: 'pixels',
     rows: sparkler(SPARK_PLUS, 0),
-    palette: { y: '#ffd84d', o: '#f5820f', r: '#e05a04', p: '#fff2b8', c: '#fff8dc', w: '#ffffff' },
+    palette: { y: '#ffe066', o: '#f5820f', r: '#e05a04', p: '#fff2b8', c: '#fff8dc', w: '#fffbe6' },
     anim: { frames: [sparkler(SPARK_X, 1), sparkler(SPARK_PLUS, 2)], fps: 9 },
     outline: '#fff2b8',
     lod: { fill: '#ffd23a', rim: '#f5820f' },
@@ -566,38 +566,52 @@ const SPARKLER: SkinDef = {
   },
 };
 
-/** Fire pinwheel: 4 curved arms turn clockwise; the flame mark stays upright in the hub. */
-function pinwheel(step: number): string[] {
+/**
+ * Fire hoop: a ring of fire. Eight flame tongues on the rim point outward and travel round the ring
+ * (4 frames); a wide dark band, then a calm orange disc with the pale flame mark upright in the middle.
+ */
+function fireHoop(step: number): string[] {
   return over(
     grid((x, y) => {
-      if (isRimBR(x, y)) return 'r';
       const { r, a } = polar(x, y);
-      if (r < 1.2) return 'p';
-      const q = Math.PI / 2;
-      const t = ((((a - r * 0.32 - (step * q) / 4) % q) + q) % q) / q;
-      if (t < 0.14) return 'l';
-      if (t < 0.6) return 'a';
-      return 'b';
+      if (r < 2.6) return 'd';
+      if (!isEdge(x, y) && !isRing2(x, y)) return 'k';
+      const f = (((a / (Math.PI * 2)) * 8 + step / 4) % 1 + 1) % 1;
+      if (isEdge(x, y)) return f > 0.2 && f < 0.65 ? 'y' : 'o';
+      return f > 0.3 && f < 0.55 ? 'w' : 'y';
     }),
-    MARK.map((row) => row.replace('h', 'p')),
+    [
+      '............',
+      '............',
+      '............',
+      '......p.....',
+      '.....pp.....',
+      '....pppp....',
+      '....phpp....',
+      '.....pp.....',
+      '............',
+      '............',
+      '............',
+      '............',
+    ],
   );
 }
-const FIRE_PINWHEEL: SkinDef = {
-  id: 'burning.fire-pinwheel',
+const FIRE_HOOP: SkinDef = {
+  id: 'burning.fire-hoop',
   cls: 'burning',
   rarity: 'rare',
   source: 'box',
   body: {
     kind: 'pixels',
-    rows: pinwheel(0),
-    palette: { b: '#f5820f', a: '#ffd84d', l: '#fff0a0', r: '#e05a04', p: '#fff6c8' },
-    lod: { fill: '#ffc23a', rim: '#e05a04' },
-    anim: { frames: [pinwheel(1), pinwheel(2), pinwheel(3)], fps: 10 },
+    rows: fireHoop(0),
+    palette: { y: '#ffe066', w: '#fff2b8', o: '#ffa52a', k: '#b84a00', d: '#ff9a1f', p: '#fff6c8', h: '#fffbe6' },
+    anim: { frames: [fireHoop(1), fireHoop(2), fireHoop(3)], fps: 8 },
     outline: '#ffe680',
+    lod: { fill: '#ffb43a', rim: '#c85000' },
   },
-  trail: { kind: 'dots', colors: ['#ffe066', '#ffb52e', '#fff2b8'], count: 6 },
+  trail: { kind: 'sparkle', colors: ['rgba(255,190,60,0.35)', '#fff2b8', '#ffd84d'], count: 6 },
   effects: {
-    bounce: { shape: 'plus', colors: ['#ffe066', '#ff9a1f'], count: 6, speed: 6, size: 0.25, life: 0.3 },
+    bounce: { shape: 'ember', colors: ['#ffe066', '#ff9a1f', '#fff2b8'], count: 8, speed: 6, size: 0.28, life: 0.35, gravity: -1 },
   },
 };
 
@@ -638,7 +652,7 @@ const HEARTH_SPRITE: SkinDef = {
   body: {
     kind: 'pixels',
     rows: SPRITE_OPEN,
-    palette: { s: '#f5820f', r: '#c85000', y: '#ffd84d', p: '#fff6c8', w: '#ffffff', k: '#5c1e00' },
+    palette: { s: '#f5820f', r: '#c85000', y: '#ffd84d', p: '#fff6c8', w: '#fffcf0', k: '#5c1e00' },
     anim: { frames: [[...SPRITE_TUFT_SMALL, ...SPRITE_LOOK_L], [...SPRITE_TUFT_BIG, ...SPRITE_BLINK]], fps: 4 },
     outline: '#fff2b8',
     lod: { fill: '#f5820f', rim: '#c85000' },
@@ -702,18 +716,18 @@ const SOLAR_FLARE: SkinDef = {
   body: {
     kind: 'pixels',
     rows: solar(0, FLARE_A),
-    palette: { c: '#fff2b8', y: '#ffe680', s: '#ffd84d', l: '#ff9a1f', e: '#e05a04', p: '#fffbe6', q: '#ffffff', h: '#fff2b8' },
+    palette: { c: '#fff2b8', y: '#ffe680', s: '#ffd84d', l: '#ff9a1f', e: '#e05a04', p: '#fffbe6', q: '#fffdf2', h: '#fff2b8' },
     anim: { frames: [solar(1, FLARE_A), solar(2, FLARE_B)], fps: 6, pingPong: true },
     outline: '#ffe680',
-    glow: { color: 'rgba(255,200,60,0.6)', radius: 0.8, pulse: 1.3 },
+    glow: { color: 'rgba(255,205,70,0.85)', radius: 1.35, pulse: 1.3 },
     lod: { fill: '#ffe066', rim: '#e05a04' },
   },
-  trail: { kind: 'glow', colors: ['rgba(255,140,20,0.2)', 'rgba(255,210,70,0.4)', 'rgba(255,250,220,0.75)'] },
+  trail: { kind: 'glow', colors: ['rgba(255,140,20,0.2)', 'rgba(255,210,70,0.4)', 'rgba(255,250,220,0.75)'], width: 1.6, length: 1.6 },
   effects: {
-    bounce: { shape: 'star', colors: ['#ffffff', '#ffe066'], count: 6, speed: 6, size: 0.3, life: 0.35 },
+    bounce: { shape: 'star', colors: ['#ffffff', '#ffe066'], count: 12, speed: 6, size: 0.48, life: 0.4 },
     aura: { kind: 'rays', color: 'rgba(255,220,110,0.5)', count: 8, size: 1.6, speed: 0.3 },
-    ambient: { shape: 'spark', colors: ['#fff2b8', '#ffd23a'], rate: 4, size: 0.25, speed: 0.7, life: 0.8, gravity: -1, spread: 0.5 },
-    breakTint: { colors: ['#fff2b8', '#ffd23a'], count: 3, shape: 'spark' },
+    ambient: { shape: 'spark', colors: ['#fff2b8', '#ffd23a'], rate: 15, size: 0.45, speed: 0.7, life: 1.4, gravity: -1, spread: 0.5 },
+    breakTint: { colors: ['#fff2b8', '#ffd23a'], count: 6, shape: 'spark' },
   },
 };
 
@@ -757,21 +771,21 @@ const BLUECORE_BLAZE: SkinDef = {
   body: {
     kind: 'pixels',
     rows: blaze([5, 2, 3, 5], BLAZE_CORE_BIG),
-    palette: { o: '#f5820f', y: '#ffe680', s: '#ffd23a', r: '#e05a04', p: '#fff8dc', b: '#8ec8ff', h: '#e8f6ff' },
+    palette: { o: '#f5820f', y: '#ffe680', s: '#ffd23a', r: '#e05a04', p: '#fff8dc', b: '#8ec8ff', h: '#d4ecff' },
     anim: {
       frames: [blaze([4, 3, 2, 4], BLAZE_CORE_SMALL), blaze([5, 1, 3, 3], BLAZE_CORE_BIG), blaze([3, 2, 4, 5], BLAZE_CORE_SMALL)],
       fps: 8,
     },
     outline: '#fff2b8',
-    glow: { color: 'rgba(255,180,60,0.55)', radius: 0.75, pulse: 2 },
+    glow: { color: 'rgba(255,190,70,0.85)', radius: 1.35, pulse: 2 },
     lod: { fill: '#ffd23a', rim: '#e05a04' },
   },
-  trail: { kind: 'embers', colors: ['rgba(255,170,40,0.4)', '#ffe066', '#cfe8ff'] },
+  trail: { kind: 'embers', colors: ['rgba(255,170,40,0.4)', '#ffe066', '#cfe8ff'], width: 1.6, length: 1.6 },
   effects: {
-    bounce: { shape: 'spark', colors: ['#ffffff', '#cfe8ff', '#ffe066'], count: 7, speed: 7, size: 0.28, life: 0.35 },
+    bounce: { shape: 'spark', colors: ['#ffffff', '#cfe8ff', '#ffe066'], count: 12, speed: 7, size: 0.46, life: 0.4 },
     aura: { kind: 'flicker', colors: ['#ffd23a', '#ffb52e', '#fff2b8'], count: 7, size: 0.4, speed: 10 },
-    ambient: { shape: 'ember', colors: ['#ffe066', '#ffb52e'], rate: 5, size: 0.3, speed: 0.8, life: 1, gravity: -1.5, spread: 0.5 },
-    breakTint: { colors: ['#ffd23a', '#cfe8ff'], count: 3, shape: 'ember' },
+    ambient: { shape: 'ember', colors: ['#ffe066', '#ffb52e'], rate: 15, size: 0.45, speed: 0.8, life: 1.4, gravity: -1.5, spread: 0.5 },
+    breakTint: { colors: ['#ffd23a', '#cfe8ff'], count: 6, shape: 'ember' },
   },
 };
 
@@ -810,23 +824,23 @@ const INFERNO_COMET: SkinDef = {
   body: {
     kind: 'pixels',
     rows: comet(0, false),
-    palette: { b: '#f26a0a', s: '#ffc23a', y: '#ffe066', g: '#ffe680', w: '#fff8d8', h: '#ffffff', k: '#fff6c8', r: '#c85000' },
+    palette: { b: '#f26a0a', s: '#ffc23a', y: '#ffe066', g: '#ffe680', w: '#fff8d8', h: '#fffbe6', k: '#fff6c8', r: '#c85000' },
     anim: { frames: [comet(1, false), comet(2, true), comet(3, false)], fps: 8 },
     outline: '#ffe680',
-    glow: { color: 'rgba(255,190,60,0.65)', radius: 1, pulse: 1.6 },
+    glow: { color: 'rgba(255,200,80,0.92)', radius: 1.5, pulse: 1.6 },
     lod: { fill: '#ffd23a', rim: '#d85a04' },
   },
   trail: {
     kind: 'comet',
     colors: ['rgba(255,120,20,0.22)', 'rgba(255,190,50,0.45)', 'rgba(255,248,215,0.85)', '#ffe066'],
-    width: 1.3,
-    length: 1.4,
+    width: 1.8,
+    length: 1.7,
   },
   effects: {
-    bounce: { shape: 'star', colors: ['#ffffff', '#ffe066', '#ffb52e'], count: 8, speed: 7, size: 0.3, life: 0.4 },
+    bounce: { shape: 'star', colors: ['#ffffff', '#ffe066', '#ffb52e'], count: 14, speed: 7, size: 0.52, life: 0.45 },
     aura: { kind: 'pulseRing', color: 'rgba(255,210,90,0.45)', size: 2.2, speed: 1.1 },
-    ambient: { shape: 'spark', colors: ['#fff2b8', '#ffd23a', '#ff9a1f'], rate: 6, size: 0.28, speed: 0.9, life: 0.8, gravity: -1.2, spread: 0.6 },
-    breakTint: { colors: ['#ffe066', '#ffb52e'], count: 3, shape: 'ember' },
+    ambient: { shape: 'spark', colors: ['#fff2b8', '#ffd23a', '#ff9a1f'], rate: 18, size: 0.5, speed: 0.9, life: 1.4, gravity: -1.2, spread: 0.6 },
+    breakTint: { colors: ['#ffe066', '#ffb52e'], count: 6, shape: 'ember' },
     orbit: {
       sprites: [
         { rows: WISP, palette: { a: '#ffe066', b: '#fff8dc' } },
@@ -842,9 +856,9 @@ const INFERNO_COMET: SkinDef = {
     breakBurst: {
       shape: 'ember',
       colors: ['#fff2b8', '#ffd23a', '#ff9a1f'],
-      count: 12,
+      count: 16,
       speed: 9,
-      size: 0.3,
+      size: 0.45,
       life: 0.45,
       ring: true,
       flash: 'rgba(255,230,160,0.8)',
@@ -869,7 +883,7 @@ export const BURNING_SKINS: readonly SkinDef[] = [
   DRAGON_SCALE,
   FLICKER_WICK,
   SPARKLER,
-  FIRE_PINWHEEL,
+  FIRE_HOOP,
   HEARTH_SPRITE,
   SOLAR_FLARE,
   BLUECORE_BLAZE,

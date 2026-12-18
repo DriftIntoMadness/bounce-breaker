@@ -83,7 +83,7 @@ const CANNONBALL = rim([
   '.rbhhhbbbbr.',
   'rbbhhbbbbbbr',
   'rbbbbbbbbbmr',
-  'rlllllllllmr',
+  'rhhhhhhhhhmr',
   'rbbbbbbbbmmr',
   '.rbbbbbbmmr.',
   '.rbbbbmmmmr.',
@@ -98,8 +98,8 @@ const RIVETS = rim([
   '.rbbobbobbr.',
   '.rbbdbbdbbr.',
   'rbobccccbobr',
-  'rbdbcsscbbdr',
-  'rbbbcsscbbbr',
+  'rbdbcddcbbdr',
+  'rbbbcddcbbbr',
   'rbobccccbobr',
   '.rdbbbbbbdr.',
   '.rbbobbobbr.',
@@ -158,11 +158,11 @@ const COAL = rim([
   '.raaagbbbbr.',
   'raaaacbbgbbr',
   'rccccccbbbbr',
-  'rcccccccdddr',
-  'rcgcccddddgr',
-  '.rccccddddr.',
-  '.reeccddddr.',
-  '..rreeddrr..',
+  'rcccccccbbbr',
+  'rcgcccbbbbgr',
+  '.rccccbbbbr.',
+  '.raaccbbbbr.',
+  '..rraabbrr..',
   '....rrrr....',
 ]);
 
@@ -377,40 +377,40 @@ function moonPhase(edge: number): string[] {
 
 // ================================================================== EPIC
 
-/** 18. Storm hammer: dark iron, flickering lightning veins. */
+/** 18. Storm hammer: a riveted hammer head (plate caps, dark seams), a lightning bolt running through it that flickers. */
 const STORM_A = rim([
   '....rrrr....',
-  '..rrbbbbrr..',
-  '.rbbbbywbbr.',
-  '.rbbbywbbbr.',
+  '..rrpppprr..',
+  '.rpoppywpor.',
+  '.rdddywdddr.',
   'rbbbywbbbbbr',
   'rbbywwwybbbr',
   'rbbbbbwybbbr',
   'rbbbbwybbbbr',
-  '.rbbwybbbbr.',
-  '.rbbybbbbbr.',
-  '..rrbbbbrr..',
+  '.rddwyddddr.',
+  '.rpoyppppor.',
+  '..rrpppprr..',
   '....rrrr....',
 ]);
 const STORM_B = rim([
   '....rrrr....',
-  '..rrbbbbrr..',
-  '.rbbbbywbbr.',
-  '.rbbbywbbbr.',
+  '..rrpppprr..',
+  '.rpoppywpor.',
+  '.rdddywdddr.',
   'rbybywbbbbbr',
   'rbbywwwybbbr',
   'rbbbbbwyybbr',
   'rbbbbwybbybr',
-  '.rbbwybbbbr.',
-  '.rbbybbbbbr.',
-  '..rrybbbrr..',
+  '.rddwyddddr.',
+  '.rpoyppppor.',
+  '..rryppprr..',
   '....rrrr....',
 ]);
 const STORM_C = recolour(STORM_A, { w: 'y', y: 'Y' });
 
 /**
- * 19. Event horizon (16 × 16): a dark iron well with a violet-rimmed core and
- * a thin tilted accretion disc crossing it (the back half hidden behind the
+ * 19. Event horizon (16 × 16): a banded dark iron well with a violet-rimmed core
+ * and a thin two-tone tilted accretion disc crossing it (the back half hidden behind the
  * core). A white-hot spot travels round the disc (a quarter turn per frame) and
  * the core flares on one frame.
  */
@@ -425,12 +425,16 @@ function horizon(phase: number, flare: boolean): string[] {
     const B = 2.1;
     const e = Math.sqrt((u / A) * (u / A) + (v / B) * (v / B));
     const core = r < 2.4;
-    if (Math.abs(e - 1) < 0.2 && !(core && v < 0)) {
+    if (Math.abs(e - 1) < 0.24 && !(core && v < 0)) {
       const d = Math.abs(wrap(Math.atan2(v / B, u / A) - phase + Math.PI, TAU) - Math.PI);
-      return d < 0.45 ? 'w' : d < 1.0 ? 'p' : 'v';
+      if (d < 0.45) return 'w';
+      if (d < 1.0) return 'p';
+      return e < 1 ? 'i' : 'v';
     }
     if (core) return flare && r < 1.5 ? 'f' : r > 1.9 ? 'u' : 'k';
-    return r > 6.4 ? 'm' : 'd';
+    if (r > 6.4) return 'm';
+    // Banded dark iron, the bands parallel to the disc.
+    return wrap(Math.floor(v / 1.7), 2) === 0 ? 'd' : 'n';
   });
 }
 
@@ -474,7 +478,7 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: CANNONBALL,
-      palette: { ...RIM, b: '#4c4a47', m: '#3d3b39', l: '#86827b', h: '#a8a49c', w: '#f2efe8' },
+      palette: { ...RIM, b: '#4c4a47', m: '#3d3b39', h: '#a09c94', w: '#f2efe8' },
       lod: { fill: '#4c4a47', rim: RIM_LOD },
     },
     trail: { kind: 'plain', colors: ['rgba(200,196,188,0.22)', 'rgba(226,222,214,0.4)'] },
@@ -487,7 +491,7 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: RIVETS,
-      palette: { ...RIM, b: '#5c5047', c: '#4a4039', s: '#3d3530', o: '#f0e2cc', d: '#3a322d' },
+      palette: { ...RIM, b: '#5c5047', c: '#4a4039', o: '#f0e2cc', d: '#3a322d' },
       lod: { fill: '#5c5047', rim: RIM_LOD },
     },
     trail: { kind: 'plain', colors: ['rgba(214,196,176,0.24)', 'rgba(240,226,204,0.42)'] },
@@ -539,7 +543,7 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: COAL,
-      palette: { r: '#d8d6d2', q: '#a3a19d', a: '#4a474d', b: '#38363b', c: '#333136', d: '#3d3a40', e: '#444147', g: '#ffffff' },
+      palette: { r: '#d8d6d2', q: '#a3a19d', a: '#4a474d', b: '#3b393e', c: '#333136', g: '#ffffff' },
       lod: { fill: '#343236', rim: '#d8d6d2' },
     },
     trail: { kind: 'plain', colors: ['rgba(90,88,94,0.4)', 'rgba(200,198,206,0.35)'] },
@@ -650,10 +654,10 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: cog(0),
-      palette: { g: '#6f6a62', b: '#3a3733', h: '#d4ad62', k: '#2e2b27', a: '#e8bc5e', t: '#bdb6aa' },
+      palette: { g: '#56524c', b: '#3a3734', h: '#b8955a', k: '#2a2724', a: '#7c6849', t: '#6e6961' },
       anim: { frames: [cog(COG_STEP), cog(COG_STEP * 2), cog(COG_STEP * 3)], fps: 8 },
       outline: '#efe9dc',
-      lod: { fill: '#6e6960', rim: '#efe9dc' },
+      lod: { fill: '#3e3b37', rim: '#f6f2e8' },
     },
     trail: { kind: 'dots', colors: ['#bdb8ae', '#d4ad62'], count: 5, width: 0.5 },
     effects: {
@@ -671,7 +675,7 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
       palette: { ...RIM, b: '#5e5a53', k: '#38352f', s: '#45413b', a: '#ffb43a' },
       anim: { frames: [GOLEM_OPEN, GOLEM_OPEN, GOLEM_SHUT], fps: 4 },
       outline: '#ece6d8',
-      lod: { fill: '#5e5a53', rim: '#ece6d8' },
+      lod: { fill: '#45413c', rim: '#f4f0e6' },
     },
     trail: { kind: 'dots', colors: ['#8a847c', '#5e5953', '#a8a199'], count: 4, width: 0.55 },
     effects: {
@@ -689,7 +693,7 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
       palette: { ...RIM, r: '#f0e6d6', b: '#5a5650', m: '#48453f', h: '#ffc44a', H: '#fff2b8', L: '#d89a30' },
       anim: { frames: [FORGE_B, FORGE_A, FORGE_C], fps: 5 },
       outline: '#fff4e0',
-      lod: { fill: '#5a5650', rim: '#fff4e0' },
+      lod: { fill: '#46433e', rim: '#fff8ec' },
     },
     trail: { kind: 'ribbon', colors: ['rgba(255,196,90,0.2)', 'rgba(255,236,180,0.4)'], wave: 3, width: 0.8 },
     effects: {
@@ -723,17 +727,17 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: STORM_A,
-      palette: { ...RIM, r: '#f4f0dc', b: '#3c3b38', y: '#ffe45c', w: '#ffffff', Y: '#9c8a3c' },
+      palette: { ...RIM, r: '#f4f0dc', b: '#3c3b38', p: '#57544e', d: '#363431', o: '#d2cec4', y: '#ffe45c', w: '#ffffff', Y: '#9c8a3c' },
       anim: { frames: [STORM_C, STORM_B, STORM_C], fps: 9 },
       outline: '#fffbe6',
-      glow: { color: 'rgba(255,236,140,0.62)', radius: 0.75, pulse: 3 },
-      lod: { fill: '#3c3b38', rim: '#fffbe6' },
+      glow: { color: 'rgba(255,236,140,0.6)', radius: 1.1, pulse: 3 },
+      lod: { fill: '#383734', rim: '#fffdf2' },
     },
-    trail: { kind: 'zigzag', colors: ['rgba(255,246,190,0.9)', 'rgba(255,220,90,0.3)'], wave: 5, width: 0.9 },
+    trail: { kind: 'zigzag', colors: ['rgba(255,246,190,0.95)', 'rgba(255,220,90,0.32)'], wave: 5, width: 1.6, length: 1.7 },
     effects: {
-      bounce: { shape: 'bolt', colors: ['#ffffff', '#ffe45c'], count: 6, speed: 7, size: 0.3, life: 0.3 },
+      bounce: { shape: 'bolt', colors: ['#ffffff', '#ffe45c'], count: 7, speed: 7, size: 0.38, life: 0.38 },
       aura: { kind: 'flicker', colors: ['#fff6b0', '#ffffff', '#ffd84a'], count: 5, size: 0.35, speed: 12 },
-      ambient: { shape: 'bolt', colors: ['#fff6b0', '#ffe45c'], rate: 3, size: 0.3, speed: 1.2, life: 0.35, spread: 0.6 },
+      ambient: { shape: 'bolt', colors: ['#fff6b0', '#ffe45c', '#ffffff'], rate: 6, size: 0.36, speed: 1.2, life: 0.45, spread: 0.6 },
       breakTint: { colors: ['#fff6c0', '#ffe45c'], count: 3, shape: 'spark' },
     },
   },
@@ -745,17 +749,17 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
     body: {
       kind: 'pixels',
       rows: horizon(0, false),
-      palette: { m: '#3a3740', d: '#34313a', k: '#2a2730', u: '#6a4fb0', v: '#9a78f0', p: '#d2c0ff', w: '#ffffff', f: '#f0e6ff' },
+      palette: { m: '#3d3a44', d: '#34313a', n: '#403c48', k: '#2a2730', u: '#6a4fb0', v: '#8a66e8', i: '#b59cff', p: '#e0d2ff', w: '#ffffff', f: '#f0e6ff' },
       anim: { frames: [horizon(TAU / 4, false), horizon(TAU / 2, true), horizon((TAU * 3) / 4, false)], fps: 6 },
       outline: '#e8dcff',
-      glow: { color: 'rgba(160,110,255,0.62)', radius: 0.9, pulse: 1.2 },
+      glow: { color: 'rgba(160,110,255,0.6)', radius: 1.15, pulse: 1.2 },
       lod: { fill: '#36343c', rim: '#d6c8ff' },
     },
-    trail: { kind: 'glow', colors: ['rgba(140,100,230,0.16)', 'rgba(200,175,255,0.32)', 'rgba(255,250,255,0.6)'], width: 1 },
+    trail: { kind: 'glow', colors: ['rgba(140,100,230,0.2)', 'rgba(200,175,255,0.38)', 'rgba(255,250,255,0.7)'], width: 1.6, length: 1.7 },
     effects: {
-      bounce: { shape: 'ring', colors: ['#e8dcff', '#b89cff'], count: 5, speed: 4, size: 0.3, life: 0.4 },
-      aura: { kind: 'pulseRing', color: 'rgba(190,160,255,0.55)', size: 2, speed: 0.9, width: 0.07 },
-      ambient: { shape: 'dot', colors: ['#d6c4ff', '#9e8cc0', '#ffffff'], rate: 5, size: 0.18, speed: 0.4, life: 1, spread: 1 },
+      bounce: { shape: 'ring', colors: ['#ffffff', '#e8dcff', '#b89cff'], count: 7, speed: 5, size: 0.36, life: 0.45 },
+      aura: { kind: 'pulseRing', color: 'rgba(190,160,255,0.65)', size: 2.4, speed: 0.9, width: 0.1 },
+      ambient: { shape: 'diamond', colors: ['#d6c4ff', '#b89cff', '#ffffff'], rate: 6, size: 0.3, speed: 0.5, life: 1.1, spread: 1 },
       breakTint: { colors: ['#cdb8ff', '#8a8494'], count: 3, shape: 'diamond' },
     },
   },
@@ -771,12 +775,13 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
       palette: { r: '#fff4d6', q: '#ffb468', b: '#433b37', c: '#5a504a', k: '#352e2b', o: '#ff7a1a', y: '#ffd24a', w: '#fff8e0' },
       anim: { frames: [WORLD_B, WORLD_A, WORLD_C], fps: 6 },
       outline: '#fff8e6',
-      glow: { color: 'rgba(255,160,80,0.22)', radius: 0.4, pulse: 1.6 },
+      glow: { color: 'rgba(255,176,96,0.3)', radius: 0.85, pulse: 1.6 },
       lod: { fill: '#433b37', rim: '#fff4d6' },
     },
-    trail: { kind: 'comet', colors: ['rgba(255,140,60,0.1)', 'rgba(255,196,100,0.4)', 'rgba(255,250,230,0.9)', '#ffd24a'], width: 0.9, length: 1.4 },
+    trail: { kind: 'comet', colors: ['rgba(255,150,70,0.1)', 'rgba(255,200,110,0.42)', 'rgba(255,250,230,0.92)', '#ffd24a'], width: 1.3, length: 1.7 },
     effects: {
-      bounce: { shape: 'square', colors: ['#ffd24a', '#ff7a1a', '#6a605a'], count: 6, speed: 7, size: 0.25, life: 0.4, gravity: 12 },
+      bounce: { shape: 'square', colors: ['#ffd24a', '#ff7a1a', '#8a807a'], count: 8, speed: 7, size: 0.28, life: 0.42, gravity: 12 },
+      aura: { kind: 'rays', color: 'rgba(255,206,120,0.42)', count: 8, size: 1.5, speed: 0.3 },
       ambient: { shape: 'ember', colors: ['#ffd24a', '#ff8a2a', '#fff4d6'], rate: 3, size: 0.25, speed: 0.7, life: 0.6, gravity: -1.2, spread: 0.5 },
       breakTint: { colors: ['#ffb468', '#6a605a'], count: 3, shape: 'square' },
       orbit: {
@@ -791,7 +796,7 @@ export const HEAVY_SKINS: readonly SkinDef[] = [
         tilt: 0.5,
         smear: true,
       },
-      breakBurst: { shape: 'square', colors: ['#7a706a', '#ff8a2a', '#ffd24a'], count: 10, speed: 9, size: 0.3, life: 0.45, gravity: 10, ring: true, flash: 'rgba(255,210,140,0.8)' },
+      breakBurst: { shape: 'square', colors: ['#8a807a', '#ff8a2a', '#ffd24a'], count: 12, speed: 9, size: 0.3, life: 0.45, gravity: 10, ring: true, flash: 'rgba(255,210,140,0.8)' },
       spawn: { kind: 'pillar', colors: ['#fff4d6', '#ff8a2a'], duration: 0.6, count: 14 },
     },
   },

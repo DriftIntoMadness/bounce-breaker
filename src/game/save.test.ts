@@ -48,7 +48,7 @@ function playedGame(): Game {
   for (let i = 0; i < 3; i++) g.summon();
   g.select('heavy');
   g.summon();
-  for (let i = 0; i < 1200; i++) g.step();
+  for (let i = 0; i < 300; i++) g.step();
   return g;
 }
 

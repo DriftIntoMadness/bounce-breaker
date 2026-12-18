@@ -12,8 +12,8 @@
 export const STEP_HZ = 120;
 /** Max distance (cells) a ball moves in one sub-step. Prevents tunnelling. */
 export const MAX_SUBSTEP_CELLS = 0.25;
-/** Basic ball speed, cells per game second, before upgrades. */
-export const BALL_SPEED = 8;
+/** Basic ball speed, cells per game second, before upgrades (phase 3: 8 → 9.6, owner: all balls 20% faster). */
+export const BALL_SPEED = 9.6;
 /** Basic ball collision box half-size, cells (drawn as a circle of diameter 0.5). */
 export const BASIC_HALF_SIZE = 0.25;
 /** Heavy ball collision box half-size, cells (drawn diameter 0.7). */
@@ -21,7 +21,9 @@ export const HEAVY_HALF_SIZE = 0.35;
 /** Heavy speed relative to basic. */
 export const HEAVY_SPEED_MULT = 0.75;
 /** Heavy damage = floor(Power × this × (1 + HEAVY_IMPACT_PER_LEVEL × Heavy Impact level)). */
-export const HEAVY_DAMAGE_MULT = 1.5;
+export const HEAVY_DAMAGE_MULT = 3.5;
+/** Heavy ball HP lost per bounce (Basic loses 1): hits hard, wears out fast (phase 3, owner). */
+export const HEAVY_WEAR_MULT = 2;
 
 // ---------------------------------------------------------------- directions
 
@@ -63,7 +65,7 @@ export const EXTRA_BALL_PER_LEVEL = 1;
 export const BASIC_BALL_BASE = 3;
 export const BASIC_BALL_GROWTH = 1.25;
 /** Heavy price per run = max(1, round(BASE × GROWTH^(heavy bought this run) × discount)). */
-export const HEAVY_BALL_BASE = 30;
+export const HEAVY_BALL_BASE = 40;
 export const HEAVY_BALL_GROWTH = 1.35;
 /**
  * Ball prices scale with the tier (phase 2d): × (budget(T) / budget(1))^this for T ≥ 1 (× 1 on tier 0).
@@ -89,9 +91,9 @@ export const COINS_PER_DAMAGE = 1;
 /** Break bonus = max HP × this (before the coin multiplier). */
 export const BREAK_BONUS_MULT = 1;
 /** Win bonus = this × total max HP at that tier (before the coin multiplier). */
-export const CLEAR_BONUS_FRACTION = 0.5;
+export const CLEAR_BONUS_FRACTION = 0.35;
 /** Tier 0 (tutorial) win bonus fraction. */
-export const TUTORIAL_CLEAR_BONUS_FRACTION = 8;
+export const TUTORIAL_CLEAR_BONUS_FRACTION = 6;
 
 // ---------------------------------------------------------------- tiers and maps (phase 2c)
 
@@ -121,7 +123,7 @@ export const MAX_TIER = 1000;
 /** Tiers per map (phase 2d: "Level L - <map> - Tier 1/2/3"). */
 export const TIERS_PER_MAP = 3;
 /** Total HP of tier 1. */
-export const TIER_HP_BASE = 600;
+export const TIER_HP_BASE = 800;
 /** HP growth per tier up to TIER_HP_LATE_FROM. */
 export const TIER_HP_GROWTH = 2.0;
 /** Tier after which the late growth applies. */
@@ -133,7 +135,7 @@ export const MAP_FINAL_TIER_HP_MULT = 1.0;
 /** First level with a real boss (level 4 = tiers 10–12: the first wall at tier 12). */
 export const BOSS_FROM_LEVEL = 4;
 /** Boss HP multiplier at BOSS_FROM_LEVEL. */
-export const BOSS_HP_PEAK = 6;
+export const BOSS_HP_PEAK = 4;
 /** The boss extra (PEAK − MAP_FINAL_TIER_HP_MULT) is multiplied by this per level after BOSS_FROM_LEVEL. */
 export const BOSS_HP_DECAY = 0.75;
 
@@ -141,8 +143,6 @@ export const BOSS_HP_DECAY = 0.75;
 
 /** Game seconds of the "Out of balls!" banner. */
 export const OUT_OF_BALLS_BANNER_S = 1.5;
-/** Game seconds to launch a ready Bomb when out of balls. */
-export const LAST_BOMB_GRACE_S = 5;
 /** Sim only: real seconds added per run for summary and tree. */
 export const SIM_RUN_OVERHEAD_S = 4;
 
@@ -217,6 +217,8 @@ export const BOMB_RADIUS_BASE = 1.6;
 export const BLAST_RADIUS_PER_LEVEL = 0.4;
 /** Game seconds of recharge after an explosion or fizzle (Recharge level 0). */
 export const BOMB_COOLDOWN_S = 20;
+/** @deprecated Phase 3: the Bomb fires automatically, so there is no last-bomb grace. Kept only until the e2e specs stop importing it. */
+export const LAST_BOMB_GRACE_S = 5;
 /** Recharge time at the Recharge node's max level; linear in between (phase 2d). */
 export const BOMB_COOLDOWN_MIN_S = 5;
 /** Game seconds a bomb may fly without touching a pixel. */
@@ -244,7 +246,7 @@ export const SPEED_PER_LEVEL = 0.1;
 /** Damage = this^Power level (a float, never floored). */
 export const POWER_MULT_PER_LEVEL = 1.18;
 /** Heavy damage factor gained per Heavy Impact level (additive). */
-export const HEAVY_IMPACT_PER_LEVEL = 0.1;
+export const HEAVY_IMPACT_PER_LEVEL = 0.12;
 /** Coin multiplier = this^Coin Value level. */
 export const COIN_VALUE_MULT_PER_LEVEL = 1.08;
 /** Ball price factor per Cheaper Balls level (multiplicative: this^level). */

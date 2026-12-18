@@ -6,7 +6,6 @@ import {
   CLEAR_BONUS_FRACTION,
   COLLAPSE_RATE,
   HP_EPSILON,
-  LAST_BOMB_GRACE_S,
   MAX_BALLS,
   MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
@@ -28,6 +27,7 @@ import {
   CLS_BASIC,
   CLS_HEAVY,
   HALF_SIZE,
+  WEAR_MULT,
   makeHitResult,
   pixelCoins,
   resolveHit,
@@ -84,7 +84,10 @@ export interface RunState {
   won: boolean;
   /** Progress % at run end. */
   endProgress: number;
-  /** Seconds left of the "Last bomb!" grace, or null. */
+  /**
+   * @deprecated Always null since phase 3 (the bomb auto-fires, so there is no
+   * "Last bomb!" grace). Kept so old code and saves still type-check/load.
+   */
   lastBombGrace: number | null;
   /** True when no living balls but a ball is affordable (Summon pulses). */
   summonPulse: boolean;
@@ -285,8 +288,6 @@ export class Game implements HitSink {
   private readonly boards = new Map<string, Board>();
   private readonly dir = makeDirection();
   private readonly hit = makeHitResult();
-  /** Real seconds left of the last-bomb grace; −1 = not running. */
-  private graceLeft = -1;
   /** Cached tierPriceScale(priceScaleTier) (recomputed when the tier changes). */
   private priceScale = 1;
   private priceScaleTier = 0;
@@ -335,6 +336,7 @@ export class Game implements HitSink {
       half: Float64Array.from(HALF_SIZE),
       plows: Uint8Array.from([0, 1]),
       wear: 1,
+      wearMult: Float64Array.from(WEAR_MULT),
     };
     this.reset();
   }
@@ -425,7 +427,6 @@ export class Game implements HitSink {
     r.summonPulse = false;
     r.launched = false;
     r.realSince = 0;
-    this.graceLeft = -1;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
     this.hintDone = false;
@@ -499,7 +500,6 @@ export class Game implements HitSink {
     }
     r.lastBombGrace = null;
     r.summonPulse = false;
-    this.graceLeft = -1;
     this.balls.clear();
     this.owned.fill(0);
     this.syncAlive();
@@ -522,7 +522,6 @@ export class Game implements HitSink {
     this.run.won = false;
     this.run.endProgress = this.progress;
     this.run.lastBombGrace = null;
-    this.graceLeft = -1;
     this.runPhase = 'fail-banner';
     this.bannerStepsLeft = FAIL_BANNER_STEPS;
   }
@@ -565,22 +564,16 @@ export class Game implements HitSink {
     r.summonPulse = noBalls && affordable;
     if (this.board.collapsing || this.board.pixelsLeft === 0) {
       r.lastBombGrace = null;
-      this.graceLeft = -1;
       return;
     }
     const out = noBalls && !affordable && !this.bomb.active;
     if (!out) {
       r.lastBombGrace = null;
-      this.graceLeft = -1;
       return;
     }
     if (this.bombState === 'ready') {
-      // Real seconds: at ×3 / ×5 auto speed the grace still lasts LAST_BOMB_GRACE_S on the clock.
-      if (this.graceLeft < 0) this.graceLeft = LAST_BOMB_GRACE_S;
-      else this.graceLeft -= STEP_S / this.autoSpeed;
-      if (this.graceLeft < 1e-9) this.graceLeft = 0;
-      r.lastBombGrace = this.graceLeft;
-      if (this.graceLeft <= 0) this.startFail();
+      // Auto-fire (phase 3): a ready bomb always flies before the run can fail.
+      this.launchBomb();
       return;
     }
     this.startFail();
@@ -711,6 +704,8 @@ export class Game implements HitSink {
       bomb.cooldown -= STEP_S;
       if (bomb.cooldown < 1e-9) bomb.cooldown = 0;
     }
+    // Auto-fire (phase 3, owner): the bomb launches by itself as soon as it is ready, once the run's first ball is out.
+    if (this.runPhase === 'playing' && this.run.launched && this.bombState === 'ready') this.launchBomb();
     if (this.board.collapsing) this.collapseStep();
     // The clear (set inside the hits above) wins over the out-of-balls check.
     if (this.runPhase === 'playing') {
@@ -820,7 +815,6 @@ export class Game implements HitSink {
     r.endProgress = 100;
     r.lastBombGrace = null;
     r.summonPulse = false;
-    this.graceLeft = -1;
     this.runPhase = 'won-banner';
     this.bannerTier = this.tier;
     this.bannerStepsLeft = WIN_BANNER_STEPS;
@@ -911,7 +905,6 @@ export class Game implements HitSink {
     this.bomb.launch(board.startX, board.startY, this.dir);
     this.stats.bombsLaunched++;
     this.run.lastBombGrace = null;
-    this.graceLeft = -1;
     return 'launched';
   }
 

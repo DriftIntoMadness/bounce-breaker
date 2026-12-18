@@ -20,7 +20,7 @@ The loop is a series of **runs**. A run = one attempt at the current tier: one f
 
 - Physics runs in grid units (1 unit = 1 cell), never in screen pixels. Rendering converts to pixels. Resizing, rotating or zooming never changes the physics state.
 - Fixed timestep at 120 Hz. Sub-steps so a ball never moves more than 0.25 cell per sub-step: no tunnelling at any speed.
-- A ball moves in a straight line at a constant speed. No friction, no gravity, no slowdown, no random wobble.
+- A ball moves in a straight line at a constant speed: 9.6 cells/s for Basic before upgrades (phase 3: +20% for every class, owner), Heavy 0.75× that. No friction, no gravity, no slowdown, no random wobble.
 - For collisions a ball is an axis-aligned square (half-size 0.25 cell for the basic ball). It is drawn as a circle. Because the walls are all horizontal or vertical, this makes every bounce an exact mirror: hitting a vertical wall flips the horizontal velocity, hitting a horizontal wall flips the vertical velocity. Angle in = angle out.
 - Corners: if moving on both axes would collide but neither axis alone does (the ball hits a corner exactly), both velocity components flip and the ball goes straight back the way it came.
 - Every solid cell that blocks a move is hit once by that contact. A ball is always pushed back out of contact, so one contact can never hit twice.
@@ -67,7 +67,7 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 - **Buying**: the big **Summon** button buys one ball of the selected class with coins; holding it repeats (after 0.4 s, every 0.15 s). The ball spawns at the centre of the start cell. Every run starts with 1 free basic ball (more with Extra Ball).
 - **Summon direction**: toward where most of the unbroken picture is. The area around the start cell is split into 16 direction sectors; summons cycle through the (up to 3) fullest sectors, each with a small golden-ratio offset, then the 10° clamp. Deterministic, no randomness.
 - **Price** (per run): the k-th paid basic ball of a run costs 3 × 1.25^(k−1) coins × Cheaper Balls discount × the tier factor (total HP of tier T / total HP of tier 1)^0.6 (bosses included); Heavy: 30 × 1.35^k × the same factors. Prices reset every run, the coins do not.
-- **Wear (ball HP)**: every bounce costs 1 ball HP: off the frame or off pixels (a contact counts once however many cells it hits; a Heavy plowing through a pixel also counts). Ball HP = 60 bounces, +5% per Toughness level (max 90). At 0 the ball breaks (shrinking ring, crack sound). Balls look more worn in 4 stages (darker, then a red rim at 25% or less). Why every bounce: it is the simplest rule to see, and a ball bouncing in empty space would otherwise keep a lost run alive forever.
+- **Wear (ball HP)**: every bounce costs 1 ball HP (a Heavy loses 2, `HEAVY_WEAR_MULT`): off the frame or off pixels (a contact counts once however many cells it hits; a Heavy plowing through a pixel also counts). Ball HP = 60 bounces, +5% per Toughness level (max 90). At 0 the ball breaks (shrinking ring, crack sound). Balls look more worn in 4 stages (darker, then a red rim at 25% or less). Why every bounce: it is the simplest rule to see, and a ball bouncing in empty space would otherwise keep a lost run alive forever.
 - **Can't afford**: Summon shows "Need <price>" above the button.
 - **Maximum**: 300 living balls, for performance on phones.
 - **"Stronger each"**: all balls of one class share the same stats, set by the tree when the run starts.
@@ -77,7 +77,7 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 | Class | Idea | Phase |
 |---|---|---|
 | Basic | White ball. Power damage, normal speed. | 2 (first build) |
-| Heavy | Bigger, darker, 25% slower, 1.5× damage. **Plows through**: if its hit breaks the pixel, it keeps going straight instead of bouncing. Carves long straight tunnels. | 2 (first build) |
+| Heavy | Bigger, darker, 25% slower, 3.5× damage, **wears 2× as fast** (2 ball HP per bounce: hits hard, dies fast; phase 3, owner). **Plows through**: if its hit breaks the pixel, it keeps going straight instead of bouncing. Carves long straight tunnels. | 2 (first build) |
 | Explosive | Every hit also deals 50% damage to the 8 neighbouring pixels. (The owner's "explosive dot" became the Bomb skill below instead; this ball class may never be needed.) | later, maybe |
 | Bouncy | Small and fast (1.6× speed). Each frame bounce stores +1 damage charge (up to 10); the next pixel hit spends all charges. Rewards open, late-picture space. | later |
 | Splitter | 10% chance on a break to spawn a mini-ball that lives 5 seconds (does not count toward the max). Chain reactions. | later |
@@ -89,10 +89,10 @@ Why Heavy first: one small rule (skip the bounce when the hit breaks the pixel),
 ## Bomb (active skill, phase 2b)
 
 - Unlocked on the tree (Bomb node, after Power 1). A **Bomb** button appears next to Summon. It is not a ball: it costs nothing per use, never wears out and does not count toward the 300 maximum.
-- Tap it when ready: one orange explosive dot flies from the start cell in the Summon direction. It bounces off the frame like a ball, and on its first contact with any pixel it explodes: every pixel whose centre is within the blast radius (1.6 cells at first) takes bomb damage (basic damage × 5, more with Blast Power), coins as normal. The dot is then gone for good.
+- It fires by itself every time it is ready (phase 3, owner 2026-12-18), once the run's first ball is out: one orange explosive dot flies from the start cell in the Summon direction. It bounces off the frame like a ball, and on its first contact with any pixel it explodes: every pixel whose centre is within the blast radius (1.6 cells at first) takes bomb damage (basic damage × 5, more with Blast Power), coins as normal. The dot is then gone for good.
 - The button then recharges: 20 s of game time at first, down to 5 s at Recharge max (linear), (shown as a fill bar and seconds left). One bomb at a time. A bomb that touches no pixel within 8 s fizzles and the recharge starts.
 - Upgrades: Blast Power (+25% bomb damage), Blast Radius (+0.4 cells, up to 3.6), Recharge (20 s → 5 s over its 8 levels).
-- The Bomb is ready at the start of every run. It is also a last chance: if you run out of balls and coins while the Bomb is ready, you get 5 seconds to launch it ("Last bomb!"); its coins may buy another ball.
+- The Bomb is ready at the start of every run. It is also a last chance: if you run out of balls and coins while the Bomb is ready, it fires at once (no "Last bomb!" grace any more); the run fails only when no bomb is flying and it is recharging. Its coins may buy another ball.
 - Why: an active "press it when ready" moment between summons, a big visible chunk blown out of the picture (a wow every 20 s, every 5 s late), and something to come back to on a short session. It is usually one of the first purchases after the tutorial.
 
 ## Skill tree
@@ -120,7 +120,7 @@ Starting values (phase 2c spec; tuned in `src/config/balance.ts`):
 | Blast Radius | blast radius +0.4 cells | 1,500 | 5 | 5 | Blast Power 1 |
 | Recharge | bomb recharge 20 s → 5 s (linear) | 1,000 | 4 | 8 | Bomb |
 | Heavy Balls | unlocks the Heavy class | 800 | – | 1 | Power 3 |
-| Heavy Impact | Heavy damage +10% | 3,000 | 1.6 | 20 | Heavy Balls |
+| Heavy Impact | Heavy damage +12% | 3,000 | 1.6 | 20 | Heavy Balls |
 
 Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.3) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Heavy Balls comes early (about tier 3–4) so tiers 4–6 have no pre-Heavy hump.
 

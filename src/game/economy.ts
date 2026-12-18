@@ -8,6 +8,7 @@ import {
   HEAVY_BALL_BASE,
   HEAVY_BALL_GROWTH,
   HEAVY_HALF_SIZE,
+  HEAVY_WEAR_MULT,
   HP_EPSILON,
 } from '../config/balance';
 
@@ -19,6 +20,8 @@ export const CLASS_COUNT = 2;
 export const CLASS_NAMES: readonly BallClass[] = ['basic', 'heavy'];
 /** Collision box half-size per class id. */
 export const HALF_SIZE: readonly number[] = [BASIC_HALF_SIZE, HEAVY_HALF_SIZE];
+/** Ball HP lost per bounce, by class id (Basic 1, Heavy HEAVY_WEAR_MULT). */
+export const WEAR_MULT: readonly number[] = [1, HEAVY_WEAR_MULT];
 
 export function classId(cls: BallClass): number {
   return cls === 'heavy' ? CLS_HEAVY : CLS_BASIC;

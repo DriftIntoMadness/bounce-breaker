@@ -8,6 +8,8 @@ Source of truth for *what*: GAME_DESIGN.md "Feel and juice (phase 3)". This file
 - Vibration only on big moments: bomb explosion, a ball breaking (wear), combo milestones, picture clear. Never per pixel.
 - Screen shake: **punchy**, strongest on Bomb explosions and picture clears; small on ordinary breaks (rate-limited so 300 balls don't make it constant). Off switch in Settings.
 - All balls move 20% faster by default. Heavy does more damage but is destroyed (wears out) faster.
+- "Add a loading bar (screen counter) to show when the next speed up will happen." → thin HUD bar + "×3 in 42s" / "×5 in 18s", hidden before the first ball and after ×5 (screens engineer).
+- "Make the bomb automatically fire every time it's ready." → auto-launch in game.step() while playing (designer, src/game); the "Last bomb!" grace goes away; the Bomb button becomes a recharge meter (screens engineer).
 
 ## Shared rules
 

@@ -27,8 +27,10 @@ export interface ClassStats {
   half: Float64Array;
   /** 1 = plows through pixels it breaks (Heavy). */
   plows: Uint8Array;
-  /** Ball HP lost per blocked sub-step (1, or 0 when balls do not wear: tutorial, ?wear=0). */
+  /** Ball HP lost per blocked sub-step before the class factor (1, or 0 when balls do not wear: ?wear=0). */
   wear: number;
+  /** Per-class wear factor (Basic 1, Heavy HEAVY_WEAR_MULT): HP lost per blocked sub-step = wear × this. */
+  wearMult: Float64Array;
 }
 
 // Scratch state for one sub-step (module-level so nothing allocates).
@@ -109,8 +111,8 @@ export function stepBalls(pool: BallPool, board: Board, stats: ClassStats, sink:
         continue;
       }
       damaged = false;
-      // Wear: every blocked sub-step (bounce on any axis, corner, or a heavy plow) costs exactly 1.
-      const hpLeft = pool.hp[b]! - stats.wear;
+      // Wear: every blocked sub-step (bounce on any axis, corner, or a heavy plow) costs wear × the class factor.
+      const hpLeft = pool.hp[b]! - stats.wear * stats.wearMult[cls]!;
       pool.hp[b] = hpLeft;
       const bx = board.overlapsSolid(nx, y, h);
       const by = board.overlapsSolid(x, ny, h);

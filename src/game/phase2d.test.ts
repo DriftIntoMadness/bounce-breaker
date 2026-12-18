@@ -1,6 +1,6 @@
 // Phase 2d rules (docs/specs/phase2d-feedback.md): one coin balance, coin pop-ups, auto speed-up.
 import { describe, expect, it } from 'vitest';
-import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, LAST_BOMB_GRACE_S, STEP_HZ } from '../config/balance';
+import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, STEP_HZ } from '../config/balance';
 import { ballPrice, CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
 import { budget, tierPriceScale } from './tiers';
 import { COIN_FX_CAPACITY, Game } from './game';
@@ -225,7 +225,7 @@ describe('auto speed-up (section 4)', () => {
     expect(g.run.realSince).toBe(t);
   });
 
-  it('the last-bomb grace lasts LAST_BOMB_GRACE_S real seconds at the top auto speed', () => {
+  it('out of balls at the top auto speed with a ready bomb: it auto-fires at once (no grace), the run fails only after it is gone', () => {
     const g = blockGame(1, 1e9);
     g.tree[NODE_POWER] = 1;
     g.tree[NODE_BOMB_UNLOCK] = 1;
@@ -238,18 +238,20 @@ describe('auto speed-up (section 4)', () => {
     g.coins = 0;
     g.run.realSince = s2.at + 1;
     expect(g.autoSpeed).toBe(s2.speed);
-    expect(g.bombState).toBe('ready');
-    const gameSteps = LAST_BOMB_GRACE_S * s2.speed * STEP_HZ;
-    for (let k = 0; k < gameSteps - s2.speed * STEP_HZ; k++) g.step();
+    // The summon already launched the run, so the ready bomb flew on the first step after it.
+    g.step();
     expect(g.runPhase).toBe('playing');
-    expect(g.run.lastBombGrace!).toBeGreaterThan(0.9);
+    expect(g.bomb.active || g.bombState === 'cooling').toBe(true);
+    expect(g.run.lastBombGrace).toBeNull();
     let n = 0;
-    while (g.runPhase === 'playing' && n < gameSteps) {
+    while (g.bomb.active && n < 100000) {
+      expect(g.runPhase).toBe('playing');
       g.step();
       n++;
     }
+    g.coins = 0;
+    g.step();
     expect(g.runPhase).toBe('fail-banner');
-    expect(Math.abs(n - s2.speed * STEP_HZ)).toBeLessThanOrEqual(2);
   });
 
   it('applies on the tutorial too (counts from the free ball)', () => {

@@ -274,3 +274,45 @@ describe('Bomb object', () => {
     expect(b.launched).toBe(1);
   });
 });
+
+describe('bomb auto-fire (phase 3)', () => {
+  it('fires by itself when ready once the first ball is out; the cooldown restarts after each blast', () => {
+    const g = blockGame(1000);
+    unlock(g);
+    g.setWear(false);
+    // Before the first ball of the run: ready, but it waits.
+    for (let k = 0; k < 10; k++) g.step();
+    expect(g.run.launched).toBe(false);
+    expect(g.bombState).toBe('ready');
+    expect(g.stats.bombsLaunched).toBe(0);
+    expect(g.summon()).toBe('bought');
+    g.step();
+    expect(g.stats.bombsLaunched).toBe(1);
+    expect(g.bombState).toBe('flying');
+    flyOut(g);
+    expect(g.bombState).toBe('cooling');
+    let steps = 0;
+    while (g.stats.bombsLaunched === 1 && steps < 10000) {
+      g.step();
+      steps++;
+    }
+    // Fired again the step it became ready: BOMB_COOLDOWN_S game time (± 1 step) after the blast.
+    expect(Math.abs(steps - BOMB_COOLDOWN_S * STEP_HZ)).toBeLessThanOrEqual(1);
+    expect(g.stats.bombsLaunched).toBe(2);
+    expect(g.bomb.active).toBe(true);
+  });
+
+  it('does not fire outside play (won banner / summary) nor while locked', () => {
+    const g = blockGame(1000);
+    g.setWear(false);
+    expect(g.summon()).toBe('bought');
+    for (let k = 0; k < 10; k++) g.step();
+    expect(g.bombState).toBe('locked');
+    expect(g.stats.bombsLaunched).toBe(0);
+    unlock(g);
+    g.board.hp.fill(0);
+    g.board.pixelsLeft = 0;
+    for (let k = 0; k < 10; k++) g.step();
+    expect(g.stats.bombsLaunched).toBe(0);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LAST_BOMB_GRACE_S,
+  HEAVY_WEAR_MULT,
   MAPS,
   MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
@@ -88,7 +88,7 @@ describe('ball wear (criteria 4, 5)', () => {
     expect(g.balls.hp[0]).toBe(59);
   });
 
-  it('a heavy ball plowing through 3 pixels it breaks loses 3', () => {
+  it('a heavy ball plowing through 3 pixels it breaks loses 3 × HEAVY_WEAR_MULT', () => {
     const g = makeGame(20, 12, 1, 1, [[8, 5], [9, 5], [10, 5]], 1);
     g.setTier(1);
     g.tree[NODE_POWER] = 20;
@@ -103,7 +103,7 @@ describe('ball wear (criteria 4, 5)', () => {
       n++;
     }
     expect(g.pixelHp(8, 5) + g.pixelHp(9, 5) + g.pixelHp(10, 5)).toBe(0);
-    expect(g.balls.hp[0]).toBe(57);
+    expect(g.balls.hp[0]).toBe(60 - 3 * HEAVY_WEAR_MULT);
   });
 
   it('on tier 0 (phase 2d) a ball starts with TUTORIAL_BALL_HP and breaks after that many bounces; ?wear=0 still stops it', () => {
@@ -207,23 +207,12 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(g.runPhase).toBe('fail-banner');
   });
 
-  it('Bomb ready: 5.0 s of "last bomb" grace (± 1 step), then fail', () => {
+  it('Bomb ready (phase 3 auto-fire): it launches in that same step, no grace, no fail while it flies; if its coins afford a ball, no fail at all', () => {
     const g = outOfBalls('ready');
-    let n = 0;
-    while (g.runPhase === 'playing' && n < 2000) {
-      g.step();
-      n++;
-      if (g.runPhase === 'playing') expect(g.run.lastBombGrace).not.toBeNull();
-    }
-    expect(Math.abs(n - LAST_BOMB_GRACE_S * STEP_HZ)).toBeLessThanOrEqual(1);
-    expect(g.runPhase).toBe('fail-banner');
-  });
-
-  it('launching the bomb in the grace: no fail while it flies; if its coins afford a ball, no fail at all', () => {
-    const g = outOfBalls('ready');
-    stepN(g, 120);
-    expect(g.run.lastBombGrace).not.toBeNull();
-    expect(g.launchBomb()).toBe('launched');
+    g.step();
+    expect(g.runPhase).toBe('playing');
+    expect(g.bomb.active).toBe(true);
+    expect(g.stats.bombsLaunched).toBe(1);
     expect(g.run.lastBombGrace).toBeNull();
     while (g.bomb.active) {
       g.step();
@@ -489,11 +478,12 @@ describe('bots', () => {
 });
 
 describe('gate fixes', () => {
-  it('after the grace expires: Bomb blocked, Summon locked, nothing earned during the fail banner', () => {
+  it('after a fail with the Bomb recharging: Bomb blocked, Summon locked, nothing earned during the fail banner', () => {
     const g = blockGame(1);
     g.tree[NODE_POWER] = 1;
     g.tree[NODE_BOMB_UNLOCK] = 1;
     g.refreshDerived();
+    g.bomb.startCooldown(20);
     g.run.freeLeft = 0;
     g.wallet = 0;
     let n = 0;
@@ -502,6 +492,9 @@ describe('gate fixes', () => {
       n++;
     }
     expect(g.runPhase).toBe('fail-banner');
+    // Still recharging during the banner, and blocked once recharged: never launchable.
+    expect(g.launchBomb()).toBe('cooling');
+    g.bomb.cooldown = 0;
     expect(g.bombState).toBe('blocked');
     expect(g.launchBomb()).toBe('blocked');
     g.wallet = 1e9;

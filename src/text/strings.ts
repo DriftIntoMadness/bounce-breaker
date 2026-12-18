@@ -41,6 +41,13 @@ export const STR = {
   readyIn: (s: number): string => `Ready in ${s}s`,
   /** Bomb sub-label while ready: it fires by itself with the first ball (phase 3). */
   bombAuto: 'Auto',
+  /** Phase 4c §9: the Auto Summon button (bottom bar, beside Bomb). Title, then its state line. */
+  auto: 'Auto',
+  autoLabel: 'Auto Summon',
+  autoReady: 'Tap',
+  autoSeconds: (s: number): string => `${s}s`,
+  autoOn: 'ON',
+  autoOff: 'OFF',
   showAll: 'Show all',
   follow: 'Follow',
   sound: (on: boolean): string => `Sound: ${on ? 'On' : 'Off'}`,
@@ -214,6 +221,7 @@ export const STR = {
     ballPixelChance: 'More Balls',
     bombPixelUnlock: 'Bomb Pixels',
     bombPixelChance: 'More Bombs',
+    autoSummon: 'Auto Summon',
   } satisfies Record<TreeNodeId, string>,
 
   /** Effect lines; numbers come in formatted (treeText.ts). */
@@ -318,5 +326,12 @@ export const STR = {
     firstBreak: (now: string, next: string): string => `Opening ${now}s → ${next}s`,
     firstBreakLast: (now: string): string => `Opening ${now}s → breaks at once`,
     firstBreakMax: 'Breaks at once',
+    /** Auto Summon (phase 4c §9); seconds come formatted ("7.5"). Level 0 → 1: what the skill does. */
+    autoSummonFirst: (dur: string, cd: string): string => `Tap Auto: it summons by itself for ${dur} s, recharge ${cd} s`,
+    autoSummon: (now: string, next: string, cdNow: string, cdNext: string): string =>
+      `Auto Summon ${now} s → ${next} s, recharge ${cdNow} s → ${cdNext} s`,
+    /** Level 9 → 10. */
+    autoSummonLast: (now: string): string => `Auto Summon ${now} s → always on (On/Off toggle)`,
+    autoSummonMax: 'Always on (On/Off toggle)',
   },
 } as const;

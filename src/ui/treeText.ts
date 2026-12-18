@@ -22,7 +22,7 @@ import { formatNumber } from '../game/format';
 import { critChance, critMult } from '../game/crit';
 import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY, CLS_MIDAS, CLS_SEEKER, CLS_SPLITTER } from '../game/economy';
 import { classChanceAt } from '../game/spawn';
-import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingSecondsAt, specialShareAt, type DerivedStats } from '../game/tree';
+import { autoSummonCooldown, autoSummonDuration, bombCooldown, bombRadius, isAutoPermanent, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingSecondsAt, specialShareAt, type DerivedStats } from '../game/tree';
 import { STR } from '../text/strings';
 
 /** What the effect lines read from the game. */
@@ -233,6 +233,18 @@ export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
       const next = openingSecondsAt(lv + 1);
       if (maxed || now <= 0) return e.firstBreakMax;
       return next <= 0 ? e.firstBreakLast(now.toFixed(1)) : e.firstBreak(now.toFixed(1), next.toFixed(1));
+    }
+    case 'autoSummon': {
+      // Phase 4c §9: active time and recharge; the last level makes it permanent.
+      if (maxed) return e.autoSummonMax;
+      if (lv === 0) return e.autoSummonFirst(trim2(autoSummonDuration(1)), trim2(autoSummonCooldown(1)));
+      if (isAutoPermanent(lv + 1)) return e.autoSummonLast(trim2(autoSummonDuration(lv)));
+      return e.autoSummon(
+        trim2(autoSummonDuration(lv)),
+        trim2(autoSummonDuration(lv + 1)),
+        trim2(autoSummonCooldown(lv)),
+        trim2(autoSummonCooldown(lv + 1)),
+      );
     }
     case 'recharge': {
       const c = (l: number): string => bombCooldown(l).toFixed(1);

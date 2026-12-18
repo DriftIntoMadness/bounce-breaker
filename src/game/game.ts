@@ -1,5 +1,7 @@
 import {
   AUTO_SPEEDS,
+  AUTO_SUMMON_INTERVAL_S,
+  AUTO_SUMMON_MAX,
   BALL_CLASSES,
   BOUNCY_SPEED_PER_BOUNCE,
   BOMB_HALF_SIZE,
@@ -74,6 +76,8 @@ import {
   isNodeUnlocked,
   makeDerived,
   nextNodeCost,
+  isAutoPermanent,
+  NODE_AUTO_SUMMON,
   NODE_BALL_PIXEL_UNLOCK,
   NODE_BOMB_PIXEL_UNLOCK,
   NODE_COUNT,
@@ -91,6 +95,11 @@ export type SummonResult = 'bought' | 'too-poor' | 'max' | 'locked';
 export type BombLaunchResult = 'launched' | 'locked' | 'flying' | 'cooling' | 'blocked';
 /** Bomb button state: not unlocked, ready, in flight, recharging, or no pixels left. */
 export type BombState = 'locked' | 'ready' | 'flying' | 'cooling' | 'blocked';
+/**
+ * Phase 4c §9 Auto Summon state: not bought; levels 1–9 ready / active (summoning by itself) / cooling (recharge);
+ * level 10 (permanent) on / off (the player's toggle).
+ */
+export type AutoSummonState = 'locked' | 'ready' | 'active' | 'cooling' | 'on' | 'off';
 /** Run state machine ('tree' is a UI-only screen on top of 'summary'). */
 export type RunPhase = 'playing' | 'won-banner' | 'fail-banner' | 'summary';
 
@@ -200,6 +209,8 @@ export interface GameEvents {
   runEnds: number;
   /** [LOGIC A: splitter] Mini balls spawned by Splitters. */
   splits: number;
+  /** Phase 4c §9: balls bought by Auto Summon (not in stats.taps). */
+  autoSummons: number;
 }
 
 /** Ball break effects (shrinking ring), ring buffer of BREAK_FX_CAPACITY; write at head % capacity, then head++. */
@@ -375,6 +386,16 @@ export class Game implements HitSink {
    */
   screen: BetweenRunsScreen = 'summary';
 
+  // ---- Phase 4c §9: Auto Summon
+  /** Level 10 toggle (saved; default On, set On again when level 10 is bought). Ignored below level 10. */
+  autoOn = true;
+  /** Game seconds left of the active Auto Summon (levels 1–9); 0 = not active. Saved with a run. */
+  autoTimeLeft = 0;
+  /** Game seconds left of its recharge (levels 1–9); 0 = ready. Saved with a run. */
+  autoCooldownLeft = 0;
+  /** Real-time-equivalent seconds until the next auto summon attempt (STEP_S / autoSpeed per step, like the hold repeat). */
+  private autoNext = 0;
+
   private readonly boards = new Map<string, Board>();
   private readonly dir = makeDirection();
   private readonly hit = makeHitResult();
@@ -447,6 +468,7 @@ export class Game implements HitSink {
       ballsBroken: 0,
       runEnds: 0,
       splits: 0,
+      autoSummons: 0,
     };
     this.classStats = {
       speed: new Float64Array(CLASS_COUNT),
@@ -479,6 +501,7 @@ export class Game implements HitSink {
    */
   reset(): void {
     this.screen = 'summary'; // [LOGIC B]
+    this.autoOn = true;
     this.hintWearDone = false;
     this.hint90Done = false;
     this.coins = 0;
@@ -566,6 +589,10 @@ export class Game implements HitSink {
     r.openingLeft = this.weakOpening ? this.derived.openingSeconds : 0; // First Break maxed: 0 = no opening
     // Phase 4b (owner): the Bomb starts each run on a full recharge; it counts down from the first ball (see step()).
     if (this.derived.bombUnlocked) this.bomb.startCooldown(this.derived.bombCooldown);
+    // Phase 4c §9: Auto Summon is ready at every run start (the level 10 toggle is kept).
+    this.autoTimeLeft = 0;
+    this.autoCooldownLeft = 0;
+    this.autoNext = 0;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
     this.hintDone = false;
@@ -853,6 +880,7 @@ export class Game implements HitSink {
     if (this.runPhase === 'playing' && this.run.launched && this.balls.count > 0 && this.bombState === 'ready') this.launchBomb();
     if (this.board.collapsing) this.collapseStep();
     if (this.spawns.count > 0) this.spawnSpecialBalls(); // [LOGIC B: specials]
+    if (this.runPhase === 'playing' && this.derived.autoLevel > 0) this.autoStep(); // phase 4c §9
     // The clear (set inside the hits above) wins over the out-of-balls check.
     if (this.runPhase === 'playing') {
       this.checkOutOfBalls();
@@ -1100,6 +1128,11 @@ export class Game implements HitSink {
    */
   summon(): SummonResult {
     this.stats.taps++;
+    return this.trySummon();
+  }
+
+  /** One summon attempt without counting a tap (Summon and Auto Summon share it). */
+  private trySummon(): SummonResult {
     if (this.runPhase !== 'playing') return 'locked';
     if (this.balls.count >= MAX_BALLS) return 'max';
     if (this.run.freeLeft > 0) return this.spawnBall(CLS_BASIC, 0);
@@ -1174,6 +1207,103 @@ export class Game implements HitSink {
     const c = cls === null ? -1 : classId(cls);
     this.forceClass = c >= 0 && BALL_CLASSES[c]!.buyable ? c : -1;
     return this.forceClass;
+  }
+
+  // ------------------------------------------------------------ Auto Summon (phase 4c §9)
+
+  /** Auto Summon node level (0 = not bought, AUTO_SUMMON_MAX = always on). */
+  get autoLevel(): number {
+    return this.derived.autoLevel;
+  }
+  /** Active time of one use at the current level (game s; 0 when locked or permanent). */
+  get autoDuration(): number {
+    return this.derived.autoDuration;
+  }
+  /** Recharge after a use at the current level (game s; 0 when locked or permanent). */
+  get autoCooldown(): number {
+    return this.derived.autoCooldown;
+  }
+  /** Button state: 'locked' (not bought), 'ready' / 'active' / 'cooling' (levels 1–9), 'on' / 'off' (level 10). */
+  get autoSummon(): AutoSummonState {
+    const lv = this.derived.autoLevel;
+    if (lv < 1) return 'locked';
+    if (isAutoPermanent(lv)) return this.autoOn ? 'on' : 'off';
+    if (this.autoTimeLeft > 0) return 'active';
+    if (this.autoCooldownLeft > 0) return 'cooling';
+    return 'ready';
+  }
+
+  /**
+   * Auto button (levels 1–9): starts `autoDuration` game seconds of summoning by itself (first attempt now, then one
+   * every AUTO_SUMMON_INTERVAL_S real seconds while coins allow), then `autoCooldown`. Only while playing and ready.
+   */
+  useAutoSummon(): boolean {
+    if (this.runPhase !== 'playing' || this.autoSummon !== 'ready') return false;
+    this.autoTimeLeft = this.derived.autoDuration;
+    this.autoNext = 0;
+    this.autoAttempt();
+    return true;
+  }
+
+  /** Level 10 toggle: On summons whenever affordable while playing. Returns false (no change) below level 10. */
+  setAutoSummon(on: boolean): boolean {
+    if (!isAutoPermanent(this.derived.autoLevel)) return false;
+    if (on && !this.autoOn) this.autoNext = 0;
+    this.autoOn = on;
+    return true;
+  }
+
+  /** Debug (URL `auto=N`): sets the Auto Summon level (0..max); the current run's timers start over (ready). */
+  setAutoLevel(n: number): void {
+    this.tree[NODE_AUTO_SUMMON] = Math.max(0, Math.min(AUTO_SUMMON_MAX, Math.floor(n) || 0));
+    this.refreshDerived();
+    this.autoTimeLeft = 0;
+    this.autoCooldownLeft = 0;
+    this.autoNext = 0;
+  }
+
+  /** Loading: restores the timers of a saved run (clamped to the current level's values). */
+  restoreAutoTimers(timeLeft: number, cooldownLeft: number): void {
+    const d = this.derived;
+    const t = Number.isFinite(timeLeft) && timeLeft > 0 ? Math.min(timeLeft, d.autoDuration) : 0;
+    const c = Number.isFinite(cooldownLeft) && cooldownLeft > 0 ? Math.min(cooldownLeft, d.autoCooldown) : 0;
+    this.autoTimeLeft = t;
+    this.autoCooldownLeft = t > 0 ? 0 : c;
+    this.autoNext = 0;
+  }
+
+  /** One playing step of Auto Summon (allocation-free): summons while active / on, runs the active time and the recharge. */
+  private autoStep(): void {
+    const d = this.derived;
+    if (isAutoPermanent(d.autoLevel)) {
+      if (this.autoOn) this.autoTick();
+      return;
+    }
+    if (this.autoTimeLeft > 0) {
+      this.autoTick();
+      this.autoTimeLeft -= STEP_S;
+      if (this.autoTimeLeft < 1e-9) {
+        this.autoTimeLeft = 0;
+        this.autoCooldownLeft = d.autoCooldown;
+      }
+    } else if (this.autoCooldownLeft > 0) {
+      this.autoCooldownLeft -= STEP_S;
+      if (this.autoCooldownLeft < 1e-9) this.autoCooldownLeft = 0;
+    }
+  }
+
+  /** Counts down to the next attempt in real-time-equivalent seconds (the hold-to-repeat rate), then tries one summon. */
+  private autoTick(): void {
+    this.autoNext -= STEP_S / this.autoSpeed;
+    if (this.autoNext > 1e-9) return;
+    this.autoNext += AUTO_SUMMON_INTERVAL_S;
+    if (this.autoNext <= 0) this.autoNext = AUTO_SUMMON_INTERVAL_S; // far behind: no burst
+    this.autoAttempt();
+  }
+
+  private autoAttempt(): void {
+    if (this.autoNext <= 0) this.autoNext = AUTO_SUMMON_INTERVAL_S;
+    if (this.trySummon() === 'bought') this.events.autoSummons++;
   }
 
   // ------------------------------------------------------------ bomb
@@ -1293,6 +1423,7 @@ export class Game implements HitSink {
     if (this.skillPoints < cost) return false;
     this.skillPoints -= cost;
     this.tree[i] = this.tree[i]! + 1;
+    if (i === NODE_AUTO_SUMMON && isAutoPermanent(this.tree[i]!)) this.autoOn = true; // phase 4c §9: default On
     this.refreshDerived();
     this.events.purchases++;
     return true;

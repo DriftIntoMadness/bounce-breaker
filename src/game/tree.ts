@@ -1,4 +1,9 @@
 import {
+  AUTO_SUMMON_COOLDOWN_MIN_S,
+  AUTO_SUMMON_COOLDOWN_S,
+  AUTO_SUMMON_DURATION_MAX_S,
+  AUTO_SUMMON_DURATION_S,
+  AUTO_SUMMON_MAX,
   BALL_CLASSES,
   BALL_HP,
   BOUNCY_DAMAGE_PER_LEVEL,
@@ -112,6 +117,8 @@ export const NODE_BALL_PIXEL_UNLOCK = idx('ballPixelUnlock');
 export const NODE_BALL_PIXEL_CHANCE = idx('ballPixelChance');
 export const NODE_BOMB_PIXEL_UNLOCK = idx('bombPixelUnlock');
 export const NODE_BOMB_PIXEL_CHANCE = idx('bombPixelChance');
+// Phase 4c preview 4
+export const NODE_AUTO_SUMMON = idx('autoSummon');
 
 /** Unlock node index per class id (−1: always unlocked if buyable, or never sold). */
 export const CLASS_UNLOCK_NODE: readonly number[] = BALL_CLASSES.map((c) => (c.unlockNode === null ? -1 : idx(c.unlockNode)));
@@ -229,6 +236,10 @@ export interface DerivedStats {
   ballPixelShare: number;
   goldPixelShare: number;
   bombPixelShare: number;
+  /** Phase 4c preview 4: Auto Summon level (0 = locked; AUTO_SUMMON_MAX = always on), its active time and recharge (game s; 0 when locked or permanent). */
+  autoLevel: number;
+  autoDuration: number;
+  autoCooldown: number;
 }
 
 export function makeDerived(): DerivedStats {
@@ -267,6 +278,9 @@ export function makeDerived(): DerivedStats {
     ballPixelShare: 0,
     goldPixelShare: 0,
     bombPixelShare: 0,
+    autoLevel: 0,
+    autoDuration: 0,
+    autoCooldown: 0,
   };
 }
 
@@ -347,6 +361,32 @@ export function specialShareAt(def: SpecialShareDef, unlockLevel: number, chance
   return round9(def.base + def.perLevel * Math.max(0, chanceLevel));
 }
 
+/** True at the Auto Summon level that makes it permanent (an On/Off toggle). */
+export function isAutoPermanent(level: number): boolean {
+  return level >= AUTO_SUMMON_MAX;
+}
+
+/** Fraction 0..1 of the way from Auto Summon level 1 to level AUTO_SUMMON_MAX − 1 (clamped). */
+function autoT(level: number): number {
+  const span = AUTO_SUMMON_MAX - 2;
+  return span > 0 ? Math.min(1, Math.max(0, (level - 1) / span)) : 0;
+}
+
+/**
+ * Auto Summon active time (game seconds) at a level (phase 4c §9): 0 when locked (0) or permanent (max),
+ * else AUTO_SUMMON_DURATION_S at level 1, linear to AUTO_SUMMON_DURATION_MAX_S at level max − 1 (5 s → 25 s).
+ */
+export function autoSummonDuration(level: number): number {
+  if (level < 1 || isAutoPermanent(level)) return 0;
+  return round9(AUTO_SUMMON_DURATION_S + (AUTO_SUMMON_DURATION_MAX_S - AUTO_SUMMON_DURATION_S) * autoT(level));
+}
+
+/** Auto Summon recharge (game seconds) at a level: 0 when locked or permanent, else 45 s at level 1 → 25 s at level max − 1. */
+export function autoSummonCooldown(level: number): number {
+  if (level < 1 || isAutoPermanent(level)) return 0;
+  return round9(AUTO_SUMMON_COOLDOWN_S - (AUTO_SUMMON_COOLDOWN_S - AUTO_SUMMON_COOLDOWN_MIN_S) * autoT(level));
+}
+
 /** Rounds away float noise (1.6 + 3 × 0.4 = 2.8000000000000003 → 2.8). */
 function round9(x: number): number {
   return Math.round(x * 1e9) / 1e9;
@@ -387,6 +427,9 @@ export function computeDerived(levels: Int32Array, out: DerivedStats): DerivedSt
   out.ballPixelShare = specialShareAt(SPECIAL_SHARE.ball, levels[NODE_BALL_PIXEL_UNLOCK]!, levels[NODE_BALL_PIXEL_CHANCE]!);
   out.goldPixelShare = specialShareAt(SPECIAL_SHARE.gold, levels[NODE_GOLD_PIXEL_UNLOCK]!, levels[NODE_GOLD_PIXEL_CHANCE]!);
   out.bombPixelShare = specialShareAt(SPECIAL_SHARE.bomb, levels[NODE_BOMB_PIXEL_UNLOCK]!, levels[NODE_BOMB_PIXEL_CHANCE]!);
+  out.autoLevel = levels[NODE_AUTO_SUMMON]!;
+  out.autoDuration = autoSummonDuration(out.autoLevel);
+  out.autoCooldown = autoSummonCooldown(out.autoLevel);
   for (let c = 0; c < BALL_CLASSES.length; c++) {
     const def = BALL_CLASSES[c]!;
     const u = CLASS_UNLOCK_NODE[c]!;

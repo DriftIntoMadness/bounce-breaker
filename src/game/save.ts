@@ -93,6 +93,9 @@ export interface SavedRun {
   realSince: number;
   /** Phase 4b: run.openingLeft (opening timer, real seconds); missing (older saves, incl. the old `opened` flag) = 0 = opened. */
   openingLeft?: number;
+  /** Phase 4c §9: Auto Summon active seconds / recharge seconds left (game s); missing = 0 (ready). */
+  autoLeft?: number;
+  autoCooldown?: number;
 }
 
 /**
@@ -126,6 +129,8 @@ export interface SaveDataV7 {
   stats: GameStats;
   /** shake/haptics added in phase 3; missing in older saves = on. */
   settings: { sound: boolean; shake?: boolean; haptics?: boolean };
+  /** Phase 4c §9: the Auto Summon On/Off toggle (used at level 10); missing = On. */
+  autoOn?: boolean;
 }
 
 /** Pixel HP rounded to 7 significant digits for a smaller save (0 stays exactly 0). */
@@ -209,6 +214,8 @@ export function serializeSave(game: Game, now: number): SaveDataV7 {
       launched: r.launched,
       realSince: r.realSince,
       openingLeft: r.openingLeft,
+      autoLeft: game.autoTimeLeft,
+      autoCooldown: game.autoCooldownLeft,
     };
   }
   const stats = { ...game.stats };
@@ -232,6 +239,7 @@ export function serializeSave(game: Game, now: number): SaveDataV7 {
     screen: phase === 'summary' ? game.screen : 'summary', // [LOGIC B]
     stats,
     settings: { sound: game.settings.sound, shake: game.settings.shake, haptics: game.settings.haptics },
+    autoOn: game.autoOn,
   };
 }
 
@@ -470,6 +478,7 @@ export function applySave(game: Game, data: Obj): void {
 
   const settings = isObj(data.settings) ? data.settings : {};
   game.settings = { sound: settings.sound !== false, shake: settings.shake !== false, haptics: settings.haptics !== false };
+  game.autoOn = data.autoOn !== false; // phase 4c §9: missing = On
 
   // The run in progress.
   const run = isObj(data.run) ? data.run : null;
@@ -548,6 +557,7 @@ export function applySave(game: Game, data: Obj): void {
   game.setOpeningLeft(Math.min(nonNeg(run.openingLeft), game.openingSeconds)); // phase 4b: missing = 0 (never re-weaken a running game)
   // Phase 4b: a run whose first ball was never launched starts its Bomb on a full recharge, as a fresh run does.
   if (!r.launched && game.derived.bombUnlocked) game.bomb.startCooldown(game.derived.bombCooldown);
+  game.restoreAutoTimers(nonNeg(run.autoLeft), nonNeg(run.autoCooldown)); // phase 4c §9: missing = ready
   game.hintDone = bool(data.hintDone) || added > 0;
 }
 

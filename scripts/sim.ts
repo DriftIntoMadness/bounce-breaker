@@ -23,6 +23,9 @@
  * Phase 4c preview 3: special pixels come from the tree; per seed the sim prints the share of run coins
  * earned on gold pixels around tiers 10 / 20 / 30, free balls from ball pixels per run, and when (tier, time)
  * the tree bot bought each special pixel node's first and last level.
+ *
+ * Phase 4c preview 4: the run bot uses Auto Summon whenever it is ready; per seed the sim prints when (tier, time)
+ * the tree bot bought Auto Summon levels 1, 5 and 10.
  */
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, SIM_RUN_OVERHEAD_S, STEP_HZ, TREE_NODES } from '../src/config/balance';
 import { makeBotAction, runBotTurn, treeBot } from '../src/game/bot';
@@ -68,6 +71,9 @@ interface RunRecord {
 }
 
 /** Special pixel nodes whose first / max level buy is reported. */
+/** Phase 4c §9: Auto Summon levels whose first buy (tier, real time) is reported. */
+const AUTO_LEVELS = [1, 5, 10];
+const AUTO_INDEX = TREE_NODES.findIndex((n) => n.id === 'autoSummon');
 const SPECIAL_NODES = ['goldPixelUnlock', 'goldPixelChance', 'ballPixelUnlock', 'ballPixelChance', 'bombPixelUnlock', 'bombPixelChance'];
 interface NodeBuy {
   /** Tier played in the run before the buy, and real time of that summary. */
@@ -86,6 +92,10 @@ interface SeedResult {
   tree: Int32Array;
   secs: number;
   nodeBuys: Map<string, NodeBuy>;
+  /** Auto Summon level → [tier played before the buy, real time of that summary]. */
+  autoBuys: Map<number, [number, number]>;
+  /** Balls Auto Summon bought over the whole game. */
+  autoSummons: number;
 }
 
 const pictures = loadLevelPictures();
@@ -145,6 +155,7 @@ function runSeed(seed: number): SeedResult {
   let clears = 0;
   const now = (): number => played + overhead;
   const nodeBuys = new Map<string, NodeBuy>();
+  const autoBuys = new Map<number, [number, number]>();
   while (now() < LIMIT_S) {
     if (g.runPhase === 'summary') {
       const tierPlayed = g.bannerTier;
@@ -174,6 +185,7 @@ function runSeed(seed: number): SeedResult {
           b.max = now();
         }
       }
+      for (const lv of AUTO_LEVELS) if (g.tree[AUTO_INDEX]! >= lv && !autoBuys.has(lv)) autoBuys.set(lv, [tierPlayed, now()]);
       spent = 0;
       overhead += SIM_RUN_OVERHEAD_S;
       if (g.tier > LAST_TIER) break;
@@ -206,6 +218,8 @@ function runSeed(seed: number): SeedResult {
     tree: Int32Array.from(g.tree),
     secs: (performance.now() - t0) / 1000,
     nodeBuys,
+    autoBuys,
+    autoSummons: g.events.autoSummons,
   };
 }
 
@@ -343,6 +357,12 @@ function main(): void {
         }).join(', '),
     );
     console.log(
+      `auto summon (after tier, time): ${AUTO_LEVELS.map((lv) => {
+        const b = r.autoBuys.get(lv);
+        return `level ${lv} ${b ? `T${b[0]} ${fmt(b[1])}` : '-'}`;
+      }).join(', ')} | balls it summoned ${r.autoSummons}`,
+    );
+    console.log(
       'tree: ' +
         TREE_NODES.map((n, i) => (i === 0 ? '' : `${n.id} ${r.tree[i]}`))
           .filter(Boolean)
@@ -433,6 +453,12 @@ function main(): void {
   );
   console.log(
     `run length real s: min ${Math.min(...durAll).toFixed(0)} med ${median(durAll).toFixed(0)} max ${Math.max(...durAll).toFixed(0)} | 30–180 s ${share((x) => x.duration >= 30 && x.duration <= 180)} | reaching x3 ${share((x) => x.maxSpeed >= 3)}, x5 ${share((x) => x.maxSpeed >= 5)}`,
+  );
+
+  console.log(
+    `auto summon level 1 / 5 / 10 at: ${results
+      .map((r) => AUTO_LEVELS.map((lv) => fmt(r.autoBuys.get(lv)?.[1])).join(' / '))
+      .join(' | ')}`,
   );
 
   console.log('\n=== pacing targets ===');

@@ -23,7 +23,7 @@ export function makeBotAction(): BotAction {
 /**
  * Run bot (every AUTOPLAY_TAP_INTERVAL_S game seconds during a run): Summon while
  * affordable (free balls first, then paid summons that roll their class, phase 4c), at most
- * BOT_MAX_SUMMONS; then launch the Bomb if ready, a ball is alive and pixels are left. Only during
+ * BOT_MAX_SUMMONS; use Auto Summon when it is ready; then launch the Bomb if ready, a ball is alive and pixels are left. Only during
  * 'playing' (never in the win banner) and, with balls alive, no paid summons while the picture collapses.
  *
  * Phase 3b: coins reset at every run start and only buy balls, so the bot
@@ -43,6 +43,8 @@ export function runBotTurn(game: Game, out: BotAction): BotAction {
     if (game.summon() !== 'bought') break;
     out.summons++;
   }
+  // Phase 4c §9: Auto Summon (levels 1–9) is used whenever it is ready; level 10 stays on (its default).
+  if (game.autoSummon === 'ready') game.useAutoSummon();
   // Phase 4: the Bomb only fires with a ball in play (the game also auto-fires it in step()).
   out.bombLaunched = game.totalBalls > 0 && game.bombState === 'ready' && game.pixelsLeft > 0 && game.launchBomb() === 'launched';
   return out;

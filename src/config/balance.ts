@@ -264,6 +264,24 @@ export const BOMB_FIZZLE_S = 8;
 /** Game seconds of the explosion ring. */
 export const BOMB_RING_S = 0.25;
 
+// ---------------------------------------------------------------- Auto Summon (phase 4c §9, active skill → permanent)
+
+/** Highest level of the `autoSummon` node; at this level it is permanent (an On/Off toggle). */
+export const AUTO_SUMMON_MAX = 10;
+/** Game seconds the skill summons by itself at level 1, linear up to AUTO_SUMMON_DURATION_MAX_S at level AUTO_SUMMON_MAX − 1. */
+export const AUTO_SUMMON_DURATION_S = 5;
+export const AUTO_SUMMON_DURATION_MAX_S = 25;
+/** Game seconds of recharge after it ends at level 1, linear down to AUTO_SUMMON_COOLDOWN_MIN_S at level AUTO_SUMMON_MAX − 1. Counts like the Bomb's (game time). */
+export const AUTO_SUMMON_COOLDOWN_S = 45;
+export const AUTO_SUMMON_COOLDOWN_MIN_S = 25;
+/** Real seconds between two auto summon attempts: the hold-to-repeat rate of the Summon button. */
+export const AUTO_SUMMON_INTERVAL_S = HOLD_REPEAT_INTERVAL_S;
+/** "Reach Level N" of the node: a normal player can first buy it after ~30–45 min of play (sim: tree bot at 30–45 min). */
+export const AUTO_SUMMON_UNLOCK_LEVEL = 8;
+/** Cost = round(base × growth^level): steep on purpose, so level 10 (always on) takes ~1.5–2 h of play. */
+export const AUTO_SUMMON_COST = 200_000;
+export const AUTO_SUMMON_GROWTH = 1.75;
+
 // ---------------------------------------------------------------- sound (browser layer)
 
 /** Master volume. */
@@ -563,7 +581,9 @@ export type TreeNodeId =
   | 'ballPixelUnlock'
   | 'ballPixelChance'
   | 'bombPixelUnlock'
-  | 'bombPixelChance';
+  | 'bombPixelChance'
+  // phase 4c preview 4: Auto Summon (active skill, permanent at max)
+  | 'autoSummon';
 
 export interface TreeNodeDef {
   id: TreeNodeId;
@@ -644,4 +664,6 @@ export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'ballPixelChance', base: 100, growth: SPECIAL_CHANCE_GROWTH, max: SPECIAL_CHANCE_LEVELS, parent: 'ballPixelUnlock', parentLevel: 1 },
   { id: 'bombPixelUnlock', base: BOMB_PIXEL_UNLOCK_COST, growth: 1, max: 1, parent: 'bombUnlock', parentLevel: 1, minLevel: BOMB_PIXEL_UNLOCK_LEVEL },
   { id: 'bombPixelChance', base: 150, growth: SPECIAL_CHANCE_GROWTH, max: SPECIAL_CHANCE_LEVELS, parent: 'bombPixelUnlock', parentLevel: 1 },
+  // Phase 4c preview 4: Auto Summon (Coins branch, needs Cheaper Balls 1 and its Level): levels 1–9 an active skill, 10 always on.
+  { id: 'autoSummon', base: AUTO_SUMMON_COST, growth: AUTO_SUMMON_GROWTH, max: AUTO_SUMMON_MAX, parent: 'bulk', parentLevel: 1, minLevel: AUTO_SUMMON_UNLOCK_LEVEL },
 ];

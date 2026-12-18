@@ -139,7 +139,8 @@ test('Summon without enough coins shows "Need <price>" above the button for 1 s 
 });
 
 test('at 300 balls Summon shows "Max balls" and MAX, for 1.0 s (criteria 11, 14)', async ({ page }) => {
-  await open(page, '?seed=1&balls=300&nosave=1&coins=1000000');
+  // A late, high-HP map without wear: 300 balls cannot clear it during the test (a win banner locks Summon).
+  await open(page, '?seed=1&tier=40&wear=0&balls=300&nosave=1&coins=1000000');
   const g = await game(page);
   expect(g.balls).toBe(300);
   expect(g.nextPrice.basic).toBe(-1);

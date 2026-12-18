@@ -1,4 +1,5 @@
 import {
+  BALL_PRICE_TIER_EXP,
   MAP_FINAL_TIER_HP_MULT,
   MAPS,
   TIER_HP_BASE,
@@ -58,4 +59,13 @@ export function levelNumber(tier: number): number {
 export function tierInLevel(tier: number): number {
   if (tier < 1) return 0;
   return ((tier - 1) % TIERS_PER_MAP) + 1;
+}
+
+/**
+ * Ball price factor of tier T: (budget(T) / budget(1))^BALL_PRICE_TIER_EXP for
+ * T ≥ 1, 1 on the tutorial. Multiplies the Cheaper Balls discount in ballPrice.
+ */
+export function tierPriceScale(tier: number): number {
+  if (tier < 1) return 1;
+  return (budget(tier) / budget(1)) ** BALL_PRICE_TIER_EXP;
 }

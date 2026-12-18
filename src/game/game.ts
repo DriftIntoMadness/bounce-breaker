@@ -35,7 +35,7 @@ import {
 } from './economy';
 import { HIT_BROKE, HIT_DAMAGED, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
 import type { Picture } from './picture';
-import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel } from './tiers';
+import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel, tierPriceScale } from './tiers';
 import {
   computeDerived,
   freshTreeLevels,
@@ -522,7 +522,7 @@ export class Game implements HitSink {
   /** Cheapest next price among unlocked classes this run (0 with a free ball left). */
   private cheapestPrice(): number {
     if (this.run.freeLeft > 0) return 0;
-    const pm = this.derived.priceMult;
+    const pm = this.ballPriceMult;
     let p = ballPrice(CLS_BASIC, this.run.boughtBasic, pm);
     if (this.derived.heavyUnlocked) p = Math.min(p, ballPrice(CLS_HEAVY, this.run.boughtHeavy, pm));
     return p;
@@ -617,6 +617,10 @@ export class Game implements HitSink {
   /** Tier within the level, 1..3; 0 on the tutorial. */
   get tierInLevel(): number {
     return tierInLevel(this.tier);
+  }
+  /** Price multiplier of every ball this tier: Cheaper Balls discount × tierPriceScale(tier). */
+  get ballPriceMult(): number {
+    return this.derived.priceMult * tierPriceScale(this.tier);
   }
   /** Ball HP of a newly summoned ball: TUTORIAL_BALL_HP on tier 0, else the Toughness-based HP. */
   get newBallHp(): number {
@@ -830,7 +834,7 @@ export class Game implements HitSink {
     if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return null;
     if (this.balls.count >= MAX_BALLS) return -1;
     if (c === CLS_BASIC && this.run.freeLeft > 0) return 0;
-    return ballPrice(c, c === CLS_BASIC ? this.run.boughtBasic : this.run.boughtHeavy, this.derived.priceMult);
+    return ballPrice(c, c === CLS_BASIC ? this.run.boughtBasic : this.run.boughtHeavy, this.ballPriceMult);
   }
 
   /**

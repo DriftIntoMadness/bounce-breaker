@@ -22,7 +22,7 @@ test('without AudioContext: unsupported, and summon + level clear still work wit
     delete w.AudioContext;
     delete w.webkitAudioContext;
   });
-  await open(page, '?seed=1&nosave=1&balls=40');
+  await open(page, '?seed=1&nosave=1&balls=40&wear=0');
   expect((await game(page)).audio.state).toBe('unsupported');
   await page.locator('#btn-summon').tap({ force: true });
   const r = await syncSummon(page);
@@ -33,8 +33,9 @@ test('without AudioContext: unsupported, and summon + level clear still work wit
 
 test('every trigger plays its sound, including ballBreak (criterion 31; 2c criterion 9)', async ({ page }) => {
   test.setTimeout(120_000);
-  // Failed Summon → denied: the free ball and a second press in the same task (wallet still 0).
-  await open(page, '?seed=1&nosave=1&tier=1');
+  // Failed Summon → denied: the free ball and a second press in the same task (coins still 0).
+  // A late tier: its pixels survive a hit (on early tiers every hit breaks a pixel, which plays 'break', not 'hit').
+  await open(page, '?seed=1&nosave=1&tier=40');
   await page.locator('#btn-pause').tap(); // a tap unlocks audio
   await page.locator('#btn-resume').tap();
   await frames(page, 2);
@@ -59,10 +60,13 @@ test('every trigger plays its sound, including ballBreak (criterion 31; 2c crite
   await frames(page, 1);
   expect((await game(page)).audio.played.click).toBeGreaterThan(clicks);
 
-  // Balls hit the tier-1 picture → hit; wear → ballBreak (sound + counter).
+  // Balls hit the picture → hit; wear → ballBreak (sound + counter).
   await until(page, 'g.audio.played.hit >= 1', 30_000);
 
-  // Tree purchase between runs → purchase; Bomb unlocked.
+  // Tree purchase between runs → purchase; Bomb unlocked (on tier 1, where the bomb breaks pixels).
+  await open(page, '?seed=1&nosave=1&tier=1');
+  await page.locator('#btn-pause').tap(); // a tap unlocks audio
+  await page.locator('#btn-resume').tap();
   await endRun(page);
   await page.locator('#btn-summary-upgrade').tap();
   await page.evaluate(() => {
@@ -88,7 +92,7 @@ test('every trigger plays its sound, including ballBreak (criterion 31; 2c crite
   await until(page, 'g.events.ballsBroken >= 1 && g.audio.played.ballBreak >= 1', 60_000);
 
   // A tutorial clear → clear.
-  await open(page, '?seed=1&nosave=1&balls=40');
+  await open(page, '?seed=1&nosave=1&balls=40&wear=0');
   await page.locator('#btn-pause').tap();
   await page.locator('#btn-resume').tap();
   await until(page, 'g.audio.played.clear >= 1', 60_000);

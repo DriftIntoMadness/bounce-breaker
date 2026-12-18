@@ -1,10 +1,11 @@
 // Phase 2d rules (docs/specs/phase2d-feedback.md): one coin balance, coin pop-ups, auto speed-up.
 import { describe, expect, it } from 'vitest';
-import { AUTO_SPEEDS, BREAK_BONUS_MULT, COINS_PER_DAMAGE, STEP_HZ } from '../config/balance';
-import { pixelCoins } from './economy';
+import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, STEP_HZ } from '../config/balance';
+import { ballPrice, CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
+import { budget, tierPriceScale } from './tiers';
 import { COIN_FX_CAPACITY, Game } from './game';
 import { makeGame } from './testing';
-import { NODE_BOMB_UNLOCK, NODE_COIN_VALUE, NODE_POWER, nodeCostAt, nodeIndex } from './tree';
+import { NODE_BOMB_UNLOCK, NODE_BULK, NODE_COIN_VALUE, NODE_HEAVY_UNLOCK, NODE_POWER, nodeCostAt, nodeIndex } from './tree';
 
 /** A game on `tier` with a solid block of pixels on the right (far from collapse). */
 function blockGame(tier = 1, hp = 1000): Game {
@@ -230,5 +231,47 @@ describe('auto speed-up (section 4)', () => {
     g.summon();
     for (let k = 0; k < s1.at * STEP_HZ + 2; k++) g.step();
     expect(g.autoSpeed).toBe(s1.speed);
+  });
+});
+
+describe('ball price scales with the tier', () => {
+  it('tierPriceScale(T) = (budget(T) / budget(1))^BALL_PRICE_TIER_EXP; 1 on tiers 0 and 1', () => {
+    expect(tierPriceScale(0)).toBe(1);
+    expect(tierPriceScale(1)).toBe(1);
+    for (const t of [2, 3, 7, 13, 30, 31, 60]) {
+      expect(tierPriceScale(t)).toBeCloseTo((budget(t) / budget(1)) ** BALL_PRICE_TIER_EXP, 9);
+    }
+  });
+
+  it('nextPrice = ballPrice(cls, bought, discount × tierPriceScale(T)) on every tier, with Cheaper Balls', () => {
+    const g = blockGame(1);
+    g.tree[NODE_HEAVY_UNLOCK] = 1;
+    g.tree[NODE_BULK] = 3;
+    g.refreshDerived();
+    for (const t of [0, 1, 5, 13, 31]) {
+      g.setTier(t);
+      g.run.freeLeft = 0;
+      g.coins = 1e30;
+      const pm = g.derived.priceMult * tierPriceScale(t);
+      expect(g.ballPriceMult).toBeCloseTo(pm, 12);
+      for (let k = 0; k < 4; k++) {
+        expect(g.nextPrice('basic'), `T${t} k${k}`).toBe(ballPrice(CLS_BASIC, k, pm));
+        g.buyBall('basic');
+      }
+      expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 0, pm));
+    }
+  });
+
+  it('the fail check uses the scaled price', () => {
+    const g = blockGame(13);
+    g.run.freeLeft = 0;
+    const p = g.nextPrice('basic')!;
+    expect(p).toBe(ballPrice(CLS_BASIC, 0, g.derived.priceMult * tierPriceScale(13)));
+    g.coins = p;
+    g.step();
+    expect(g.runPhase).toBe('playing');
+    g.coins = p - 0.5;
+    g.step();
+    expect(g.runPhase).toBe('fail-banner');
   });
 });

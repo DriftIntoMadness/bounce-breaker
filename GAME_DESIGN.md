@@ -50,7 +50,7 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 
 - **Tier** is one global number: tier 0 = the heart tutorial (`p0`), then tiers 1, 2, 3, … Each map owns 3 consecutive tiers and is one **Level**: Level 1 = Gift (tiers 1–3), Level 2 = Flower (4–6), then Panda, Car, Picture, Snowglobe, Monitor, Strawberry, Duck, Dinosaur, Sunflower, Burger & fries, Mouth, Skull, Penguin, Guitar (Level 16 = tiers 46–48). Shown as "Level 1 - Gift - Tier 2" (tutorial: "Tutorial"). After tier 48 the maps loop and the Level number keeps counting (Level 17 - Gift - Tier 1) with ever higher HP. The potion is no longer played.
 - You always play your highest unlocked tier; there is no map choice (a failed run on your tier always pays at least as well as replaying an easier one).
-- **Tier HP**: every map gets the same total HP at the same tier, so difficulty does not depend on how big the art is. Total HP = 200 × 2.0^(T−1) up to tier 12, then ×1.75 per tier, and each map's third tier (T divisible by 3) has ×1.1 HP. Tiers above 1000 are clamped (keeps HP a finite number). Each pixel gets a share in proportion to its palette HP. Tier 0 uses plain palette HP. HP is never shown.
+- **Tier HP**: every map gets the same total HP at the same tier, so difficulty does not depend on how big the art is. Total HP = 600 × 2.0^(T−1) up to tier 30, then ×1.75 per tier, and each map's third tier (T divisible by 3) has ×1.1 HP. Tiers above 1000 are clamped (keeps HP a finite number). Each pixel gets a share in proportion to its palette HP. Tier 0 uses plain palette HP. HP is never shown.
 - The tutorial (tier 0) cannot be lost: its balls wear out after only 12 bounces (the lesson), and when you would be out of balls and coins you get a free ball. It is cleared in about 10 s by the bot (45 s with the free ball only) and pays a big first bonus (about 500 coins left after its balls) for the first tree upgrades.
 - HUD: "37% · Level 2 - Flower - Tier 1" (tutorial: "37% · Tutorial"), with a marker at 90% on the progress bar (the collapse point).
 
@@ -66,7 +66,7 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 
 - **Buying**: the big **Summon** button buys one ball of the selected class with coins; holding it repeats (after 0.4 s, every 0.15 s). The ball spawns at the centre of the start cell. Every run starts with 1 free basic ball (more with Extra Ball).
 - **Summon direction**: toward where most of the unbroken picture is. The area around the start cell is split into 16 direction sectors; summons cycle through the (up to 3) fullest sectors, each with a small golden-ratio offset, then the 10° clamp. Deterministic, no randomness.
-- **Price** (per run): the k-th paid basic ball of a run costs 3 × 1.35^(k−1) coins (× Cheaper Balls discount); Heavy: 30 × 1.35^k. Prices reset every run, the coins do not.
+- **Price** (per run): the k-th paid basic ball of a run costs 3 × 1.25^(k−1) coins × Cheaper Balls discount × the tier factor (total HP of tier T / total HP of tier 1)^0.6; Heavy: 30 × 1.35^k × the same factors. Prices reset every run, the coins do not.
 - **Wear (ball HP)**: every bounce costs 1 ball HP: off the frame or off pixels (a contact counts once however many cells it hits; a Heavy plowing through a pixel also counts). Ball HP = 60 bounces, +5% per Toughness level (max 90). At 0 the ball breaks (shrinking ring, crack sound). Balls look more worn in 4 stages (darker, then a red rim at 25% or less). Why every bounce: it is the simplest rule to see, and a ball bouncing in empty space would otherwise keep a lost run alive forever.
 - **Can't afford**: Summon shows "Need <price>" above the button.
 - **Maximum**: 300 living balls, for performance on phones.
@@ -109,7 +109,7 @@ Starting values (phase 2c spec; tuned in `src/config/balance.ts`):
 | Node | Effect per level | Base cost | Growth | Max level | Needs |
 |---|---|---|---|---|---|
 | Ball (root) | – | owned | – | – | – |
-| Power | damage ×1.18 | 200 | 1.35 | 200 | Ball |
+| Power | damage ×1.18 | 200 | 1.3 | 200 | Ball |
 | Toughness | ball HP +5% (+3 bounces) | 100 | 3.5 | 10 | Ball |
 | Speed | ball speed +10% | 125 | 3.2 | 10 | Ball |
 | Coin Value | coins ×1.08 | 150 | 1.8 | 200 | Ball |
@@ -122,7 +122,7 @@ Starting values (phase 2c spec; tuned in `src/config/balance.ts`):
 | Heavy Balls | unlocks the Heavy class | 800 | – | 1 | Power 3 |
 | Heavy Impact | Heavy damage +10% | 3,000 | 1.6 | 20 | Heavy Balls |
 
-Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.35) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Heavy Balls comes early (about tier 3–4) so tiers 4–6 have no pre-Heavy hump.
+Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.3) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Heavy Balls comes early (about tier 3–4) so tiers 4–6 have no pre-Heavy hump.
 
 Full intended tree for later phases (names are placeholders for the writer):
 
@@ -172,9 +172,11 @@ They are marked in an optional `specials` layer of the picture data (format in t
 | P7 | No run outside the tutorial shorter than 20 s; at least 85% of runs 30–180 s and 95% at most 300 s |
 | P8 | At least 75% of failed runs are followed by at least one tree purchase; never 4 failed runs in a row without one |
 
-Real sim (2026-12-18, phase 2d tuning): tutorial 0:08–0:11, lazy 0:44; tier 1 won first try in 66–72 s; tiers 1–26 one run each (runs 63–150 s); first fail at tier 27 in every seed; tier 30 at 64–66 min; tiers 13–30 1.6 runs per tier (all of it from tiers 26–30); tiers 31–40 11–15 runs per tier, tier 33 at 109–118 min; runs min 63 / median 78 / max 305 s, 90% in 30–180 s; 100% of runs reach ×3, 13% reach ×5; balls take about a third of all coins earned. P1, P2, P3, P5, P6, P7 pass; **P4 fails (first fail 27, not 11–14) and P8 fails (about 40% of failed runs are followed by a purchase)**.
+Real sim (2026-12-18, phase 2d tuning with the tier price factor): tutorial 0:08–0:11, lazy 0:44; tier 1 won first try in 64–73 s; tiers 1–12 1.0–1.1 runs per tier (one teaching failure at tier 3–4 in 4 of 5 seeds); then one run per tier until about tier 26; tier 30 at 60–63 min; tiers 13–30 1.4 runs per tier (mostly from tiers 26–30); tiers 31–40 about 8 runs per tier, tier 33 at 85–89 min; runs min 64 / median 76 / max 286 s, 89% in 30–180 s; 100% of runs reach ×3, 17% reach ×5. P1–P3 and P5–P7 pass; **P4 fails (first fail at tier 3–4, or 26 in one seed) and P8 fails (about half of failed runs are followed by a purchase, never more than 4 in a row without one)**.
 
-Why P4 cannot be met by numbers alone: with one balance, ball prices reset every run while income grows with tier HP, so a player can afford about 2 more balls per tier on top of the tree; together with cheap Power this keeps the player far ahead in the middle tiers, and difficulty shows up as longer runs (squeezed by the speed-up) instead of failures until the capped nodes run out near tier 27–30, after which failures escalate within a few tiers. Proposed logic levers (lead's call): ball prices that scale with the tier (e.g. × budget(T) / budget(1)), and/or a clear "boss" tier every few tiers.
+Why P4 is not met: in every configuration tried (tier HP curves, tree costs, ball price curve and tier factor 0.3–1.0, Heavy and Bomb costs, clear bonus, bot thresholds), the sim shows the same shape: a small bump on the first maps (before Heavy and the Bomb compound), a long stretch of one-run tiers, then failures that escalate within a few tiers once the capped nodes run out. Being behind shows up as longer runs (squeezed by the speed-up), not as failures, until the gap is large. A steady fail rate in tiers 13–30 needs a feedback the economy does not have yet, e.g. boss tiers with a much higher HP jump, or a failed run paying a consolation bonus.
+
+Why P8 fails: the bot gives up a hopeless run early (below 50%) and keeps its coins, but the cheapest tree node then often costs more than that failed run earned. Proposed P8 (if the lead agrees): at least 50% of failed runs followed by a purchase, and never 5 failed runs in a row without one.
 
 A 5-minute bus session should contain: 2–4 runs, each one a picture blowing apart (bomb blasts, the 90% collapse), at least one tree upgrade, and either a new tier or a near miss ("Best: 88%") with the upgrade that fixes it already affordable.
 

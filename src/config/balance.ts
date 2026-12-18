@@ -61,10 +61,15 @@ export const BASIC_FREE_BALLS = 1;
 export const EXTRA_BALL_PER_LEVEL = 1;
 /** k-th paid basic ball of a run costs max(1, round(BASE × GROWTH^(k−1) × discount)). */
 export const BASIC_BALL_BASE = 3;
-export const BASIC_BALL_GROWTH = 1.35;
+export const BASIC_BALL_GROWTH = 1.25;
 /** Heavy price per run = max(1, round(BASE × GROWTH^(heavy bought this run) × discount)). */
 export const HEAVY_BALL_BASE = 30;
 export const HEAVY_BALL_GROWTH = 1.35;
+/**
+ * Ball prices scale with the tier (phase 2d): × (budget(T) / budget(1))^this for T ≥ 1 (× 1 on tier 0).
+ * 1 = prices track tier HP (and so income); 0 = no tier scaling.
+ */
+export const BALL_PRICE_TIER_EXP = 0.6;
 
 // ---------------------------------------------------------------- ball wear (phase 2c)
 
@@ -116,11 +121,11 @@ export const MAX_TIER = 1000;
 /** Tiers per map (phase 2d: "Level L - <map> - Tier 1/2/3"). */
 export const TIERS_PER_MAP = 3;
 /** Total HP of tier 1. */
-export const TIER_HP_BASE = 200;
+export const TIER_HP_BASE = 600;
 /** HP growth per tier up to TIER_HP_LATE_FROM. */
 export const TIER_HP_GROWTH = 2.0;
 /** Tier after which the late growth applies. */
-export const TIER_HP_LATE_FROM = 12;
+export const TIER_HP_LATE_FROM = 30;
 /** HP growth per tier after TIER_HP_LATE_FROM. */
 export const TIER_HP_LATE_GROWTH = 1.75;
 /** Extra HP on each map's last tier (T % TIERS_PER_MAP == 0). */
@@ -274,7 +279,7 @@ export interface TreeNodeDef {
  */
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
-  { id: 'power', base: 200, growth: 1.35, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'power', base: 200, growth: 1.3, max: 200, parent: 'root', parentLevel: 1 },
   { id: 'toughness', base: 100, growth: 3.5, max: 10, parent: 'root', parentLevel: 1 },
   { id: 'speed', base: 125, growth: 3.2, max: 10, parent: 'root', parentLevel: 1 },
   { id: 'coinValue', base: 150, growth: 1.8, max: 200, parent: 'root', parentLevel: 1 },

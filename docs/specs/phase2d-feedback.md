@@ -66,9 +66,9 @@ Targets in GAME_DESIGN.md "Pacing targets" (P1–P8, all real time): P1 tutorial
 
 Run bot (sim and ?autoplay=1, src/game/bot.ts) now plays like a saver: buys a ball only if its price ≤ 2 × the coins a ball life earned (this run, else last run) or ≤ 5% of the coins at run start; never during collapse or the win banner; out of balls it buys a not-worth-it ball only from 50% progress and for ≤ half the coins, otherwise it ends the run (End run) and keeps the coins.
 
-Tuned numbers (src/config/balance.ts): TIER_HP_BASE 200, TIER_HP_GROWTH 2.0 up to tier 12 (TIER_HP_LATE_FROM 12), then TIER_HP_LATE_GROWTH 1.75; MAP_FINAL_TIER_HP_MULT 1.1; MAX_TIER 1000; BASIC_BALL_GROWTH 1.35; HEAVY_DAMAGE_MULT 1.5; TUTORIAL_BALL_HP 12; CLEAR_BONUS_FRACTION 0.5. Tree: Power growth 1.35, Toughness 3.5, Speed 3.2, Extra Ball 8, Blast Radius 5, Recharge 4, Heavy Balls 800 at Power 3, Heavy Impact max 20.
+Tuned numbers (src/config/balance.ts): TIER_HP_BASE 600, TIER_HP_GROWTH 2.0 up to tier 30, TIER_HP_LATE_GROWTH 1.75 after; MAP_FINAL_TIER_HP_MULT 1.1; MAX_TIER 1000; BASIC_BALL_GROWTH 1.25; BALL_PRICE_TIER_EXP 0.6; HEAVY_DAMAGE_MULT 1.5; TUTORIAL_BALL_HP 12; CLEAR_BONUS_FRACTION 0.5. Tree: Power growth 1.3, Toughness 3.5, Speed 3.2, Extra Ball 8, Blast Radius 5, Recharge 4, Heavy Balls 800 at Power 3, Heavy Impact max 20.
 
-Result: tutorial 8–11 s (lazy 44 s); tier 1 won first try in ~70 s; tiers 1–26 one run each; tier 30 at ~65 min; first fail tier 27; tiers 31–40 11–15 runs/tier. P4 (first fail 11–14) and P8 (fails followed by a purchase) still fail: not reachable with balance numbers alone, see GAME_DESIGN.md "Why P4 cannot be met by numbers alone" (needs a logic lever: ball price scaling with tier and/or boss tiers).
+Result: tutorial 8–11 s (lazy 44 s); tier 1 won first try in ~70 s; one teaching failure at tier 3–4 in most seeds, then one run per tier until about tier 26; tier 30 at ~61 min; tiers 13–30 1.4 runs/tier; tiers 31–40 about 8 runs/tier. P4 and P8 fail; see GAME_DESIGN.md "Pacing targets" for why and the proposed revised P8.
 
 ## 9. Save v4
 

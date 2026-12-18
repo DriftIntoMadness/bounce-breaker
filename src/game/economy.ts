@@ -27,7 +27,8 @@ export function classId(cls: BallClass): number {
 /**
  * Price of the next paid ball of a class in this run, given how many of that
  * class were already bought (paid) this run and the Cheaper Balls price
- * multiplier: max(1, round(base × growth^bought × priceMult)). Free balls are
+ * multiplier (the Game passes discount × tierPriceScale(T)):
+ * max(1, round(base × growth^bought × priceMult)). Free balls are
  * handled by the Game. Ignores MAX_BALLS and locks.
  */
 export function ballPrice(cls: number, bought: number, priceMult: number): number {

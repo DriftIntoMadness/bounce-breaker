@@ -69,3 +69,15 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-18 – Random spawns: Heavy's damage raised 3.5× → 16× (it now appears at 1–3% from Level 9), Toughness/Speed/Cheaper Balls got cheaper growths, summon price growth 1.12 → 1.11, skill points 120 × HP^0.46.**
   Why: early Heavy used to carry tiers 5–12; without it the first wall came at tier 10–11 and tier 30 at ~70 min. Sim P1–P8 pass again (first wall tier 12, tier 30 ~50 min).
   Undo: values in `src/config/balance.ts` (see the Designer notes in `docs/specs/phase4c-random-spawns.md`).
+
+- **2026-12-18 – Skins: 20 box skins per class split 8 common / 5 uncommon / 4 rare / 2 epic / 1 legendary (180 total), plus at least one achievement skin per class; every class keeps today's look as a free Default skin.**
+  Why: the owner asked for 20+ per class and left the split to us; most common, one legendary per class keeps legendaries special.
+  Undo: the split is in `docs/specs/skins.md` §1 and the validator target in `src/skins/validate.ts`.
+
+- **2026-12-18 – Skins keep their class's size, main colour family and class mark (flame, eye, split line…); only patterns, extra colours, trails and effects change.**
+  Why: with random spawns the player must still tell a Heavy or Explosive from a Basic at a glance.
+  Undo: loosen the readability check in `src/skins/validate.ts`.
+
+- **2026-12-18 – Boxes are earned only by playing (never sold), give no duplicates, and the odds are shown on the box screen.**
+  Why: selling random boxes brings Google Play odds rules, gambling laws in some countries and a purchase label on the rating; monetization is the owner's phase 6 call.
+  Undo: n/a (any sale needs the owner's decision first).

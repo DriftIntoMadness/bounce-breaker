@@ -6,6 +6,7 @@ import {
   TIERS_PER_MAP,
 } from '../src/config/balance';
 import { endRun, expect, frames, game, open, SHOTS, summon, syncSummon, test, until, type Rect } from './helpers';
+import { TEST_POINTS_AMOUNT } from '../src/ui/testCoins';
 
 // Phase 2c: runs, wins, fails, the summary, ball wear, tiers and maps (docs/specs/phase2c-runs-economy.md),
 // updated for phase 2d (one coin balance, 3 tiers per map, "Level L - Map - Tier t" names).
@@ -358,15 +359,15 @@ test('one-time hints on tier 1: "Balls wear out with every bounce", then "Break 
   await expect(page.locator('#hint')).toBeHidden();
 });
 
-test('+100D during the summary updates the points shown at once (edge case)', async ({ page }) => {
+test('+100Z during the summary updates the points shown at once (edge case)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1&tier=1');
   await endRun(page);
   const p0 = (await game(page)).skillPoints;
   await page.locator('#btn-test-coins').tap();
   await frames(page, 2);
-  expect((await game(page)).skillPoints).toBe(p0 + 1e6);
-  await expect(page.locator('#summary-balance')).toHaveText(/^Points 1\.00B$/);
+  expect((await game(page)).skillPoints).toBe(p0 + TEST_POINTS_AMOUNT);
+  await expect(page.locator('#summary-balance')).toHaveText(/^Points 100Z$/);
   await page.locator('#btn-summary-upgrade').tap();
-  await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00B$/);
+  await expect(page.locator('#tree-coins')).toHaveText(/^Points 100Z$/);
   await page.screenshot({ path: `${SHOTS}/tree-between-runs.png` });
 });

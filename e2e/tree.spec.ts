@@ -208,7 +208,7 @@ for (const [w, h] of [
       expect(bad).toEqual([]);
       // The header's "Points …" is not cut off, even with a big total; Play fits too.
       await page.locator('#btn-test-coins').tap();
-      await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00B$/);
+      await expect(page.locator('#tree-coins')).toHaveText(/^Points 100Z$/);
       const playCut = await page.locator('#tree-play').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
       expect(playCut).toBe(false);
       const cut = await page.locator('.tree-coins').evaluate((e) => e.scrollWidth > e.clientWidth + 1);

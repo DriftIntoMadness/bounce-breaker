@@ -1,0 +1,29 @@
+/* Skin lab page (dark like the game, phone first). */
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #14101f; color: #e8e4f4; font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+#lab { padding: 12px; padding-top: max(12px, env(safe-area-inset-top)); max-width: 900px; margin: 0 auto; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip { padding: 6px 10px; border-radius: 14px; background: #241d38; color: #cfc8e6; text-decoration: none; text-transform: capitalize; }
+.chip.on { background: #6a4fd0; color: #fff; }
+.fps { font-size: 12px; color: #9a91b8; min-height: 16px; margin-bottom: 8px; }
+.grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.card { background: #1c1630; border: 2px solid #c8ccd4; border-radius: 8px; padding: 6px; }
+.grid.big .card { width: 100%; }
+canvas.box { display: block; image-rendering: pixelated; border-radius: 4px; }
+.title { display: flex; justify-content: space-between; gap: 6px; margin-top: 4px; font-size: 13px; }
+.rarity { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; text-align: right; }
+.flavour { font-size: 11px; color: #a69dc4; min-height: 15px; }
+.check { font-size: 11px; margin-top: 2px; }
+.check summary { cursor: pointer; }
+.check.ok summary { color: #4ade80; }
+.check.warn summary { color: #ffc83d; }
+.check.err summary { color: #ff5a5a; }
+.check ul { margin: 4px 0 0; padding-left: 16px; max-width: 260px; }
+.grid.big .check ul { max-width: none; }
+.check li.error { color: #ff7a7a; }
+.check li.warning { color: #ffd37a; }
+.check li.info { color: #9a91b8; }
+.open { font-size: 11px; color: #8fb8ff; }
+.note.err { color: #ff7a7a; }
+canvas.sheet { display: block; margin-top: 8px; image-rendering: pixelated; }

@@ -11,6 +11,8 @@ import type { AudioState, SoundEngine, SoundName } from './sound';
 // phase 3 UI (screens engineer)
 import type { ComboTracker } from './combo';
 import type { Haptics, HapticKind } from './haptics';
+// fx (effects engineer)
+import { fxStats, type FxStats } from './fx/fxStats';
 
 export type LastSummonResult = 'bought' | 'too-poor' | 'max' | null;
 
@@ -176,6 +178,10 @@ export interface DebugApi {
   haptics: { supported: boolean; enabled: boolean; fired: Record<HapticKind, number> };
   settings: { sound: boolean; shake: boolean; haptics: boolean };
   // phase 3 UI – end
+  // fx (effects engineer) – begin
+  /** Effect counters (particles, breaks/hits seen, shake, cracks); the renderer updates this object in place. */
+  fx: FxStats;
+  // fx – end
   ballsSnapshot(): BallSnapshot[];
   /** HP left of every living ball (allocates; tests only). */
   ballHpLeft(): number[];
@@ -283,6 +289,9 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     haptics: { supported: false, enabled: true, fired: { bomb: 0, ballBreak: 0, combo: 0, clear: 0 } },
     settings: { sound: true, shake: true, haptics: true },
     // phase 3 UI – end
+    // fx (effects engineer) – begin
+    fx: fxStats,
+    // fx – end
     ballsSnapshot: () => game.ballsSnapshot(),
     ballHpLeft: () => Array.from(game.balls.hp.subarray(0, game.balls.count)),
     pixelHp: (col, row) => game.pixelHp(col, row),

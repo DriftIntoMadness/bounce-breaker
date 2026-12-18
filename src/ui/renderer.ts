@@ -6,6 +6,13 @@ import type { Game } from '../game/game';
 import type { Camera } from './camera';
 import { CoinPops, popAlpha, popRise, type GridView } from './coinPops';
 import type { GameLayout } from './layout';
+import { BoardFx, type FxView } from './fx/boardFx';
+import { CrackLayer } from './fx/crackLayer';
+import { CRACK_RES } from './fx/cracks';
+import { fxStats } from './fx/fxStats';
+import { particleAlpha, Particles } from './fx/particles';
+import { FxRand } from './fx/rand';
+import { SHAKE_BOMB, SHAKE_CLEAR, Shake } from './fx/shake';
 import { BALL_BREAK_FX_CAPACITY, type RunView } from './runView';
 
 /** What the renderer reads: the Game plus the phase 2c ball HP and break effects. */
@@ -104,6 +111,19 @@ export class Renderer {
   private readonly popView: GridView = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   private popFontPx = -1;
   private popFont = '';
+  // Phase 3 effects (src/ui/fx): particles, cracks, shake. Cosmetic PRNG, real time.
+  private readonly fxRand = new FxRand();
+  readonly particles = new Particles();
+  private readonly boardFx = new BoardFx(this.particles, this.fxRand);
+  readonly shake = new Shake();
+  private readonly cracks = new CrackLayer();
+  private readonly fxView: FxView = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  /** Particle colours: the picture's colours (same index as colorIndex). */
+  private palette: string[] = [];
+  private readonly colorOf = (i: number): number => this.colorIndex[i]!;
+  private lastNow = -1;
+  private lastExploded = -1;
+  private lastPhase = '';
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -135,6 +155,9 @@ export class Renderer {
     this.flashCount = 0;
     this.boardVersion = -1;
     this.pops.clear(this.game.coinFx);
+    this.cracks.useBoard(w, h);
+    this.particles.clear();
+    this.palette = this.rgb.map((c) => '#' + (c & 0xffffff).toString(16).padStart(6, '0'));
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -242,7 +265,11 @@ export class Renderer {
       this.boardVersion = b.version;
       for (let k = 0; k < this.flashCount; k++) this.flashFlag[this.flashList[k]!] = 0;
       this.flashCount = 0;
-      for (let i = 0; i < n; i++) this.writeCell(i, t, collapsing);
+      for (let i = 0; i < n; i++) {
+        this.writeCell(i, t, collapsing);
+        this.cracks.update(i, b.hp[i]!, b.maxHp[i]!);
+      }
+      this.boardFx.resync(b, t);
       b.clearDirty();
     } else {
       // Flash expiry first, so a cell hit again this frame stays tracked.
@@ -256,7 +283,12 @@ export class Renderer {
           k++;
         }
       }
-      for (let k = 0; k < b.dirtyCount; k++) this.writeCell(b.dirtyList[k]!, t, collapsing);
+      this.boardFx.scan(b, t, this.fxView, this.colorOf);
+      for (let k = 0; k < b.dirtyCount; k++) {
+        const i = b.dirtyList[k]!;
+        this.writeCell(i, t, collapsing);
+        this.cracks.update(i, b.hp[i]!, b.maxHp[i]!);
+      }
       b.clearDirty();
       // Collapse blink is time-based: redraw every remaining pixel while it runs (≤ COLLAPSE_THRESHOLD of the pixels).
       if (collapsing || this.wasCollapsing) {
@@ -277,8 +309,14 @@ export class Renderer {
   render(alpha: number, nowS = performance.now() / 1000): void {
     const l = this.layout;
     if (!l) return;
-    this.updateBoard();
     const cam = this.camera;
+    const fv = this.fxView;
+    fv.minX = (this.px0 - cam.originX) / cam.cellPx;
+    fv.minY = (this.py0 - cam.originY) / cam.cellPx;
+    fv.maxX = (this.px1 - cam.originX) / cam.cellPx;
+    fv.maxY = (this.py1 - cam.originY) / cam.cellPx;
+    this.updateBoard();
+    this.updateFx(nowS, l.dpr);
     const cell = cam.cellPx;
     if (cell !== this.spriteCell) this.makeSprites(cell);
     const ctx = this.ctx;
@@ -291,6 +329,10 @@ export class Renderer {
     ctx.globalAlpha = 1;
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, this.devW, this.devH);
+    // Screen shake: the whole picture layer moves by whole device pixels.
+    const sx = this.shake.x;
+    const sy = this.shake.y;
+    if (sx !== 0 || sy !== 0) ctx.setTransform(1, 0, 0, 1, sx, sy);
     // Frame ring (only the visible part matters; the canvas clips the rest).
     const fx0 = Math.max(gx - cell, this.px0 - cell);
     const fy0 = Math.max(gy - cell, this.py0 - cell);
@@ -311,6 +353,10 @@ export class Renderer {
     if (r1 > bh) r1 = bh;
     if (c1 > c0 && r1 > r0) {
       ctx.drawImage(this.boardCanvas, c0, r0, c1 - c0, r1 - r0, gx + c0 * cell, gy + r0 * cell, (c1 - c0) * cell, (r1 - r0) * cell);
+      // Crack stages, only where a crack pixel is at least one device pixel.
+      if (this.cracks.cracked > 0 && cell >= CRACK_RES) {
+        ctx.drawImage(this.cracks.canvas, c0 * CRACK_RES, r0 * CRACK_RES, (c1 - c0) * CRACK_RES, (r1 - r0) * CRACK_RES, gx + c0 * cell, gy + r0 * cell, (c1 - c0) * cell, (r1 - r0) * cell);
+      }
     }
 
     // Balls, interpolated between the last two fixed steps; culled outside the play area.
@@ -357,13 +403,81 @@ export class Renderer {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    this.drawParticles(gx, gy, cell, l.dpr);
     this.drawCoinPops(gx, gy, cell, nowS);
+    if (sx !== 0 || sy !== 0) ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Clear the tool row last, so no ring, sprite or pop-up ever draws under its buttons.
     if (this.th > 0 && this.tw > 0) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = BG;
       ctx.fillRect(this.tx0, this.ty0, this.tw, this.th);
     }
+  }
+
+  /** Real-time effect state: particles, shake kicks from breaks, the bomb and clears. */
+  private updateFx(now: number, dpr: number): void {
+    let dt = this.lastNow < 0 ? 0 : now - this.lastNow;
+    this.lastNow = now;
+    if (dt < 0) dt = 0;
+    else if (dt > 0.05) dt = 0.05;
+    const g = this.game;
+    const sh = this.shake;
+    const st = fxStats;
+    const ev = this.boardFx.last;
+    if (ev.breaks > 0 && sh.kickBreak()) st.kicksBreak++;
+    st.breaks += ev.breaks;
+    st.hits += ev.hits;
+    ev.breaks = 0;
+    ev.hits = 0;
+    const exploded = g.bomb.exploded;
+    if (this.lastExploded >= 0 && exploded > this.lastExploded) {
+      sh.kick(SHAKE_BOMB.amp, SHAKE_BOMB.decay);
+      st.kicksBomb++;
+    }
+    this.lastExploded = exploded;
+    const phase = g.runPhase;
+    if (phase === 'won-banner' && this.lastPhase === 'playing') {
+      sh.kick(SHAKE_CLEAR.amp, SHAKE_CLEAR.decay);
+      st.kicksClear++;
+    }
+    this.lastPhase = phase;
+    sh.update(dt, dpr, this.fxRand, g.settings.shake);
+    this.particles.update(dt);
+    st.particles = this.particles.count;
+    st.spawned = this.particles.spawned;
+    st.skipped = this.particles.skipped;
+    st.shakeAmp = sh.amp;
+    st.shakeX = sh.x;
+    st.shakeY = sh.y;
+    st.cracked = this.cracks.cracked;
+  }
+
+  /** Break and hit particles: squares in the pixel colour, fading in the second half of their life. */
+  private drawParticles(gx: number, gy: number, cell: number, dpr: number): void {
+    const p = this.particles;
+    if (p.count === 0) return;
+    const ctx = this.ctx;
+    const pal = this.palette;
+    const minPx = Math.max(1, Math.round(dpr));
+    const x0 = this.px0;
+    const y0 = this.py0;
+    const x1 = this.px1;
+    const y1 = this.py1;
+    let lastColor = -1;
+    for (let i = 0; i < p.count; i++) {
+      const s = Math.max(minPx, Math.round(p.size[i]! * cell));
+      const x = Math.round(gx + p.x[i]! * cell - s / 2);
+      const y = Math.round(gy + p.y[i]! * cell - s / 2);
+      if (x + s < x0 || x > x1 || y + s < y0 || y > y1) continue;
+      const c = p.color[i]!;
+      if (c !== lastColor) {
+        lastColor = c;
+        ctx.fillStyle = pal[c] ?? '#ffffff';
+      }
+      ctx.globalAlpha = particleAlpha(p.age[i]!, p.life[i]!);
+      ctx.fillRect(x, y, s, s);
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** "+X" pop-ups over broken pixels: gold, outlined, rising ~1 cell and fading (coinPops.ts). */

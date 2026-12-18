@@ -4,7 +4,7 @@
  * (docs/text/strings-draft.md). Numbers come in already formatted by
  * formatNumber() where they are coins or prices.
  */
-import type { BallClassKey, TreeNodeId } from '../config/balance';
+import type { BallClassKey, Rarity, TreeNodeId } from '../config/balance';
 
 /** Map display names keyed by picture id (src/levels). Max 14 characters. */
 const MAP_NAMES: Readonly<Record<string, string>> = {
@@ -26,9 +26,6 @@ const MAP_NAMES: Readonly<Record<string, string>> = {
   penguin: 'Penguin',
   guitar: 'Guitar',
 };
-
-/** "1 hit", "5 hits". */
-const hits = (n: number): string => `${n} ${n === 1 ? 'hit' : 'hits'}`;
 
 export const STR = {
   hint: 'Tap Summon!',
@@ -54,7 +51,6 @@ export const STR = {
 
   free: 'FREE',
   max: 'MAX',
-  newLabel: 'NEW',
   /** Ball class names (phase 4), keyed by BALL_CLASSES key; also the skill tree branch names of the classes. */
   classNames: {
     basic: 'Basic',
@@ -68,8 +64,29 @@ export const STR = {
     midas: 'Midas',
     mini: 'Mini',
   } satisfies Record<BallClassKey, string>,
-  /** Aria label of the class picker row above Summon (phase 4). */
-  classPicker: 'Ball type',
+  /** Rarity words (phase 4c random spawns). */
+  rarityNames: {
+    common: 'Common',
+    uncommon: 'Uncommon',
+    rare: 'Rare',
+    epic: 'Epic',
+    legendary: 'Legendary',
+  } satisfies Record<Rarity, string>,
+  /** Label pop at the start cell when a rare or better ball spawns (phase 4c). */
+  revealLabels: {
+    rare: 'RARE!',
+    epic: 'EPIC!',
+    legendary: 'LEGENDARY!',
+  } satisfies Partial<Record<Rarity, string>>,
+  /** Odds panel (phase 4c): the "%" button beside Summon and the panel it opens. */
+  oddsButton: '%',
+  oddsLabel: 'Summon odds',
+  oddsTitle: 'Summon odds',
+  oddsSub: 'Every Summon rolls one ball.',
+  /** A locked ball's name and chance in the odds panel. */
+  oddsUnknown: '?',
+  /** A locked ball whose level is reached but whose Unlock node is not bought yet. */
+  oddsInTree: 'Unlock in the tree',
 
   /** Display name of a map by picture id (falls back to the id). */
   mapName: (id: string): string => MAP_NAMES[id] ?? id,
@@ -208,8 +225,6 @@ export const STR = {
     bulkMax: (now: string): string => `Ball prices ×${now}`,
     freeBalls: (now: number, next: number): string => `Free balls ${now} → ${next}`,
     freeBallsMax: (now: number): string => `Free balls ${now}`,
-    heavyUnlock: (mult: number): string => `Unlocks Heavy balls: ${mult}× damage, plows through`,
-    heavyUnlocked: 'Heavy balls unlocked',
     heavyImpact: (now: string, next: string): string => `Heavy damage ${now} → ${next}`,
     heavyImpactMax: (now: string): string => `Heavy damage ${now}`,
     bombUnlock: 'Unlocks the Bomb: blows up pixels around its first hit',
@@ -240,14 +255,14 @@ export const STR = {
       seekerDamage: 'Seeker damage',
       midasTouch: 'Midas coins',
       midasDamage: 'Midas damage',
-      bouncyChance: 'Bouncy spawn chance',
-      burningChance: 'Burning spawn chance',
-      drillChance: 'Drill spawn chance',
-      splitterChance: 'Splitter spawn chance',
-      seekerChance: 'Seeker spawn chance',
-      midasChance: 'Midas spawn chance',
-      explosiveChance: 'Explosive spawn chance',
-      heavyChance: 'Heavy spawn chance',
+      bouncyChance: 'Bouncy chance',
+      burningChance: 'Burning chance',
+      drillChance: 'Drill chance',
+      splitterChance: 'Splitter chance',
+      seekerChance: 'Seeker chance',
+      midasChance: 'Midas chance',
+      explosiveChance: 'Explosive chance',
+      heavyChance: 'Heavy chance',
     } satisfies Partial<Record<TreeNodeId, string>>,
     /** Units of the phase 4 stats (numbers come in formatted). */
     pct: (n: string): string => `${n}%`,
@@ -257,20 +272,27 @@ export const STR = {
     breaks: (n: string, one: boolean): string => `${n} ${one ? 'break' : 'breaks'}`,
     pixels: (n: string, one: boolean): string => `${n} ${one ? 'pixel' : 'pixels'}`,
     degPerSec: (n: string): string => `${n}°/s`,
-    /** Unlock node lines of the ball classes (phase 4). */
-    classUnlock: {
-      explosive: 'Unlocks Explosive balls: every hit splashes the pixels around it',
-      bouncy: "Unlocks Bouncy balls: speed up with every bounce, the frame doesn't wear them",
-      splitter: 'Unlocks Splitter balls: breaking pixels spawns mini balls',
-      drill: 'Unlocks Drill balls: after a wall bounce they drill straight through pixels',
-      seeker: 'Unlocks Seeker balls: they steer toward the nearest pixels',
-      midas: 'Unlocks Midas balls: less damage, but pixels they hit pay more coins',
+    /**
+     * Unlock node lines of the ball classes (phase 4c): "Adds Explosive to Summon (Epic, 2%): every hit
+     * splashes the pixels around it". `pct` comes formatted ("2%").
+     */
+    addsToSummon: (name: string, rarity: string, pct: string, trait: string): string => `Adds ${name} to Summon (${rarity}, ${pct}): ${trait}`,
+    /** What each class does (the part after the colon). */
+    classTrait: {
+      explosive: 'every hit splashes the pixels around it',
+      bouncy: "speeds up with every bounce, the frame doesn't wear it",
+      splitter: 'breaking pixels spawns mini balls',
+      drill: 'after a wall bounce it drills straight through pixels',
+      seeker: 'steers toward the nearest pixels',
+      midas: 'less damage, but pixels it hits pay more coins',
     } satisfies Partial<Record<BallClassKey, string>>,
-    burningUnlock: (ticks: number): string => `Unlocks Burning balls: less HP, but every pixel they hit burns ${ticks} times`,
-    classUnlocked: (name: string): string => `${name} balls unlocked`,
-    /** First Break (phase 4b): hits the run's first pixel needs, now → next; at 1 hit "Breaks at once". */
-    firstBreak: (now: number, next: number): string =>
-      `First pixel: ${hits(now)} → ${next <= 1 ? 'breaks at once' : hits(next)}`,
+    burningTrait: (ticks: number): string => `less HP, but every pixel it hits burns ${ticks} times`,
+    heavyTrait: (mult: number): string => `${mult}× damage, plows through`,
+    /** Bought Unlock node: "Explosive in Summon (Epic)". */
+    inSummon: (name: string, rarity: string): string => `${name} in Summon (${rarity})`,
+    /** First Break (phase 4b): the opening's seconds now → next ("Opening 2.5s → 2.0s"), the last level "→ breaks at once". */
+    firstBreak: (now: string, next: string): string => `Opening ${now}s → ${next}s`,
+    firstBreakLast: (now: string): string => `Opening ${now}s → breaks at once`,
     firstBreakMax: 'Breaks at once',
   },
 } as const;

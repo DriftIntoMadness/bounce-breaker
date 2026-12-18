@@ -127,10 +127,16 @@ const STATS: Partial<Record<TreeNodeId, Stat>> = {
   heavyChance: { value: (_d, l) => classChanceAt(CLS_HEAVY, l), show: pctOf },
 };
 
-/** Class whose Unlock node this is (from BALL_CLASSES), or null. */
-function unlockedClass(id: TreeNodeId): BallClassKey | null {
-  for (const c of BALL_CLASSES) if (c.unlockNode === id) return c.key;
-  return null;
+/** Class id whose Unlock node this is (index in BALL_CLASSES), or −1. */
+function unlockedClass(id: TreeNodeId): number {
+  return BALL_CLASSES.findIndex((c) => c.unlockNode === id);
+}
+
+/** What a class does, for its Unlock line. */
+function classTrait(key: BallClassKey): string {
+  if (key === 'burning') return e4.burningTrait(BURN_TICKS);
+  if (key === 'heavy') return e4.heavyTrait(HEAVY_DAMAGE_MULT);
+  return (e4.classTrait as Partial<Record<BallClassKey, string>>)[key] ?? '';
 }
 
 /** Tree levels as the game has them (allocates: only when the panel text changes). */
@@ -142,11 +148,13 @@ function levelsOf(game: TreeTextView): Int32Array {
 
 function phase4Effect(game: TreeTextView, id: TreeNodeId, lv: number, maxed: boolean): string {
   const cls = unlockedClass(id);
-  if (cls !== null) {
-    const name = STR.classNames[cls];
-    if (maxed) return e4.classUnlocked(name);
-    if (cls === 'burning') return e4.burningUnlock(BURN_TICKS);
-    return (e4.classUnlock as Partial<Record<BallClassKey, string>>)[cls] ?? e4.classUnlocked(name);
+  if (cls >= 0) {
+    // Phase 4c: an Unlock node adds the class to Summon at its base chance (its Chance node at 0).
+    const def = BALL_CLASSES[cls]!;
+    const name = STR.classNames[def.key];
+    const rarity = STR.rarityNames[def.rarity];
+    if (maxed) return e4.inSummon(name, rarity);
+    return e4.addsToSummon(name, rarity, pctOf(classChanceAt(cls, 0)), classTrait(def.key));
   }
   const st = STATS[id];
   const label = (e4.stat as Partial<Record<TreeNodeId, string>>)[id];
@@ -192,8 +200,6 @@ export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
     }
     case 'extraBall':
       return maxed ? e.freeBallsMax(freeBallsAt(lv)) : e.freeBalls(freeBallsAt(lv), freeBallsAt(lv + 1));
-    case 'heavyUnlock':
-      return maxed ? e.heavyUnlocked : e.heavyUnlock(HEAVY_DAMAGE_MULT);
     case 'heavyImpact':
       return maxed ? e.heavyImpactMax(d(heavyAt(power, lv))) : e.heavyImpact(d(heavyAt(power, lv)), d(heavyAt(power, lv + 1)));
     case 'bombUnlock':
@@ -205,10 +211,11 @@ export function nodeEffect(game: TreeTextView, id: TreeNodeId): string {
       return maxed ? e.blastRadiusMax(r(lv)) : e.blastRadius(r(lv), r(lv + 1));
     }
     case 'firstBreak': {
-      // Opening timer (seconds); TODO(writer): move this line into strings.ts (e.firstBreak still formats hits).
+      // Opening timer (seconds).
       const now = openingSecondsAt(lv);
       const next = openingSecondsAt(lv + 1);
-      return maxed || now <= 0 ? e.firstBreakMax : `Opening ${now.toFixed(1)}s → ${next <= 0 ? 'breaks at once' : `${next.toFixed(1)}s`}`;
+      if (maxed || now <= 0) return e.firstBreakMax;
+      return next <= 0 ? e.firstBreakLast(now.toFixed(1)) : e.firstBreak(now.toFixed(1), next.toFixed(1));
     }
     case 'recharge': {
       const c = (l: number): string => bombCooldown(l).toFixed(1);

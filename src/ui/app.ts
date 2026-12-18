@@ -13,13 +13,15 @@ import { STR } from '../text/strings';
 import { Camera } from './camera';
 import { watchCanvasSize } from './canvasSize';
 import { ComboTracker } from './combo';
-import { createDebugApi, debugLayout, setScreenRects, syncDebugApi, syncPhase3Ui, type DebugGame, type LastSummonResult } from './debugApi';
+import { createDebugApi, debugLayout, setScreenRects, syncDebugApi, syncPhase3Ui, syncPhase4cUi, type DebugGame, type LastSummonResult } from './debugApi';
 import { place } from './dom';
 import { FrameStats } from './frameStats';
+import { R_LEGENDARY, R_UNCOMMON, revealRate } from './fx/spawnReveal';
 import { findVibrate, Haptics } from './haptics';
 import { HintScheduler } from './hints';
 import { Hud } from './hud';
 import { computeLayout, inPlayArea, inRect, type GameLayout, type Insets } from './layout';
+import { OddsPanel } from './oddsPanel';
 import { Overlays, type Screen } from './overlays';
 import { parseGameParams } from './params';
 import { Renderer, type RenderGame } from './renderer';
@@ -32,7 +34,7 @@ import { SummonHold } from './summonHold';
 import { TapMessages } from './tapMessages';
 import { TreeScreen } from './treeScreen';
 
-const PAUSED_SCREENS: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'confirm-reset', 'confirm-end']);
+const PAUSED_SCREENS: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'confirm-reset', 'confirm-end', 'odds']);
 const BOT_TAP_EVERY = Math.round(AUTOPLAY_TAP_INTERVAL_S * STEP_HZ);
 
 /**
@@ -135,6 +137,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     screen = s;
     if (s === 'pause') overlays.setEndRunVisible(g.tier > 0 && g.runPhase === 'playing');
     overlays.show(s);
+    oddsPanel.show(s === 'odds', game);
     if (s !== 'game') hud.clearCombo();
     // Phase 4: the speed-up countdown never shows between runs (the HUD does not update there).
     if (s === 'summary' || s === 'tree') hud.hideSpeedUp();
@@ -234,6 +237,16 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       click();
       camera.pressZoomButton();
     },
+    onOdds: () => {
+      // Phase 4c: the odds panel opens over a run (it pauses the game like the pause menu).
+      if (!started || screen !== 'game') return;
+      click();
+      setScreen('odds');
+    },
+  });
+  const oddsPanel = new OddsPanel(uiRoot, () => {
+    click();
+    setScreen('game');
   });
   // TEMPORARY test button; see src/ui/testCoins.ts.
   const testBtn = addTestCoinsButton(uiRoot, () => {
@@ -348,7 +361,6 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   let cssW = 0;
   let cssH = 0;
   let layout: GameLayout | null = null;
-  let layoutHeavy = false;
   let layoutBomb = false;
   let gridBoard = game.board;
 
@@ -362,9 +374,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const relayout = (): void => {
     if (devW <= 0 || cssW <= 0) return;
     safeArea.read(insets);
-    layoutHeavy = game.heavyUnlocked;
     layoutBomb = game.derived.bombUnlocked;
-    layout = computeLayout({ cssWidth: cssW, cssHeight: cssH, dpr: devW / cssW, insets, heavyChip: layoutHeavy, bombButton: layoutBomb });
+    layout = computeLayout({ cssWidth: cssW, cssHeight: cssH, dpr: devW / cssW, insets, bombButton: layoutBomb });
     // The camera sees the play area below the tool row (zoom and test buttons).
     const p = layout.view;
     const dpr = layout.dpr;
@@ -742,7 +753,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
 
     playEvents(t0);
     messages.update(Math.min(dt, 0.25));
-    if (game.heavyUnlocked !== layoutHeavy || game.derived.bombUnlocked !== layoutBomb) relayout();
+    if (game.derived.bombUnlocked !== layoutBomb) relayout();
 
     const b = game.board;
     if (b !== gridBoard) syncGrid();
@@ -750,6 +761,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     camera.update(Math.min(dt, 0.25));
 
     renderer.render(clock.alpha, t0 / 1000);
+    // Phase 4c spawn reveal: one chime per frame for the best rarity summoned (uncommon and up), rising with
+    // rarity; a legendary also vibrates (the renderer drew the rings and label and kicked the shake).
+    const best = renderer.reveal.frameBest;
+    if (best >= R_UNCOMMON) {
+      sound.play('reveal', t0, revealRate(best));
+      if (best === R_LEGENDARY) haptics.play('legendary', t0);
+    }
     // Between runs the HUD keeps showing how the run ended (the tier has already moved on after a win).
     if (screen === 'tree') treeScreen.update();
     else if (screen === 'summary') summary.update(summarySrc, t0);
@@ -760,6 +778,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     api.messageText = messages.latestText;
     syncDebugApi(api, g, stats, camera, sound);
     syncPhase3Ui(api, g, combo, haptics, hud.bumps, hud.bombFlashes);
+    syncPhase4cUi(api, renderer.reveal, oddsPanel, treeScreen);
     const pops = renderer.pops;
     api.coinPops.count = pops.count;
     api.coinPops.spawned = pops.spawned;

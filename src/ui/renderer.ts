@@ -18,7 +18,8 @@ import { SHAKE_BOMB, SHAKE_CLEAR, Shake } from './fx/shake';
 import { BALL_BREAK_FX_CAPACITY, type RunView } from './runView';
 import { STR } from '../text/strings';
 import { critAlpha, critRise, critScale, CritPops } from './fx/critPops';
-import { FL_BOMB, FL_RING, FL_SPLASH, Flashes, flashT } from './fx/flashes';
+import { FL_BOMB, FL_REVEAL, FL_RING, FL_SPLASH, Flashes, flashT } from './fx/flashes';
+import { R_EPIC, R_LEGENDARY, RANK_COLORS, REVEAL_LABEL_S, revealAlpha, revealScale, SpawnReveal } from './fx/spawnReveal';
 import { paintMask } from './fx/pixelArt';
 import { SpecialFxReader, type CritFxView, type SpecialFxView } from './fx/specialFx';
 import { SPECIAL_COLORS, SPECIAL_KEYS, SPECIAL_SPRITES, SpecialList, specialMask, specialSprite } from './fx/specials';
@@ -101,6 +102,14 @@ const EMBER_MAX_FILL = 0.55;
 const SPARK_BUDGET = 24;
 const SPARK_MAX_FILL = 0.6;
 const SPLASH_BUDGET = 16;
+/** Phase 4c spawn reveal label ("RARE!" …) by rarity rank; its font size (CSS px) and outline; the legendary one is bigger. */
+const REVEAL_TEXT: readonly string[] = ['', '', STR.revealLabels.rare, STR.revealLabels.epic, STR.revealLabels.legendary];
+const REVEAL_MIN_CSS = 20;
+const REVEAL_MAX_CSS = 30;
+const REVEAL_LEGENDARY_K = 1.25;
+const REVEAL_OUTLINE = '#140a22';
+/** Rough width of one label character in font sizes (heavy caps), to keep the label inside the view without measureText. */
+const REVEAL_CHAR_W = 0.74;
 /** Summon flash at the start cell: real seconds, and the size it grows to (cells). */
 const SUMMON_FLASH_S = 0.28;
 /** Pop-ups merge within this many font sizes of each other (no stacked "+X" when zoomed in). */
@@ -221,6 +230,10 @@ export class Renderer {
   private readonly specialSprites: HTMLCanvasElement[] = [];
   readonly flashes = new Flashes();
   readonly crits = new CritPops();
+  /** Phase 4c: rarity reveal of each summoned ball (rings, label, legendary shake); the app reads frameBest for sound. */
+  readonly reveal = new SpawnReveal();
+  private revealFontPx = -1;
+  private revealFont = '';
   private readonly specialReader: SpecialFxReader;
   private readonly specialPal = { white: 0, gold: 0, goldLight: 0, orange: 0, dark: 0 };
   private critFontPx = -1;
@@ -278,6 +291,7 @@ export class Renderer {
     sp.orange = this.paletteBase + PC_ORANGE;
     sp.dark = this.paletteBase + PC_SOOT;
     this.specialReader.reset();
+    this.reveal.clearLabel();
     this.flashes.clear();
     this.crits.clear();
     this.specials.rebuild(null, -1);
@@ -686,6 +700,7 @@ export class Renderer {
     this.drawFlashes(gx, gy, cell, nowS);
     this.drawParticles(gx, gy, cell, l.dpr);
     this.drawCrits(gx, gy, cell, nowS, l.dpr);
+    this.drawRevealLabel(gx, gy, cell, nowS, l.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Clear the tool row, so no ring, sprite or particle ever draws under its buttons.
     if (this.th > 0 && this.tw > 0) {
@@ -729,6 +744,8 @@ export class Renderer {
     else this.winAt = -Infinity;
     this.lastPhase = phase;
     this.specialReader.read(g.specialFx, g.critFx, g.specialFx ? g.specialFx.x.length : 1, g.critFx ? g.critFx.x.length : 1, this.fxView, now, sh, this.specialPal);
+    const board = this.board!;
+    this.reveal.read(g.spawnFx, g.spawnFx.cls.length, now, board.startX, board.startY, this.flashes, sh);
     this.flashes.update(now);
     this.crits.update(now);
     st.flashes = this.flashes.count;
@@ -1073,6 +1090,79 @@ export class Renderer {
     fxStats.burnDrawn = drawn;
   }
 
+  /**
+   * Phase 4c spawn reveal ring (device px centre x, y): a thick ring in the rarity colour growing to `size`
+   * cells and fading; epic and legendary are thicker; a legendary adds a gold glow square and a white inner ring.
+   */
+  private drawRevealRing(x: number, y: number, rank: number, size: number, t: number, cell: number): void {
+    const ctx = this.ctx;
+    const color = RANK_COLORS[rank]!;
+    const ease = 1 - (1 - t) * (1 - t);
+    const rad = Math.max(1, (0.5 + (size - 0.5) * ease) * cell);
+    if (rank === R_LEGENDARY) {
+      const half = Math.max(1, Math.round(size * 0.75 * (0.4 + 0.6 * ease) * cell));
+      ctx.globalAlpha = 0.4 * (1 - t);
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x - half), Math.round(y - half), half * 2, half * 2);
+    }
+    ctx.globalAlpha = 1 - t;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, Math.round(cell / (rank >= R_EPIC ? 2.5 : 3.5)));
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.stroke();
+    if (rank === R_LEGENDARY) {
+      ctx.strokeStyle = SPARKLE;
+      ctx.lineWidth = Math.max(1, Math.round(cell / 5));
+      ctx.beginPath();
+      ctx.arc(x, y, rad * 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Phase 4c reveal label ("RARE!", "EPIC!", "LEGENDARY!") above the start cell in the rarity colour: punches
+   * in, rises a little, fades. One at a time (SpawnReveal). Kept inside the view; the font string is rebuilt
+   * only when its size changes.
+   */
+  private drawRevealLabel(gx: number, gy: number, cell: number, now: number, dpr: number): void {
+    const rv = this.reveal;
+    const rank = rv.labelRank;
+    if (rank < 0) return;
+    const age = now - rv.labelBorn;
+    const life = REVEAL_LABEL_S[rank]!;
+    if (age < 0 || age >= life) return;
+    const text = REVEAL_TEXT[rank]!;
+    const ctx = this.ctx;
+    const base = Math.min(REVEAL_MAX_CSS * dpr, Math.max(REVEAL_MIN_CSS * dpr, cell * 1.4));
+    const fontPx = Math.round(base * (rank === R_LEGENDARY ? REVEAL_LEGENDARY_K : 1));
+    if (fontPx !== this.revealFontPx) {
+      this.revealFontPx = fontPx;
+      this.revealFont = `900 ${fontPx}px ${POP_FONT_FAMILY}`;
+    }
+    ctx.font = this.revealFont;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2, Math.round(fontPx / 5));
+    ctx.strokeStyle = REVEAL_OUTLINE;
+    ctx.fillStyle = RANK_COLORS[rank]!;
+    const b = this.board!;
+    const sx = this.shake.x;
+    const sy = this.shake.y;
+    const halfW = (fontPx * REVEAL_CHAR_W * text.length) / 2;
+    const k = age / life;
+    let x = gx + b.startX * cell + sx;
+    let y = gy + b.startY * cell + sy - cell * 0.9 - fontPx * (0.7 + 0.5 * (1 - (1 - k) * (1 - k)));
+    if (x - halfW < this.px0) x = this.px0 + halfW;
+    if (x + halfW > this.px1) x = this.px1 - halfW;
+    if (y - fontPx < this.py0) y = this.py0 + fontPx;
+    ctx.globalAlpha = revealAlpha(age, life);
+    drawPopText(ctx, text, x, y, revealScale(age));
+    ctx.setTransform(1, 0, 0, 1, sx, sy);
+    ctx.globalAlpha = 1;
+  }
+
   /** Summon flash: a bright square growing out of the start cell and fading. */
   private drawSummonFlash(gx: number, gy: number, cell: number): void {
     const age = this.now - this.summonAt;
@@ -1160,6 +1250,9 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(x, y, Math.max(1, (0.4 + (f.size[i]! - 0.4) * (1 - (1 - t) * (1 - t))) * cell), 0, Math.PI * 2);
         ctx.stroke();
+      } else if (kind >= FL_REVEAL) {
+        this.drawRevealRing(x, y, kind - FL_REVEAL + 1, f.size[i]!, t, cell);
+        ctx.lineWidth = Math.max(1, Math.round(cell / 5));
       } else {
         // Square flash: grows fast, fades; the bomb pixel gets a bright core.
         const half = Math.max(1, Math.round(f.size[i]! * (0.5 + 0.5 * t) * cell));

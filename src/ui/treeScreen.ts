@@ -360,6 +360,24 @@ export class TreeScreen {
     }
     // No browser menu on the tree (right click buys max on a node; a long touch press must not open one).
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    // A hold must never stay stuck when its release never reaches the node (the app went to the background,
+    // the window lost focus, the browser cancelled the touch or the finger came up somewhere else): end it,
+    // so the 2 s timer cannot buy max on its own and the next press works.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.endPress();
+    });
+    window.addEventListener('blur', () => this.endPress());
+    const endIfPress = (e: PointerEvent): void => {
+      if (e.pointerId === this.pressId) this.endPress();
+    };
+    window.addEventListener('pointercancel', endIfPress);
+    // A release on the node runs the node's own pointerup first (the tap; it ends the press), so this only
+    // ends presses released somewhere else.
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== this.pressId || !this.pressView) return;
+      if (e.target instanceof Node && this.pressView.root.contains(e.target)) return;
+      this.endPress();
+    });
     this.holdRing = document.createElementNS(svgNs, 'svg');
     this.holdRing.setAttribute('class', 'node-hold');
     this.holdRing.setAttribute('viewBox', `0 0 ${NODE_W} ${NODE_H}`);
@@ -400,6 +418,16 @@ export class TreeScreen {
 
   get isOpen(): boolean {
     return !this.root.hidden;
+  }
+
+  /** A node press (tap or hold) is in progress (tests: a hold ends on blur / hide / cancel). */
+  get pressing(): boolean {
+    return this.pressView !== null;
+  }
+
+  /** The hold timer is running (a hold that would buy max). */
+  get holding(): boolean {
+    return this.holdTimer !== 0;
   }
 
   open(): void {

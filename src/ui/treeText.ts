@@ -19,7 +19,8 @@ import {
 } from '../config/balance';
 import { formatNumber } from '../game/format';
 import { critChance, critMult } from '../game/crit';
-import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_MIDAS, CLS_SEEKER } from '../game/economy';
+import { CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY, CLS_MIDAS, CLS_SEEKER, CLS_SPLITTER } from '../game/economy';
+import { classChanceAt } from '../game/spawn';
 import { bombCooldown, bombRadius, computeDerived, makeDerived, nodeCostAt, nodeIndex, openingSecondsAt, type DerivedStats } from '../game/tree';
 import { STR } from '../text/strings';
 
@@ -115,6 +116,15 @@ const STATS: Partial<Record<TreeNodeId, Stat>> = {
   seekerDamage: { value: (d) => d.classDamage[CLS_SEEKER]!, show: dmg },
   midasTouch: { value: (d) => d.midasCoinMult, show: (v) => e4.times(trim2(v)) },
   midasDamage: { value: (d) => d.classDamage[CLS_MIDAS]!, show: dmg },
+  // Phase 4c Chance nodes: the class's own spawn chance "8% → 9%" (before the Basic floor, which the table never reaches).
+  bouncyChance: { value: (_d, l) => classChanceAt(CLS_BOUNCY, l), show: pctOf },
+  burningChance: { value: (_d, l) => classChanceAt(CLS_BURNING, l), show: pctOf },
+  drillChance: { value: (_d, l) => classChanceAt(CLS_DRILL, l), show: pctOf },
+  splitterChance: { value: (_d, l) => classChanceAt(CLS_SPLITTER, l), show: pctOf },
+  seekerChance: { value: (_d, l) => classChanceAt(CLS_SEEKER, l), show: pctOf },
+  midasChance: { value: (_d, l) => classChanceAt(CLS_MIDAS, l), show: pctOf },
+  explosiveChance: { value: (_d, l) => classChanceAt(CLS_EXPLOSIVE, l), show: pctOf },
+  heavyChance: { value: (_d, l) => classChanceAt(CLS_HEAVY, l), show: pctOf },
 };
 
 /** Class whose Unlock node this is (from BALL_CLASSES), or null. */

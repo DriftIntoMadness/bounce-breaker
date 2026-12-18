@@ -74,31 +74,33 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 
 ## Balls
 
-- **Buying**: the big **Summon** button buys one ball of the selected class with coins; holding it repeats (after 0.4 s, every 0.15 s). The ball spawns at the centre of the start cell. Every run starts with 1 free basic ball (more with Extra Ball).
+- **Buying** (phase 4c, `docs/specs/phase4c-random-spawns.md`): the big **Summon** button buys one ball with coins and **rolls its class** from the spawn odds below (the game's seeded random numbers, so a run is reproducible); holding it repeats (after 0.4 s, every 0.15 s). There is no class picker. The ball spawns at the centre of the start cell. Every run starts with 1 free ball (more with Extra Ball); free balls are always Basic.
 - **Summon direction**: toward where most of the unbroken picture is. The area around the start cell is split into 16 direction sectors; summons cycle through the (up to 3) fullest sectors, each with a small golden-ratio offset, then the 10° clamp. Deterministic, no randomness.
-- **Price** (per run, phase 4: one shared ladder): the next paid ball of any class costs 5 × 1.18^(paid balls of every class this run) × the class's price factor (table below) × Cheaper Balls discount × the tier factor (total HP of tier T / total HP of tier 1)^0.6 (bosses included). Free balls, minis and ball-pixel balls don't climb the ladder. Prices reset every run.
+- **Price** (per run, phase 4c: one price per summon, whatever it rolls): the next paid summon costs 4 × 1.11^(paid summons this run) × Cheaper Balls discount × the tier factor (total HP of tier T / total HP of tier 1)^0.6 (bosses included), rounded, at least 1. Free balls, minis and ball-pixel balls don't climb the ladder. Prices reset every run.
 - **Wear (ball HP)**: every bounce costs 1 ball HP (a Heavy loses 2, `HEAVY_WEAR_MULT`): off the frame or off pixels (a contact counts once however many cells it hits; a Heavy plowing through a pixel also counts). Ball HP = 60 bounces, +5% per Toughness level (max 90). At 0 the ball breaks (shrinking ring, crack sound). Balls look more worn in 4 stages (darker, then a red rim at 25% or less). Why every bounce: it is the simplest rule to see, and a ball bouncing in empty space would otherwise keep a lost run alive forever.
 - **Can't afford**: Summon shows "Need <price>" above the button.
 - **Maximum**: 300 living balls, for performance on phones.
 - **"Stronger each"**: all balls of one class share the same stats, set by the tree when the run starts.
 - **Damage**: a basic ball deals damage = 1.18^(Power level) (a decimal number). Other classes multiply it by their own factor.
-- **Classes** (each unlocked on the skill tree; you choose which class Summon buys with the chips in the HUD):
+- **Classes** (each unlocked on the skill tree; Summon rolls which one you get):
 
-Phase 4 (`docs/specs/phase4-content.md`): every class has its own tree branch (Unlock, gated by "Reach Level N", + 2 upgrades). The price factor is about how many Basic balls one ball of the class is worth.
+Phase 4 (`docs/specs/phase4-content.md`) gave every class its own tree branch (Unlock, gated by "Reach Level N", + 2 upgrades); phase 4c (owner, 2026-12-18) replaced choosing with **random spawns by rarity**: the rarer the class, the stronger it is and the later it unlocks. Each special class also gets a **Chance** node that raises its own spawn chance; Basic gets the rest (never below 20%).
 
-| Class | Unlock | Price factor | Mechanic (numbers: level 0 → upgrade max) | Upgrades |
-|---|---|---|---|---|
-| Basic | – | 1 | White ball, Power damage. The cheap filler. | (Power, Speed, Toughness) |
-| Heavy | Heavy Balls (Power 3) | 10 | 3.5× damage (+5% per Heavy Impact level), 0.75× speed, wears 2×, plows through pixels it breaks. Still the strongest pick. | Heavy Impact |
-| Bouncy | Level 2 | 0.8 | 0.8× damage (+0.1/level); frame bounces don't wear it; +8% speed per bounce up to 1.8× → 2.5×. Good in open, late pictures. | Bouncy Top Speed, Bouncy Damage |
-| Explosive | Level 3 | 6 | Each hit splashes 0.3 → 0.5 × damage to the 8 neighbours (radius 2 at Explosive Size); 0.8× speed, wears 1.5×. Area damage, second strongest. | Explosive Power, Explosive Size |
-| Burning | Level 4 | 1 | Ball HP × 0.35 → 0.8; every hit pixel burns 5 ticks (one per 0.5 s), each 0.5 → 1.5 × the hit. Damage over time on tough pixels. | Burn Damage, Burning Toughness |
-| Splitter | Level 5 | 2.5 | Every 3rd → every break spawns a free mini ball (0.75× damage, 20 → 50 bounces, at most 100 minis alive). Strong once pixels break fast. | Split Rate, Mini Lifespan |
-| Drill | Level 6 | 0.9 | After each frame bounce passes through 4 → 12 pixels without bouncing; HP × 0.6 → 1.2. Reaches deep pockets. | Drill Depth, Drill Toughness |
-| Seeker | Level 8 | 2 | Steers to the nearest pixels (30 → 120 °/s); +0.1 damage/level. Never wastes bounces in empty space. | Seeker Turning, Seeker Damage |
-| Midas | Level 10 | 1.5 | 0.5× damage, × 3 → × 6 coins from its direct hits: the money ball, buys more balls. | Midas Touch, Midas Damage |
+| Class | Rarity | Unlock | Spawn chance (Chance node 0 → max) | Worth (× Basic, sim) | Mechanic (numbers: level 0 → upgrade max) | Upgrades |
+|---|---|---|---|---|---|---|
+| Basic | common | – | the rest (100% → 23% with everything maxed) | 1 | White ball, Power damage. | (Power, Speed, Toughness) |
+| Bouncy | uncommon | Level 2 | 8% → 15% (+1% × 7) | ~1.8 | 0.85× damage (+0.1/level); frame bounces don't wear it; +8% speed per bounce up to 1.8× → 2.5×. | Top Speed, Bouncy Damage, Bouncy Chance |
+| Burning | uncommon | Level 3 | 8% → 15% | ~1.6 | Ball HP × 0.4 → 0.8; every hit pixel burns 5 ticks (one per 0.5 s), each 0.5 → 1.5 × the hit. | Burn Damage, Burning Toughness, Burning Chance |
+| Drill | uncommon | Level 4 | 8% → 15% | ~1.6 | After each frame bounce passes through 4 → 12 pixels without bouncing; HP × 1.0 → 1.5. | Drill Depth, Drill Toughness, Drill Chance |
+| Splitter | rare | Level 5 | 4% → 8% (+1% × 4) | ~2.3 | 1.6× damage; every 3rd → every break spawns a free mini ball (0.75× damage, 20 → 50 bounces, at most 100 minis alive). | Split Rate, Mini Lifespan, Splitter Chance |
+| Seeker | rare | Level 6 | 4% → 8% | ~2.4 | 1.75× damage (+0.1/level); steers to the nearest pixels (30 → 120 °/s). | Seeker Turning, Seeker Damage, Seeker Chance |
+| Midas | rare | Level 7 | 4% → 8% | 2.5 → 7 in coins | 0.5× damage (+0.05/level), × 5 → × 7 coins from its direct hits: the money ball. | Midas Touch, Midas Damage, Midas Chance |
+| Explosive | epic | Level 8 | 2% → 5% (+0.5% × 6) | ~4 → ~9 | 2× damage; each hit splashes 0.5 → 0.7 × the hit to the 8 neighbours (radius 2 at Explosive Size); 0.8× speed, wears 1.5×. | Explosive Power, Explosive Size, Explosive Chance |
+| Heavy | legendary | Level 9 + Power 3 | 1% → 3% (+0.5% × 4) | ~10 | 16× damage (+2.5% per Heavy Impact level), 0.75× speed, wears 2×, plows through pixels it breaks. | Heavy Impact, Heavy Chance |
 
-Why Heavy first: one small rule (skip the bounce when the hit breaks the pixel), readable without any particles or sound (you can see straight tunnels through the art), and it gives an early "wow" moment: at tier 1 a heavy ball breaks every pixel in one hit and drills straight lines through the whole picture. The owner named it first.
+"Worth" is measured with the sim's tree at the tiers where the class appears: the same number of balls of that class against Basic, on a fresh picture and over a whole clear at a fixed summon rate (`docs/specs/phase4c-random-spawns.md`, Designer notes). Every special is worth more than Basic, so a roll never feels like a loss. Old saves that already own an unlock (e.g. Heavy from phase 2–4) keep it; the Level only gates buying.
+
+Why Heavy last now: it was the first class (one small rule, straight tunnels through the art), but as a 1–3% legendary it is the big "wow" roll of the late game: a grey ball that plows straight lines through a boss picture. The early lift it used to give now comes from cheaper Toughness / Speed / Cheaper Balls and more early skill points.
 
 ## Bomb (active skill, phase 2b)
 
@@ -124,25 +126,26 @@ Values (phase 3b, costs in skill points; tuned in `src/config/balance.ts`). Skil
 |---|---|---|---|---|---|
 | Ball (root) | – | owned | – | – | – |
 | Power | damage ×1.18 | 8 | 1.125 | 200 | Ball |
-| Toughness | ball HP +5% (+3 bounces) | 4 | 1.73 | 10 | Ball |
-| Speed | ball speed +10% | 5 | 1.67 | 10 | Ball |
+| Toughness | ball HP +5% (+3 bounces) | 4 | 1.45 | 10 | Ball |
+| Speed | ball speed +10% | 5 | 1.45 | 10 | Ball |
 | Coin Value | coins ×1.08 (run coins only, not points) | 6 | 1.3 | 200 | Ball |
-| Cheaper Balls | ball prices ×0.9 | 8 | 1.5 | 15 | Coin Value 1 |
+| Cheaper Balls | ball prices ×0.9 | 8 | 1.35 | 15 | Coin Value 1 |
 | Extra Ball | +1 free ball per run | 30 | 2.5 | 4 | Cheaper Balls 1 |
 | Bomb | unlocks the Bomb | 12 | – | 1 | Power 1 |
 | Blast Power | bomb damage +25% | 16 | 1.41 | 20 | Bomb |
 | Blast Radius | blast radius +0.4 cells | 60 | 2.03 | 5 | Blast Power 1 |
 | Recharge | bomb recharge 20 s → 5 s (linear) | 40 | 1.84 | 8 | Bomb |
-| Heavy Balls | unlocks the Heavy class | 32 | – | 1 | Power 3 |
-| Heavy Impact | Heavy damage +5% | 120 | 1.23 | 20 | Heavy Balls |
+| Heavy Balls | unlocks the Heavy class (legendary) | 260 | – | 1 | Power 3 + Reach Level 9 |
+| Heavy Impact | Heavy damage +2.5% | 120 | 1.23 | 20 | Heavy Balls |
 | Crit Chance | crit 0.1% → 1% | 25 | 1.5 | 10 | Power 1 |
 | Crit Damage | crit 1.5× → 4× | 30 | 1.45 | 10 | Crit Chance 1 |
 | First Break | opening 2.5 → 2 → 1.5 → 1 → 0.5 → 0 s (0 = pixels break at once, as before phase 4b) | 20 | 1.6 | 5 | Power 1 |
-| Bouncy / Explosive / Burning / Drill / Seeker Unlock | unlocks the class | 40 / 60 / 80 / 120 / 160 | – | 1 | Power 1 + Reach Level 2 / 3 / 4 / 6 / 8 |
-| Splitter / Midas Unlock | unlocks the class | 100 / 200 | – | 1 | Coin Value 1 + Reach Level 5 / 10 |
-| Class upgrades (2 per class) | see the class table | 30–120 | 1.35–1.8 | 1–10 | its Unlock |
+| Bouncy / Burning / Drill / Seeker / Explosive Unlock | unlocks the class | 40 / 80 / 120 / 160 / 220 | – | 1 | Power 1 + Reach Level 2 / 3 / 4 / 6 / 8 |
+| Splitter / Midas Unlock | unlocks the class | 100 / 200 | – | 1 | Coin Value 1 + Reach Level 5 / 7 |
+| Class upgrades (2 per class) | see the class table | 30–250 | 1–1.8 | 1–10 | its Unlock |
+| Bouncy / Burning / Drill / Splitter / Seeker / Midas / Explosive / Heavy Chance (phase 4c) | that class's spawn chance +1% (uncommon, rare) or +0.5% (epic, legendary) | 30 / 60 / 90 / 120 / 150 / 180 / 240 / 300 | 1.6 | 7 / 7 / 7 / 4 / 4 / 4 / 6 / 4 | its Unlock |
 
-Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.3) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Heavy Balls comes early (about tier 3–4) so tiers 4–6 have no pre-Heavy hump.
+Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.3) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Phase 4c: Heavy is a Level 9 legendary now, so Toughness, Speed and Cheaper Balls got cheaper growths (1.45 / 1.45 / 1.35) and arrive by tiers 5–10 instead; that keeps tiers 4–9 getting faster without Heavy.
 
 Full intended tree for later phases (names are placeholders for the writer):
 
@@ -158,7 +161,7 @@ Rule for future classes: every class gets one unlock node and 1–3 nodes that m
 - A hit removes min(damage, HP left) from the pixel. You get 1 coin per HP removed (no coins for overkill), plus a break bonus equal to the pixel's max HP when it breaks. Everything is multiplied by the Coin Value multiplier. Bomb and collapse damage pay the same way. Each pixel broken by a ball or the Bomb shows a gold "+X" pop-up with the coins it paid in total.
 - **Coins are per run** (phase 3b): every run starts with 0 coins (`RUN_START_COINS`); coins earned go in at once and only buy balls. A run in progress is saved with its coins.
 - **Skill points** (phase 3b): saved, never reset (only Reset progress). Paid once at the end of every run (win, fail or End run), shown on the run summary:
-  - Tier T ≥ 1: max(1, round(82 × (HP(T) / boss(T) / 900)^0.48 × (p / 100)^1.5 × (1.5 if cleared))), p = % of pixels broken, boss(T) = the boss HP multiplier (a boss pays like a normal tier of its number, so its extra HP is not extra pay). That is ×1.39 per tier; a fail at 50% pays 35% of a 100% run, a clear 1.5×. Examples: tier 1 clear 78, tier 10 clear 1,765, tier 12 boss fails 1.1k–1.6k, tier 30 clear 1.8M.
+  - Tier T ≥ 1: max(1, round(120 × (HP(T) / boss(T) / 900)^0.46 × (p / 100)^1.5 × (1.5 if cleared))), p = % of pixels broken, boss(T) = the boss HP multiplier (a boss pays like a normal tier of its number, so its extra HP is not extra pay). That is ×1.41 per tier; a fail at 50% pays 35% of a 100% run, a clear 1.5×. Examples (phase 4c): tier 1 clear 180, tier 10 clear 3,884, tier 12 boss fails 2.4k–3.4k, tier 20 clear 118k, tier 30 clear 3.6M. (Phase 4c raised the base 82 → 120 and lowered the exponent 0.48 → 0.46: more points early, about the same late.)
   - Tutorial clear: 25 points (the first few nodes cost 4–8).
   - No farming: a lower tier always pays less than the same result one tier up (and the next run is always the highest unlocked tier).
 - **Win**: when the last pixel breaks (no coin clear bonus since phase 3b: coins reset at the next run, so the clear pays skill points ×1.5 instead), the banner "Tier T cleared!" shows for 2.5 s, then the run summary; the next tier unlocks.
@@ -187,7 +190,7 @@ Every direct ball hit rolls a crit: Crit Chance 0.1% at level 1 → 1% at level 
 
 `npm run sim` plays the real game logic headless for seeds 1 to 5 from a fresh save, until 150 real minutes or tier 41. All times are **real** time: each game step counts 1/autoSpeed (the ×3/×5 speed-up), plus 4 s per run for the summary and tree.
 
-**Run bot** (phase 3b, `src/game/bot.ts`), every 0.5 s of game time: launch the Bomb if ready; then summon while affordable (free balls first, then the first affordable class of Heavy, Explosive, Splitter, Seeker, Drill, Bouncy, Burning, Midas, Basic, at most 10 per tick). Coins are per run, so it spends freely; it never buys during the collapse (with balls alive) or the win banner and never ends a run early. **Tree bot**, after every run: buy the cheapest available node with skill points until nothing is affordable, then Next tier / Try again. A **lazy** scenario plays the tutorial tapping Summon only when no ball is alive.
+**Run bot** (phase 3b, `src/game/bot.ts`), every 0.5 s of game time: tap Summon while affordable (free balls first; phase 4c: each paid summon rolls its class like a player's), at most 10 per tick; then launch the Bomb if ready. Coins are per run, so it spends freely; it never buys during the collapse (with balls alive) or the win banner and never ends a run early. **Tree bot**, after every run: buy the cheapest available node with skill points (Chance nodes included) until nothing is affordable, then Next tier / Try again. The sim also prints, per seed, the Basic share of rolled summons around tiers 10 / 20 / 30 and the spawn count per class. A **lazy** scenario plays the tutorial tapping Summon only when no ball is alive.
 
 | # | Target |
 |---|---|
@@ -200,7 +203,9 @@ Every direct ball hit rolls a crit: Crit Chance 0.1% at level 1 → 1% at level 
 | P7 | No run outside the tutorial shorter than 20 s; at least 80% of runs 30–180 s and 95% at most 300 s |
 | P8 | At least 50% of failed runs are followed by at least one tree purchase; never 5 failed runs in a row without one (a fail always pays skill points, but late in the game one fail is not always enough for a node) |
 
-Real sim (2026-12-18, phase 4b: weaker opening, First Break, Bomb starts on a full recharge, ball ladder 4 × 1.12^n, tier HP ×2.1, collapse 2 s): tutorial 0:05, lazy 0:36; tier 1 won first try in 37–40 s; tiers 2–9 one run each in 21–35 s (tiers 7–9 median 24–26 s: faster than tier 1); **first fail at tier 12 in every seed**; tier 30 at 48–51 min; tiers 13–30 1.78–1.83 runs per tier; tiers 31–40 about 6 runs per tier, tier 33 at 69–70 min; runs min 21 / median 89 / max 137 s, 92–95% in 30–180 s; 82% reach ×3; ~70% of fails followed by a purchase, longest no-purchase streak 3. All P1–P8 pass.
+Real sim (2026-12-18, phase 4c random spawns: one price per summon 4 × 1.11^n, rarity unlocks L2–L9, class strengths retuned, skill points 120 × HP^0.46, cheaper Toughness / Speed / Cheaper Balls): tutorial 0:05, lazy 0:36; tier 1 won first try in 42–47 s; tiers 2–9 one run each in 20–47 s (tiers 7–9 median 34–37 s: faster than tier 1); **first fail at tier 12 in every seed** (boss, 3 runs); tier 30 at 48:54–50:48; tiers 13–30 1.78–1.89 runs per tier; tiers 31–40 5.9–6.1 runs per tier, tier 33 at 74–77 min; runs min 20 / median 93 / max 180 s, 94–96% in 30–180 s; 81% reach ×3; ~67% of fails followed by a purchase, longest no-purchase streak 3. Basic share of rolled summons: ~65–70% at tier 10, ~29–34% at tier 20, ~22–23% at tier 30. Paid spawns per seed (150 min): about 4,100 Basic, 2,100–2,300 each uncommon, 1,050–1,150 each rare, ~650 Explosive, ~350 Heavy. All P1–P8 pass; the targets did not change.
+
+Previous (phase 4b: weaker opening, First Break, Bomb starts on a full recharge, ball ladder 4 × 1.12^n, tier HP ×2.1, collapse 2 s): tutorial 0:05, lazy 0:36; tier 1 won first try in 37–40 s; tiers 2–9 one run each in 21–35 s (tiers 7–9 median 24–26 s: faster than tier 1); **first fail at tier 12 in every seed**; tier 30 at 48–51 min; tiers 13–30 1.78–1.83 runs per tier; tiers 31–40 about 6 runs per tier, tier 33 at 69–70 min; runs min 21 / median 89 / max 137 s, 92–95% in 30–180 s; 82% reach ×3; ~70% of fails followed by a purchase, longest no-purchase streak 3. All P1–P8 pass.
 
 Previous (phase 4 with the shared price ladder; the run bot buys the strongest affordable class first: Heavy, Explosive, Splitter, Seeker, Drill, Bouncy, Burning, Midas, Basic): tutorial 0:06, lazy 0:35; tier 1 won first try in 61–65 s; tiers 1–11 one run each; **first fail at tier 12 in every seed**; tier 30 at 49–51 min; tiers 13–30 1.83–1.89 runs per tier; tiers 31–40 about 6.3 runs per tier, tier 33 at 66–70 min; runs min 26 / median 83 / max 126 s, 98% in 30–180 s; 83% reach ×3; ~68% of fails followed by a purchase, longest no-purchase streak 3. All P1–P8 pass. Gold pixels 4–6% of run coins. Per-class check (tier 31, same tree, buying only that class): Heavy and Explosive clear fastest; Splitter, Drill, Seeker, Bouncy, Burning reach 85–100%; Midas 82% (it pays in coins, not damage); Basic alone 80%.
 
@@ -236,7 +241,7 @@ A 5-minute bus session should contain: 2–4 runs, each one a picture blowing ap
 
 ## Save
 
-- All progress is one JSON object (version 5 since phase 3b): save version, saved-at time, skill points, the run's coins, highest tier, best % on that tier, tree levels, the run in progress (map, tier, every pixel's HP, wallet, earnings, free balls left, balls bought this run, each living ball's class and HP left, Bomb recharge) or none between runs, selected class, hint flags, lifetime stats (pixels broken, coins earned, pictures cleared, balls bought, balls broken, bombs launched, runs, failed runs, taps, play time), settings (sound). Exact format: phase 2c spec.
+- All progress is one JSON object (version 7 since phase 4c; no selected class since the picker is gone): save version, saved-at time, skill points, the run's coins, highest tier, best % on that tier, tree levels, the run in progress (map, tier, every pixel's HP, wallet, earnings, free balls left, balls bought this run, each living ball's class and HP left, Bomb recharge) or none between runs, hint flags, lifetime stats (pixels broken, coins earned, pictures cleared, balls bought, balls broken, bombs launched, runs, failed runs, taps, play time), settings (sound). Exact format: phase 2c spec.
 - Versioned with migrations, so updates never wipe progress. v1/v2 saves (only the owner's test saves exist) keep their tree levels (clamped to the new maximums), stats and settings, and start at the tutorial with 0 points. v4 → v5 (phase 3b): skill points = the v4 coins converted as "that many tier-T clears" (coins ÷ (2.35 × HP(T)) × the points of a tier-T clear), at least the cheapest next node if there were any coins; a saved run keeps its coins; tree and tier kept. Ball positions and a bomb in flight are not saved: on load the balls regroup (the fountain) and the Bomb keeps its saved recharge (a run whose first ball never launched starts it full, phase 4b). The run also saves the opening time left (`openingLeft`, phase 4b; missing = 0 = opened, so older saves are never re-weakened).
 - Read and write it only through a `SaveStore` interface. Phase 2: `LocalSaveStore` on `localStorage`, key `bounce-breaker:save` (namespaced, because all of the account's GitHub Pages sites share one origin). Phase 5: Capacitor Preferences behind the same interface. Phase 6: Play Games cloud save behind the same interface.
 - The web version and the Android app are different origins, so their saves are separate. Cloud save (phase 6) is the bridge; no manual export in the first build.
@@ -246,7 +251,7 @@ A 5-minute bus session should contain: 2–4 runs, each one a picture blowing ap
 
 ## Screens
 
-- **Game (a run)**: picture with frame in the play area, zoomed by the camera; "Show all" / "Follow" zoom button in the play area's top-right corner. Top bar: this run's coins, progress bar with %, map name and tier (and the 90% marker), pause button. Bottom bar, two rows: ball selector chips (class, living count, next price); below them the big Summon button (with the price or "FREE") and, once unlocked, the Bomb button with its recharge bar. No tree button during a run. Hints: "Tap Summon!" until the first ball; "Balls wear out with every bounce" and "Break 90% and the rest crumbles!" once each.
+- **Game (a run)**: picture with frame in the play area, zoomed by the camera; "Show all" / "Follow" zoom button in the play area's top-right corner. Top bar: this run's coins, progress bar with %, map name and tier (and the 90% marker), pause button. Bottom bar: the big Summon button (with the price or "FREE"; phase 4c: no class chips, the class is rolled, a rarity flash shows what came out) and, once unlocked, the Bomb button with its recharge bar. No tree button during a run. Hints: "Tap Summon!" until the first ball; "Balls wear out with every bounce" and "Break 90% and the rest crumbles!" once each.
 - **Run summary** (overlay after every run): result, map and tier, broken pixels and %, best % (fail), coins earned this run, skill points earned (big) and the point total; buttons Upgrade and Next tier / Try again.
 - **Skill tree** (between runs): full-screen, scrollable, "Points N" (skill points) at the top, nodes with lines between them; tapping a node opens a panel with name, effect now → next, cost and a Buy button; a big "Play Tier T" button at the bottom.
 - **Pause**: Resume, End run (with confirmation; not in the tutorial), Settings. Game time stops.

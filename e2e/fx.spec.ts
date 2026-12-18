@@ -128,8 +128,7 @@ test('phase 3 piece 2: summon flash, trails, squash on bounce, ball-break shards
 
 test('phase 3 piece 2: Heavy plow dust @fx', async ({ page }) => {
   test.setTimeout(60_000);
-  await runWithHeavy(page);
-  await page.locator('#chip-heavy').tap();
+  await runWithHeavy(page, '&force=heavy'); // phase 4c: paid summons spawn Heavy
   await summon(page, 3);
   await until(page, 'g.ballsAlive.heavy > 0', 5000);
   await until(page, 'g.fx.dust > 0', 30_000);

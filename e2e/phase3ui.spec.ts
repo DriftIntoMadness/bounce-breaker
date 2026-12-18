@@ -53,8 +53,9 @@ test('combo pops "xN!" at milestones and vibrates; bomb vibrates; Vibration Off 
   await open(page, '?seed=1&nosave=1&tier=1&bomb=1&balls=60&wear=0');
   let g = await game(page);
   expect(g.haptics.supported).toBe(true);
-  // Vibration needs a first real tap (browsers block it before): a chip tap arms it.
-  await page.locator('#chip-basic').tap();
+  // Vibration needs a first real tap (browsers block it before): pause / resume taps arm it.
+  await page.locator('#btn-pause').tap();
+  await page.locator('#btn-resume').tap();
 
   // Many balls break pixels quickly: combos reach milestones and the pop-up shows (vibration armed by the tap above).
   await until(page, 'g.combo.milestones >= 1 && g.haptics.fired.combo >= 1', 30_000);

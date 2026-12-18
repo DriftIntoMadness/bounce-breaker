@@ -1,7 +1,7 @@
 // Phase 2d rules (docs/specs/phase2d-feedback.md): coins (per run since phase 3b), coin pop-ups, auto speed-up.
 import { describe, expect, it } from 'vitest';
 import { AUTO_SPEEDS, BALL_PRICE_TIER_EXP, BREAK_BONUS_MULT, COINS_PER_DAMAGE, RUN_START_COINS, STEP_HZ } from '../config/balance';
-import { ballPrice, CLS_BASIC, CLS_HEAVY, pixelCoins } from './economy';
+import { ballPrice, pixelCoins } from './economy';
 import { budget, tierPriceScale } from './tiers';
 import { COIN_FX_CAPACITY, Game } from './game';
 import { makeGame } from './testing';
@@ -55,15 +55,15 @@ describe('coins per run (phase 3b overrides section 1)', () => {
   it('Summon is paid from coins, the tree from skill points; ball prices reset per run', () => {
     const g = blockGame(1);
     g.run.freeLeft = 0;
-    const p0 = g.nextPrice('basic')!;
+    const p0 = g.summonPrice;
     g.coins = 1e6;
     g.summon();
-    const p1 = g.nextPrice('basic')!;
+    const p1 = g.summonPrice;
     g.summon();
     expect(g.coins).toBe(1e6 - p0 - p1);
     expect(p1).toBeGreaterThanOrEqual(p0); // whole-coin rounding can repeat a price
     for (let k = 0; k < 5; k++) g.summon();
-    expect(g.nextPrice('basic')!).toBeGreaterThan(p0);
+    expect(g.summonPrice).toBeGreaterThan(p0);
     g.endRunNow();
     const cost = nodeCostAt(nodeIndex('toughness'), 0);
     const c0 = g.coins;
@@ -74,13 +74,13 @@ describe('coins per run (phase 3b overrides section 1)', () => {
     expect(g.buyNode('speed')).toBe(false); // coins never pay the tree
     g.startRun();
     g.run.freeLeft = 0;
-    expect(g.nextPrice('basic')).toBe(p0);
+    expect(g.summonPrice).toBe(p0);
   });
 
   it('fail condition uses coins: no balls, no free ball, coins below the cheapest price', () => {
     const g = blockGame(1);
     g.run.freeLeft = 0;
-    g.coins = g.nextPrice('basic')!;
+    g.coins = g.summonPrice;
     g.step();
     expect(g.runPhase).toBe('playing');
     expect(g.run.summonPulse).toBe(true);
@@ -248,7 +248,7 @@ describe('ball price scales with the tier', () => {
     }
   });
 
-  it('nextPrice = ballPrice(cls, paid balls, discount × tierPriceScale(T)) on every tier, with Cheaper Balls', () => {
+  it('summonPrice = ballPrice(paid summons, discount × tierPriceScale(T)) on every tier, with Cheaper Balls', () => {
     const g = blockGame(1);
     g.tree[NODE_HEAVY_UNLOCK] = 1;
     g.tree[NODE_BULK] = 3;
@@ -260,18 +260,18 @@ describe('ball price scales with the tier', () => {
       const pm = g.derived.priceMult * tierPriceScale(t);
       expect(g.ballPriceMult).toBeCloseTo(pm, 12);
       for (let k = 0; k < 4; k++) {
-        expect(g.nextPrice('basic'), `T${t} k${k}`).toBe(ballPrice(CLS_BASIC, k, pm));
-        g.buyBall('basic');
+        expect(g.summonPrice, `T${t} k${k}`).toBe(ballPrice(k, pm));
+        g.buyBall(k % 2 === 0 ? 'basic' : 'heavy');
       }
-      expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 4, pm)); // shared ladder (phase 4): 4 paid balls so far
+      expect(g.summonPrice).toBe(ballPrice(4, pm)); // one ladder (phase 4c: one price whatever the class): 4 paid so far
     }
   });
 
   it('the fail check uses the scaled price', () => {
     const g = blockGame(13);
     g.run.freeLeft = 0;
-    const p = g.nextPrice('basic')!;
-    expect(p).toBe(ballPrice(CLS_BASIC, 0, g.derived.priceMult * tierPriceScale(13)));
+    const p = g.summonPrice;
+    expect(p).toBe(ballPrice(0, g.derived.priceMult * tierPriceScale(13)));
     g.coins = p;
     g.step();
     expect(g.runPhase).toBe('playing');

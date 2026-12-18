@@ -40,7 +40,6 @@ import { Bomb, BOMB_EXPLODED, stepBomb } from './bomb';
 import { directionScreenAngle, makeDirection, regroupDirection, summonDirection } from './direction';
 import {
   ballPrice,
-  BUYABLE_CLASSES,
   CLASS_COUNT,
   CLASS_NAMES,
   classId,
@@ -63,6 +62,7 @@ import {
   type BallClass,
 } from './economy';
 import { BurnField } from './burn';
+import { computeSpawnChance, makeSpawnFx, rollClass, writeSpawnFx, type SpawnFx } from './spawn';
 import { HIT_BROKE, HIT_DAMAGED, HIT_KIND_BOMB, isBallKind, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
 import type { Picture } from './picture';
 import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel, tierPriceScale } from './tiers';
@@ -82,7 +82,7 @@ import {
   type NodeState,
 } from './tree';
 
-/** Result of a summon attempt. 'locked' if the class is locked or no run is being played. */
+/** Result of a summon attempt. 'locked' if no run is being played (or, for buyBall, the class is locked). */
 export type SummonResult = 'bought' | 'too-poor' | 'max' | 'locked';
 /** Result of pressing the Bomb button. */
 export type BombLaunchResult = 'launched' | 'locked' | 'flying' | 'cooling' | 'blocked';
@@ -337,9 +337,15 @@ export class Game implements HitSink {
   skillPoints = 0;
   /** Best progress % (0–100) on the current tier. */
   bestProgress = 0;
-  selected: BallClass = 'basic';
-  /** False until the Heavy chip has been selected once ("NEW" label). */
-  seenHeavy = false;
+  /**
+   * Phase 4c: spawn chance per class id (sums to 1; locked classes and the mini 0, Basic the rest), from the tree.
+   * Recomputed in refreshDerived(). Paid summons roll their class from it (spawn.ts).
+   */
+  readonly spawnChance = new Float64Array(CLASS_COUNT);
+  /** Phase 4c debug (URL `force=<class key>`): class id every Summon spawns instead of rolling; −1 = roll. Locked = roll. */
+  forceClass = -1;
+  /** Phase 4c: every ball Summon / buyBall spawned (paid or free; not minis or ball-pixel balls), ring buffer of 32. */
+  readonly spawnFx: SpawnFx = makeSpawnFx();
   /** "Tap Summon!" done for this run. */
   hintDone = false;
   /** One-time hints (saved). */
@@ -379,7 +385,7 @@ export class Game implements HitSink {
   private readonly spawns = new SpawnQueue(16);
 
   // ---- [LOGIC B: crit] critical hits (phase 4 §3, crit.ts)
-  /** The game Rng (seeded; setSeed() from the URL `seed`). Crit rolls only, for now. */
+  /** The game Rng (seeded; setSeed() from the URL `seed`): crit rolls and (phase 4c) summon class rolls. */
   rng = new Rng(GAME_RNG_SEED);
   /** Crit chance (0..1) per direct ball hit, from Crit Chance; 0 = no rolls at all. */
   critChance = 0;
@@ -468,8 +474,6 @@ export class Game implements HitSink {
    */
   reset(): void {
     this.screen = 'summary'; // [LOGIC B]
-    this.selected = 'basic';
-    this.seenHeavy = false;
     this.hintWearDone = false;
     this.hint90Done = false;
     this.coins = 0;
@@ -674,42 +678,10 @@ export class Game implements HitSink {
     this.bannerStepsLeft = FAIL_BANNER_STEPS;
   }
 
-  /** Cheapest next price among unlocked classes this run (0 with a free ball left). */
+  /** Price of the next summon this run ignoring MAX_BALLS (0 with a free ball left). */
   private cheapestPrice(): number {
     if (this.run.freeLeft > 0) return 0;
-    const pm = this.ballPriceMult;
-    const paid = this.paidBalls;
-    const unlocked = this.derived.classUnlocked;
-    let p = Infinity;
-    for (let k = 0; k < BUYABLE_CLASSES.length; k++) {
-      const c = BUYABLE_CLASSES[k]!;
-      if (unlocked[c] !== 1) continue;
-      const q = ballPrice(c, paid, pm);
-      if (q < p) p = q;
-    }
-    return p;
-  }
-
-  /**
-   * With no living balls, if the selected class cannot be bought but the other
-   * unlocked class can (incl. a free Basic ball), select that one so Summon
-   * works. Does not clear the Heavy "NEW" label.
-   */
-  private selectAffordable(): void {
-    const sel = this.nextPrice(this.selected);
-    if (sel !== null && sel >= 0 && this.coins >= sel) return;
-    // [LOGIC A] the cheapest affordable unlocked class (Basic on ties).
-    let best = -1;
-    let bestPrice = Infinity;
-    for (let k = 0; k < BUYABLE_CLASSES.length; k++) {
-      const c = BUYABLE_CLASSES[k]!;
-      const p = this.nextPrice(CLASS_NAMES[c]!);
-      if (p !== null && p >= 0 && this.coins >= p && p < bestPrice) {
-        best = c;
-        bestPrice = p;
-      }
-    }
-    if (best >= 0) this.selected = CLASS_NAMES[best]!;
+    return ballPrice(this.paidBalls, this.ballPriceMult);
   }
 
   /**
@@ -724,7 +696,6 @@ export class Game implements HitSink {
     }
     const affordable = this.coins >= this.cheapestPrice();
     const noBalls = this.balls.count === 0;
-    if (noBalls && affordable) this.selectAffordable();
     r.summonPulse = noBalls && affordable;
     if (this.board.collapsing || this.board.pixelsLeft === 0) {
       return;
@@ -763,7 +734,7 @@ export class Game implements HitSink {
   get tierInLevel(): number {
     return tierInLevel(this.tier);
   }
-  /** [LOGIC A] Paid balls of every class this run (the shared price ladder's step; free balls and minis do not count). */
+  /** [LOGIC A] Paid summons this run, every class (the price ladder's step; free balls and minis do not count). */
   get paidBalls(): number {
     const b = this.run.bought;
     let n = 0;
@@ -1105,36 +1076,56 @@ export class Game implements HitSink {
   // ------------------------------------------------------------ balls
 
   /**
-   * Price of the next ball of a class this run: null if the class is locked,
-   * −1 at 300 living balls, 0 for a free basic ball, otherwise the price.
+   * Phase 4c: price of the next Summon: −1 at MAX_BALLS living balls, 0 for a free ball (always Basic),
+   * otherwise the one price of every paid summon (economy.ts ballPrice).
    */
-  nextPrice(cls: BallClass): number | null {
-    const c = classId(cls);
-    if (c < 0 || this.derived.classUnlocked[c] !== 1) return null;
+  get summonPrice(): number {
     if (this.balls.count >= MAX_BALLS) return -1;
-    if (c === CLS_BASIC && this.run.freeLeft > 0) return 0;
-    return ballPrice(c, this.paidBalls, this.ballPriceMult);
+    if (this.run.freeLeft > 0) return 0;
+    return ballPrice(this.paidBalls, this.ballPriceMult);
   }
 
   /**
-   * One Summon attempt (button press, hold repeat or bot): counts it in
-   * stats.taps and buys one ball of the selected class.
+   * One Summon attempt (button press, hold repeat or bot): counts it in stats.taps. A free ball is Basic;
+   * a paid one costs `summonPrice` and rolls its class from `spawnChance` with the game Rng
+   * (or `forceClass` when that class is unlocked). 'locked' when no run is being played.
    */
   summon(): SummonResult {
     this.stats.taps++;
-    return this.buyBall(this.selected);
+    if (this.runPhase !== 'playing') return 'locked';
+    if (this.balls.count >= MAX_BALLS) return 'max';
+    if (this.run.freeLeft > 0) return this.spawnBall(CLS_BASIC, 0);
+    const price = ballPrice(this.paidBalls, this.ballPriceMult);
+    if (this.coins < price) return 'too-poor';
+    return this.spawnBall(this.rollSummonClass(), price);
   }
 
-  /** Buys one ball of `cls` with the summon direction (free basic balls first). Does not count a tap. */
+  /** Class of the next paid summon: `forceClass` if set and unlocked, else a roll of the game Rng over `spawnChance`. */
+  private rollSummonClass(): number {
+    const f = this.forceClass;
+    if (f >= 0 && this.derived.classUnlocked[f] === 1) return f;
+    return rollClass(this.spawnChance, this.rng.next());
+  }
+
+  /**
+   * Tests / debug: buys one ball of `cls` without rolling (free balls first, as Basic; then the summon price).
+   * Does not count a tap. 'locked' for a locked or unknown class or outside 'playing'.
+   */
   buyBall(cls: BallClass): SummonResult {
     const c = classId(cls);
     if (this.runPhase !== 'playing') return 'locked';
     if (c < 0 || this.derived.classUnlocked[c] !== 1) return 'locked';
     if (this.balls.count >= MAX_BALLS) return 'max';
-    const price = this.nextPrice(cls)!;
+    if (this.run.freeLeft > 0) return this.spawnBall(CLS_BASIC, 0);
+    const price = ballPrice(this.paidBalls, this.ballPriceMult);
     if (this.coins < price) return 'too-poor';
+    return this.spawnBall(c, price);
+  }
+
+  /** Puts one ball of class id `c` at the start cell (summon direction). price 0 = a free ball (uses run.freeLeft). */
+  private spawnBall(c: number, price: number): SummonResult {
     const r = this.run;
-    if (c === CLS_BASIC && r.freeLeft > 0) {
+    if (price === 0) {
       r.freeLeft--;
     } else {
       this.coins -= price;
@@ -1146,12 +1137,20 @@ export class Game implements HitSink {
     this.balls.add(c, board.startX, board.startY, this.dir, this.newBallHpFor(c));
     this.owned[c] = this.owned[c]! + 1;
     this.syncAlive();
+    writeSpawnFx(this.spawnFx, c, this.gameTime);
     this.stats.ballsBought++;
     this.events.purchases++;
     this.hintDone = true;
     r.summonPulse = false;
     r.launched = true;
     return 'bought';
+  }
+
+  /** Debug (URL `force=<key>`): every Summon spawns this class while it is unlocked; null / unknown = roll. Returns the id set (−1 = roll). */
+  setForceClass(cls: string | null): number {
+    const c = cls === null ? -1 : classId(cls);
+    this.forceClass = c >= 0 && BALL_CLASSES[c]!.buyable ? c : -1;
+    return this.forceClass;
   }
 
   // ------------------------------------------------------------ bomb
@@ -1175,14 +1174,6 @@ export class Game implements HitSink {
     this.bomb.launch(board.startX, board.startY, this.dir);
     this.stats.bombsLaunched++;
     return 'launched';
-  }
-
-  /** Selects the class that Summon buys. Heavy only once unlocked; selecting it clears "NEW". */
-  select(cls: BallClass): boolean {
-    if (!this.isClassUnlocked(cls)) return false;
-    this.selected = cls;
-    if (cls === 'heavy') this.seenHeavy = true;
-    return true;
   }
 
   /**
@@ -1234,7 +1225,7 @@ export class Game implements HitSink {
     cs.splitEvery[CLS_SPLITTER] = d.splitEvery;
     cs.drillDepth[CLS_DRILL] = d.drillDepth;
     cs.seekerTurn[CLS_SEEKER] = d.seekerTurnDeg * (Math.PI / 180);
-    if (!this.isClassUnlocked(this.selected)) this.selected = 'basic';
+    computeSpawnChance(this.tree, this.spawnChance); // phase 4c
     if (!d.bombUnlocked) this.bomb.clear();
     this.critChance = critChance(this.nodeLevel('critChance')); // [LOGIC B: crit]
     this.critMult = critMult(this.nodeLevel('critDamage'));

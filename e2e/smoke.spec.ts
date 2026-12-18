@@ -41,17 +41,16 @@ test('loads full-screen on a phone in the fresh first-launch state (criteria 1, 
   expect(g.runState).toBe('playing');
   expect(g.progress).toBe(0);
   expect(g.layout.buttons.tree).toBeNull();
-  expect(g.nextPrice.basic).toBe(0);
-  expect(g.nextPrice.heavy).toBeNull();
+  expect(g.summonPrice).toBe(0);
+  expect(g.spawnChance[0]).toBe(1); // phase 4c: only Basic can spawn on a fresh save
   expect(g.screen).toBe('game');
   expect(g.layout.buttons.chipHeavy).toBeNull();
   expect(g.layout.buttons.bomb).toBeNull();
-  await expect(page.locator('#chip-basic .chip-price')).toHaveText('FREE');
+  await expect(page.locator('#class-picker')).toHaveCount(0); // phase 4c: no class picker
   await expect(page.locator('#btn-summon')).toContainText('Summon');
   await expect(page.locator('#summon-price')).toHaveText('FREE');
   await expect(page.locator('#hint')).toBeVisible();
   await expect(page.locator('#hint')).toContainText('Tap Summon!');
-  await expect(page.locator('#chip-heavy')).toBeHidden();
   await expect(page.locator('#progress-text')).toHaveText('0% · Tutorial');
   await expect(page.locator('#btn-tree')).toHaveCount(0);
   // After the intro: zoomed in on the start cell.
@@ -78,8 +77,8 @@ test('Summon buys the free ball at the start-cell centre in the same frame; hint
   expect(r.snapshot[0]!.y % 1).toBe(0.5);
   await frames(page, 2);
   await expect(page.locator('#hint')).toBeHidden();
-  await expect(page.locator('#chip-basic .chip-count')).toHaveText('1');
-  const price = (await game(page)).nextPrice.basic!;
+  expect((await game(page)).ballsAlive.basic).toBe(1);
+  const price = (await game(page)).summonPrice;
   await expect(page.locator('#summon-price')).toHaveText(String(price));
 
   // With enough coins: balls + 1 and coins − the shown price in the same frame.
@@ -106,7 +105,7 @@ test('Summon without enough coins shows "Need <price>" above the button for 1 s 
   // The free ball and a second press in the same task: the wallet is still 0 for the second.
   const r = await page.evaluate(() => {
     const b = document.getElementById('btn-summon')!;
-    const g = (window as unknown as { __game: { lastSummonResult: string | null; nextPrice: { basic: number | null }; coins: number } }).__game;
+    const g = (window as unknown as { __game: { lastSummonResult: string | null; summonPrice: number; coins: number } }).__game;
     const press = (id: number) => {
       const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, isPrimary: true };
       b.dispatchEvent(new PointerEvent('pointerdown', init));
@@ -114,7 +113,7 @@ test('Summon without enough coins shows "Need <price>" above the button for 1 s 
       return g.lastSummonResult;
     };
     const first = press(31);
-    const price = g.nextPrice.basic!;
+    const price = g.summonPrice;
     const wallet = g.coins;
     const second = press(32);
     return { first, second, price, wallet };
@@ -142,8 +141,7 @@ test('at 300 balls Summon shows "Max balls" and MAX, for 1.0 s (criteria 11, 14)
   await open(page, '?seed=1&tier=40&wear=0&balls=300&nosave=1&coins=1000000');
   const g = await game(page);
   expect(g.balls).toBe(300);
-  expect(g.nextPrice.basic).toBe(-1);
-  await expect(page.locator('#chip-basic .chip-price')).toHaveText('MAX');
+  expect(g.summonPrice).toBe(-1);
   await expect(page.locator('#summon-price')).toHaveText('MAX');
   await page.locator('#btn-summon').tap();
   const after = await game(page);

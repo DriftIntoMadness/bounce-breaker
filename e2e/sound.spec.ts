@@ -54,11 +54,12 @@ test('every trigger plays its sound, including ballBreak (criterion 31; 2c crite
   let g = await game(page);
   expect(g.audio.played.summon).toBeGreaterThanOrEqual(1);
 
-  // Chip tap → click.
+  // Button tap → click (phase 4c: the class chips are gone; the pause button clicks).
   const clicks = g.audio.played.click;
-  await page.locator('#chip-basic').tap();
+  await page.locator('#btn-pause').tap();
   await frames(page, 1);
   expect((await game(page)).audio.played.click).toBeGreaterThan(clicks);
+  await page.locator('#btn-resume').tap();
 
   // Balls hit the picture → hit; wear → ballBreak (sound + counter).
   await until(page, 'g.audio.played.hit >= 1', 30_000);

@@ -61,3 +61,11 @@ Newest first. Format: date, decision, why, how to undo.
 - **2026-12-17 – Tool versions: Node 24 (LTS), Vite 8, TypeScript 6, Vitest 5, ESLint 10, Playwright 1.66.**
   Why: current stable versions at project start.
   Undo: change versions in `package.json` and run `npm install`.
+
+- **2026-12-18 – Random spawns (phase 4c): free balls stay Basic; `?force=<class>` debug param works for any buyable class but only applies once that class is unlocked.**
+  Why: free balls are the tutorial/rescue safety net; the debug param lets QA pass it before buying the unlock.
+  Undo: roll free balls too in `Game.summon`; restrict `force` in `src/ui/app.ts`.
+
+- **2026-12-18 – Random spawns: Heavy's damage raised 3.5× → 16× (it now appears at 1–3% from Level 9), Toughness/Speed/Cheaper Balls got cheaper growths, summon price growth 1.12 → 1.11, skill points 120 × HP^0.46.**
+  Why: early Heavy used to carry tiers 5–12; without it the first wall came at tier 10–11 and tier 30 at ~70 min. Sim P1–P8 pass again (first wall tier 12, tier 30 ~50 min).
+  Undo: values in `src/config/balance.ts` (see the Designer notes in `docs/specs/phase4c-random-spawns.md`).

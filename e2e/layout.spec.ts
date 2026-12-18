@@ -11,8 +11,6 @@ function buttonRects(g: GameApi): Rect[] {
 async function expectDomMatchesLayout(page: import('@playwright/test').Page, g: GameApi): Promise<void> {
   const ids: Array<[string, Rect | null]> = [
     ['#btn-pause', g.layout.buttons.pause],
-    ['#chip-basic', g.layout.buttons.chipBasic],
-    ['#chip-heavy', g.layout.buttons.chipHeavy],
     ['#btn-summon', g.layout.buttons.summon],
     ['#btn-bomb', g.layout.buttons.bomb],
     ['#btn-zoom', g.layout.buttons.zoom],
@@ -22,12 +20,7 @@ async function expectDomMatchesLayout(page: import('@playwright/test').Page, g: 
     // Layout box without transforms (Summon / Bomb may be mid-pulse).
     const box = await page.locator(sel).evaluate((e) => {
       const h = e as HTMLElement;
-      // Chips sit inside the scrollable class picker (phase 4): add its position, minus its scroll.
-      const p = h.offsetParent as HTMLElement | null;
-      const inPicker = p !== null && p.id === 'class-picker';
-      const ox = inPicker ? p.offsetLeft - p.scrollLeft : 0;
-      const oy = inPicker ? p.offsetTop - p.scrollTop : 0;
-      return { x: h.offsetLeft + ox, y: h.offsetTop + oy, width: h.offsetWidth, height: h.offsetHeight };
+      return { x: h.offsetLeft, y: h.offsetTop, width: h.offsetWidth, height: h.offsetHeight };
     });
     expect(Math.abs(box.x - r.x), sel).toBeLessThan(1);
     expect(Math.abs(box.y - r.y), sel).toBeLessThan(1);
@@ -50,7 +43,6 @@ for (const [w, h] of [
       expect(g.layout.cssHeight).toBe(h);
       expect(Number.isInteger(g.camera.cellPx)).toBe(true);
       expect(g.camera.cellPx).toBeGreaterThanOrEqual(g.camera.fitCellPx);
-      expect(g.layout.buttons.chipHeavy).not.toBeNull();
       const { summon, bomb } = g.layout.buttons;
       expect(bomb).not.toBeNull();
       for (const r of [summon, bomb!]) {
@@ -125,12 +117,12 @@ for (const [w, h] of [
   [412, 915],
   [915, 412],
 ] as const) {
-  test(`${w}x${h}: the "Tap Summon!" hint and the message never cover a chip or button`, async ({ page }) => {
+  test(`${w}x${h}: the "Tap Summon!" hint and the message never cover a button`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await runWithHeavy(page, '&bomb=1');
     const hint = (await page.locator('#hint').boundingBox())!;
     expect(hint).not.toBeNull();
-    const ids = ['#btn-summon', '#btn-bomb', '#chip-basic', '#chip-heavy', '#btn-pause'];
+    const ids = ['#btn-summon', '#btn-bomb', '#btn-pause'];
     for (const id of ids) {
       const b = (await page.locator(id).boundingBox())!;
       const hit = hint.x < b.x + b.width && b.x < hint.x + hint.width && hint.y < b.y + b.height && b.y < hint.y + hint.height;

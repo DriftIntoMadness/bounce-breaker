@@ -1,6 +1,6 @@
 import { TREE_NODES } from '../src/config/balance';
 import { nodeCostAt, nodeIndex } from '../src/game/tree';
-import { buy, buyTo, endRun, expect, frames, game, node, open, openTree, play, runWithHeavy, SHOTS, syncSummon, test, until } from './helpers';
+import { buy, buyTo, endRun, expect, frames, game, node, open, openTree, play, SHOTS, syncSummon, test, until } from './helpers';
 
 test('tree layout (phase 4 branches, every TREE_NODES node) and initial node states with almost no skill points (phase 2c section 2, 3b)', async ({ page }) => {
   await openTree(page, '?seed=1&nosave=1&tier=1');
@@ -46,8 +46,8 @@ test('tree layout (phase 4 branches, every TREE_NODES node) and initial node sta
     await expect(node(page, id).locator('.node-level')).toHaveText('Lv 0');
     await expect(node(page, id).locator('.node-cost')).toHaveText(/^\d+$/);
   }
+  // (Heavy Balls also needs Level 9 since phase 4c: it shows "Reach Level 9", checked below.)
   for (const [id, parent] of [
-    ['heavyUnlock', 'Power'],
     ['heavyImpact', 'Heavy Balls'],
     ['bulk', 'Coin Value'],
     ['extraBall', 'Cheaper Balls'],
@@ -139,7 +139,7 @@ test('buying pays exactly the shown cost from the skill points; damage = mult^Po
     expect(h).toBeLessThanOrEqual(hp1);
     expect(h).toBeGreaterThan(hp1 - 10);
   }
-  expect((await game(page)).nextPrice.basic).toBeGreaterThan(0);
+  expect((await game(page)).summonPrice).toBeGreaterThan(0);
 });
 
 test('the tree is only open between runs; buying during a run is impossible (criterion 18)', async ({ page }) => {
@@ -168,49 +168,19 @@ test('the tree is only open between runs; buying during a run is impossible (cri
   expect((await game(page)).layout.buttons.tree).toBeNull();
 });
 
-test('Heavy Balls unlocks the Heavy chip with NEW; selecting it buys heavy balls at the heavy price (criterion 25 of 2b)', async ({ page }) => {
-  // Reload the saved run with 0 coins so Heavy is unaffordable.
-  await runWithHeavy(page, '', true);
-  await open(page, '?seed=1&coins=0');
-  const chip = page.locator('#chip-heavy');
-  await expect(chip).toBeVisible();
-  await expect(chip.locator('.chip-new')).toHaveText('NEW');
-  const g0 = await game(page);
-  expect(g0.layout.buttons.chipHeavy).not.toBeNull();
-  expect(g0.selected).toBe('basic');
-  const price = g0.nextPrice.heavy!;
-  await expect(chip.locator('.chip-price')).toHaveText(String(price));
-  await page.screenshot({ path: `${SHOTS}/game-heavy-chip-new.png` });
-  await chip.tap();
-  await expect(chip.locator('.chip-new')).toBeHidden();
-  // No ball alive and Heavy unaffordable (coins 0): the game selects the free Basic ball again (gate fix).
-  await frames(page, 2);
-  expect((await game(page)).selected).toBe('basic');
-  expect((await syncSummon(page)).result).toBe('bought');
-  // With a ball alive the Heavy selection stays; Summon then asks for the heavy price.
-  await chip.tap();
-  await frames(page, 2);
-  expect((await game(page)).selected).toBe('heavy');
-  const r = await syncSummon(page);
-  expect(r.result).toBe('too-poor');
-  expect(r.message).toBe(`Need ${price}`);
-});
-
-test('chip prices are bright when FREE or affordable and dimmed when unaffordable', async ({ page }) => {
+test('Summon price is bright when FREE or affordable and dimmed (poor) when unaffordable', async ({ page }) => {
   await open(page, '?seed=1&nosave=1&tier=1');
-  const basic = page.locator('#chip-basic .chip-price');
-  await expect(basic).toHaveText('FREE');
-  await expect(basic).toHaveAttribute('data-state', 'free');
+  await expect(page.locator('#summon-price')).toHaveText('FREE');
+  await expect(page.locator('#btn-summon')).not.toHaveClass(/poor/);
   expect((await syncSummon(page)).result).toBe('bought');
   await frames(page, 2);
   const g = await game(page);
-  const price = g.nextPrice.basic!;
-  await expect(basic).toHaveText(String(price));
+  const price = g.summonPrice;
+  await expect(page.locator('#summon-price')).toHaveText(String(price));
   // The ball earns coins: unaffordable first (coins 0), then affordable.
+  await expect(page.locator('#btn-summon')).toHaveClass(/poor/);
   await until(page, `g.coins >= ${price}`, 30_000);
-  await expect(basic).toHaveAttribute('data-state', 'affordable');
-  const bright = await basic.evaluate((e) => getComputedStyle(e).color);
-  expect(bright).toBe('rgb(247, 187, 53)'); // --coin
+  await expect(page.locator('#btn-summon')).not.toHaveClass(/poor/);
 });
 
 for (const [w, h] of [

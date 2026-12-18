@@ -230,11 +230,6 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       click();
       setScreen('pause');
     },
-    onSelect: (cls) => {
-      click();
-      game.select(cls);
-      api.selected = game.selected;
-    },
     onZoom: () => {
       click();
       camera.pressZoomButton();
@@ -484,7 +479,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     lastSummonResult = result === 'locked' ? null : result;
     if (result === 'too-poor' || result === 'max') {
       const r = layout?.messageRect;
-      const text = result === 'max' ? STR.maxBalls : STR.need(formatNumber(game.nextPrice(game.selected) ?? 0));
+      const text = result === 'max' ? STR.maxBalls : STR.need(formatNumber(Math.max(0, game.summonPrice)));
       if (r) messages.add(text, r.x, r.y, r.w, r.h);
       sound.play('denied', nowMs());
     }
@@ -591,6 +586,9 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
   }
   if (params.coins !== null) game.setCoins(params.coins);
+  // Phase 4c debug: ?force=<class key> makes every Summon spawn that class (applied only while it is unlocked).
+  const force = new URLSearchParams(search).get('force');
+  if (force !== null) game.setForceClass(force);
   overlays.setSound(game.settings.sound);
   overlays.setShake(game.settings.shake);
   overlays.setHaptics(game.settings.haptics);

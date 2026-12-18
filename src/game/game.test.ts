@@ -13,7 +13,7 @@ import {
 } from '../config/balance';
 import { picture1 } from '../levels/picture1';
 import { makeDirection, regroupDirection, screenAngleDeg } from './direction';
-import { ballPrice, CLS_BASIC, CLS_HEAVY, runPoints } from './economy';
+import { ballPrice, CLS_BASIC, runPoints } from './economy';
 import { Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
@@ -65,8 +65,8 @@ describe('fresh state (phase 2c criterion 3)', () => {
     expect(g.skillPoints).toBe(0);
     expect(g.totalBalls).toBe(0);
     expect(g.ballsAlive).toMatchObject({ basic: 0, heavy: 0, explosive: 0, bouncy: 0, burning: 0 });
-    expect(g.nextPrice('basic')).toBe(0);
-    expect(g.nextPrice('heavy')).toBeNull();
+    expect(g.summonPrice).toBe(0);
+    expect(g.isClassUnlocked('heavy')).toBe(false);
     expect(g.run.freeLeft).toBe(1);
     expect(g.hintDone).toBe(false);
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
@@ -91,10 +91,10 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     const prices: number[] = [];
     g.coins = 1000;
     for (let k = 0; k < 5; k++) {
-      prices.push(g.nextPrice('basic')!);
+      prices.push(g.summonPrice);
       expect(g.summon()).toBe('bought');
     }
-    const want = [0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1));
+    const want = [0, 1, 2, 3, 4].map((k) => ballPrice(k, 1));
     expect(prices).toEqual(want);
     expect(g.coins).toBe(1000 - want.reduce((a, b) => a + b, 0));
     expect(g.run.boughtBasic).toBe(5);
@@ -103,8 +103,8 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
   it('too poor: nothing changes; coins exactly equal to the price buy', () => {
     const g = fresh();
     g.summon();
-    const price = ballPrice(CLS_BASIC, 0, g.ballPriceMult);
-    expect(g.nextPrice('basic')).toBe(price);
+    const price = ballPrice(0, g.ballPriceMult);
+    expect(g.summonPrice).toBe(price);
     g.coins = price - 0.1;
     expect(g.summon()).toBe('too-poor');
     expect(g.coins).toBe(price - 0.1);
@@ -120,18 +120,18 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     g.refreshDerived();
     g.startRun();
     for (let k = 0; k < 3; k++) {
-      expect(g.nextPrice('basic')).toBe(0);
+      expect(g.summonPrice).toBe(0);
       expect(g.summon()).toBe('bought');
     }
-    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 0, g.ballPriceMult));
+    expect(g.summonPrice).toBe(ballPrice(0, g.ballPriceMult));
     g.tree[NODE_BULK] = 2;
     g.refreshDerived();
-    expect(g.nextPrice('basic')).toBe(ballPrice(CLS_BASIC, 0, g.ballPriceMult));
+    expect(g.summonPrice).toBe(ballPrice(0, g.ballPriceMult));
     expect(g.ballPriceMult).toBeLessThan(1);
     // A new run: free again, then the first paid price.
     g.startRun();
     expect(g.run.freeLeft).toBe(3);
-    expect(g.nextPrice('basic')).toBe(0);
+    expect(g.summonPrice).toBe(0);
   });
 
   it('300 living balls report max; when some break Summon works again', () => {
@@ -140,25 +140,27 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     expect(g.totalBalls).toBe(MAX_BALLS);
     g.coins = 1e300;
     expect(g.summon()).toBe('max');
-    expect(g.nextPrice('basic')).toBe(-1);
+    expect(g.summonPrice).toBe(-1);
   });
 
-  it('heavy: needs unlocking and selecting, uses the per-run heavy price, free balls stay for Basic', () => {
+  it('heavy via buyBall: needs unlocking, costs the one summon price, free balls are always Basic', () => {
     const g = fresh();
-    expect(g.select('heavy')).toBe(false);
+    g.coins = 1e9;
+    expect(g.buyBall('heavy')).toBe('locked');
     g.tree[NODE_POWER] = 5;
     g.tree[NODE_HEAVY_UNLOCK] = 1;
     g.refreshDerived();
-    expect(g.select('heavy')).toBe(true);
-    expect(g.seenHeavy).toBe(true);
-    const heavy0 = ballPrice(CLS_HEAVY, 0, 1);
-    expect(g.nextPrice('heavy')).toBe(heavy0);
-    g.coins = heavy0;
-    expect(g.summon()).toBe('bought');
+    // The free ball comes first and is Basic, whatever class was asked for.
+    expect(g.buyBall('heavy')).toBe('bought');
+    expect(g.ballsAlive).toMatchObject({ basic: 1, heavy: 0 });
+    const p0 = ballPrice(0, 1);
+    expect(g.summonPrice).toBe(p0);
+    g.coins = p0;
+    expect(g.buyBall('heavy')).toBe('bought');
     expect(g.coins).toBe(0);
-    expect(g.run.freeLeft).toBe(1);
-    expect(g.ballsAlive).toMatchObject({ basic: 0, heavy: 1 });
-    expect(g.nextPrice('heavy')).toBe(ballPrice(CLS_HEAVY, 1, 1));
+    expect(g.ballsAlive).toMatchObject({ basic: 1, heavy: 1 });
+    expect(g.run.boughtHeavy).toBe(1);
+    expect(g.summonPrice).toBe(ballPrice(1, 1));
   });
 
   it('nothing can be summoned on the summary', () => {

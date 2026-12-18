@@ -1,5 +1,5 @@
-import { AUTO_SPEEDS, BALL_CLASSES, COLLAPSE_THRESHOLD } from '../config/balance';
-import { BUYABLE_CLASSES, type BallClass } from '../game/economy';
+import { AUTO_SPEEDS, COLLAPSE_THRESHOLD } from '../config/balance';
+import type { BallClass } from '../game/economy';
 import { formatNumber } from '../game/format';
 import type { BombState } from '../game/game';
 import { STR } from '../text/strings';
@@ -12,7 +12,6 @@ import type { TapMessages } from './tapMessages';
 
 export interface HudHandlers {
   onPause(): void;
-  onSelect(cls: BallClass): void;
   onZoom(): void;
 }
 
@@ -20,17 +19,13 @@ export interface HudHandlers {
 export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'coins' | 'autoSpeed'> {
   /** Living balls per class key (phase 4: every class). */
   readonly ballsAlive: Readonly<Record<BallClass, number>>;
-  /** classUnlocked[id] = 1 when class id can be bought (the picker shows only those). */
-  readonly derived: { readonly classUnlocked: Uint8Array };
   /** The run, incl. the auto speed-up clock (`launched`, `realSince`; Game has both). */
   readonly run: Readonly<RunInfo> & { readonly launched: boolean; readonly realSince: number };
   readonly progress: number;
-  readonly selected: BallClass;
-  readonly heavyUnlocked: boolean;
-  readonly seenHeavy: boolean;
   readonly bombState: BombState;
   readonly bomb: { readonly cooldown: number; readonly cooldownTotal: number; readonly launched: number };
-  nextPrice(cls: BallClass): number | null;
+  /** Phase 4c: price of the next Summon (−1 at max balls, 0 free); the class is rolled. */
+  readonly summonPrice: number;
 }
 
 /**
@@ -41,11 +36,6 @@ export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | '
 export function wrapFriendly(text: string): string {
   return text.replace(/ /g, '\u00a0').replace(/\u00a0-\u00a0/g, '\u00a0- ');
 }
-
-/** Room above the chips inside the class picker for the "NEW" badge (CSS px). */
-export const NEW_BADGE_ROOM = 10;
-/** Width of the class picker's edge fades (CSS px; same as in style.css). */
-export const PICKER_FADE_PX = 28;
 
 /** Min real time between two coin counter bumps (one bump animation is 220 ms). */
 export const COIN_BUMP_GAP_MS = 260;
@@ -69,7 +59,7 @@ export function speedUpFill(realSince: number, k: number): number {
 /** Position of the progress bar marker (the collapse point, 90%), in %. */
 export const COLLAPSE_MARK_PCT = Math.round((1 - COLLAPSE_THRESHOLD) * 1000) / 10;
 
-/** Price label of a chip: "FREE", a number or "MAX". */
+/** Price label of Summon: "FREE", a number or "MAX" (null: empty). */
 export function priceLabel(price: number | null): string {
   if (price === null) return '';
   if (price < 0) return STR.max;
@@ -77,7 +67,7 @@ export function priceLabel(price: number | null): string {
   return formatNumber(price);
 }
 
-/** Colour state of a chip price (`data-state` on `.chip-price`): bright when free or affordable, dimmed otherwise. */
+/** Colour state of a price: bright when free or affordable, dimmed otherwise. */
 export type PriceState = '' | 'free' | 'affordable' | 'unaffordable' | 'max';
 
 export function priceState(price: number | null, coins: number): PriceState {
@@ -87,23 +77,9 @@ export function priceState(price: number | null, coins: number): PriceState {
   return coins >= price ? 'affordable' : 'unaffordable';
 }
 
-interface Chip {
-  cls: BallClass;
-  id: number;
-  root: HTMLButtonElement;
-  count: HTMLElement;
-  price: HTMLElement;
-  badge: HTMLElement;
-  lastCount: number;
-  lastPrice: number | null | undefined;
-  lastState: PriceState | null;
-  lastSelected: boolean | null;
-  lastNew: boolean | null;
-}
-
 /**
  * HTML HUD over the canvas during a run: top bar (coins, progress with the ×3/×5 auto speed badge with the
- * 90% marker, pause), bottom bar (living-ball chips, Summon, Bomb), the hint
+ * 90% marker, pause), bottom bar (Summon, Bomb), the hint
  * above Summon, and the win / fail banner. The Bomb is a recharge indicator (it fires by itself, phase 3). Positioned from the computed layout; updated every frame but only
  * touches the DOM when a shown value changes.
  */
@@ -117,16 +93,11 @@ export class Hud {
   private readonly progressText: HTMLElement;
   private readonly speedBadge: HTMLElement;
   private readonly pause: HTMLButtonElement;
-  private readonly chips: Chip[];
-  /** Class picker (phase 4): a horizontally scrollable row of chips above Summon, one per unlocked class. */
-  private readonly picker: HTMLElement;
-  private lastPickerKey = -1;
   private readonly hint: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly bannerTitle: HTMLElement;
   /** Summon and Bomb buttons (the app attaches pointer handlers). */
   readonly summon: HTMLButtonElement;
-  private readonly summonDot: HTMLElement;
   private readonly summonPrice: HTMLElement;
   /** Bomb recharge indicator (not tappable since phase 3: the bomb fires by itself). */
   readonly bomb: HTMLElement;
@@ -153,8 +124,7 @@ export class Hud {
   private progressTwoLine = false;
   private lastProgress = '';
   private lastPct = -1;
-  private lastSummonPrice: number | null | undefined = undefined;
-  private lastSummonCls = '';
+  private lastSummonPrice: number | undefined = undefined;
   private lastPoor: boolean | null = null;
   private lastBombState: BombState | null = null;
   private lastBombSecs = -1;
@@ -202,34 +172,12 @@ export class Hud {
     this.pause.setAttribute('aria-label', STR.pauseLabel);
     el('span', 'pause-icon', this.pause);
 
-    this.picker = el('div', 'class-picker', root);
-    this.picker.id = 'class-picker';
-    this.picker.setAttribute('role', 'group');
-    this.picker.setAttribute('aria-label', STR.classPicker);
-    this.picker.addEventListener('scroll', () => this.updatePickerFade(), { passive: true });
-    this.chips = BUYABLE_CLASSES.map((id) => {
-      const def = BALL_CLASSES[id]!;
-      const cls = def.key;
-      const b = button(`chip chip-${cls}`, this.picker, '', () => handlers.onSelect(cls));
-      b.id = `chip-${cls}`;
-      b.dataset.cls = cls;
-      const dot = el('span', `chip-dot ${cls}`, b);
-      if (cls !== 'basic' && cls !== 'heavy') dot.style.background = def.color;
-      el('span', 'chip-name', b, STR.classNames[cls]);
-      const count = el('span', 'chip-count', b, '0');
-      const price = el('span', 'chip-price', b);
-      const badge = el('span', 'chip-new', b, STR.newLabel);
-      badge.hidden = true;
-      b.hidden = id !== 0;
-      return { cls, id, root: b, count, price, badge, lastCount: -1, lastPrice: undefined, lastState: null, lastSelected: null, lastNew: null };
-    });
-
     this.summon = el('button', 'summon-btn', root);
     this.summon.type = 'button';
     this.summon.id = 'btn-summon';
     el('span', 'summon-title', this.summon, STR.summon);
     const sub = el('span', 'summon-sub', this.summon);
-    this.summonDot = el('span', 'summon-dot', sub);
+    el('span', 'summon-dot', sub); // phase 4c: neutral ball icon (the class is rolled)
     this.summonPrice = el('span', 'summon-price', sub);
     this.summonPrice.id = 'summon-price';
 
@@ -282,15 +230,6 @@ export class Hud {
     place(this.coins, l.coins);
     place(this.progress, l.progress);
     place(this.pause, l.buttons.pause);
-    // The picker spans row A from the first chip to the right edge, with NEW_BADGE_ROOM px above for the "NEW" badge.
-    const cb = l.buttons.chipBasic;
-    const pr = l.bottomBar.x + l.bottomBar.w - (cb.x - l.bottomBar.x);
-    place(this.picker, { x: cb.x, y: cb.y - NEW_BADGE_ROOM, w: Math.max(0, pr - cb.x), h: cb.h + NEW_BADGE_ROOM });
-    for (const c of this.chips) {
-      c.root.style.width = `${cb.w}px`;
-      c.root.style.height = `${cb.h}px`;
-    }
-    this.updatePickerFade();
     place(this.summon, l.buttons.summon);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
     place(this.zoom, l.buttons.zoom);
@@ -404,46 +343,6 @@ export class Hud {
       }
     }
 
-    // Class picker: one chip per unlocked class (key = unlocked bit mask; changes only between runs).
-    const unlocked = game.derived.classUnlocked;
-    let mask = 0;
-    for (const chip of this.chips) if (unlocked[chip.id] === 1 || chip.id === 0) mask |= 1 << chip.id;
-    if (mask !== this.lastPickerKey) {
-      this.lastPickerKey = mask;
-      for (const chip of this.chips) show(chip.root, (mask & (1 << chip.id)) !== 0);
-      this.updatePickerFade();
-    }
-    for (const chip of this.chips) {
-      if ((mask & (1 << chip.id)) === 0) continue;
-      const count = game.ballsAlive[chip.cls] ?? 0;
-      if (count !== chip.lastCount) {
-        chip.lastCount = count;
-        setText(chip.count, String(count));
-      }
-      const price = game.nextPrice(chip.cls);
-      if (price !== chip.lastPrice) {
-        chip.lastPrice = price;
-        setText(chip.price, priceLabel(price));
-      }
-      const state = priceState(price, game.coins);
-      if (state !== chip.lastState) {
-        chip.lastState = state;
-        chip.price.dataset.state = state;
-      }
-      const selected = game.selected === chip.cls;
-      if (selected !== chip.lastSelected) {
-        chip.lastSelected = selected;
-        chip.root.classList.toggle('selected', selected);
-        chip.root.setAttribute('aria-pressed', String(selected));
-        if (selected) this.revealChip(chip.root);
-      }
-      const isNew = chip.cls === 'heavy' && !game.seenHeavy;
-      if (isNew !== chip.lastNew) {
-        chip.lastNew = isNew;
-        show(chip.badge, isNew);
-      }
-    }
-
     // The hint and a tap message ("Need N", "Max balls", "Ready in Ns") share the space above the
     // buttons: while a message shows, the hint steps aside (it comes back when the message ends).
     const msgUp = messages.latestText !== '';
@@ -468,21 +367,13 @@ export class Hud {
       this.lastBannerPhase = '';
     }
 
-    // Summon: selected class dot + its next price; 60% opacity when not affordable.
-    const price = game.nextPrice(game.selected);
+    // Summon: the next summon's price (phase 4c: one price, the class is rolled); 60% opacity when not affordable.
+    const price = game.summonPrice;
     if (price !== this.lastSummonPrice) {
       this.lastSummonPrice = price;
       setText(this.summonPrice, priceLabel(price));
     }
-    if (game.selected !== this.lastSummonCls) {
-      this.lastSummonCls = game.selected;
-      this.summonDot.classList.toggle('heavy', game.selected === 'heavy');
-      // Phase 4: the dot takes the selected class's colour (Basic and Heavy keep their CSS look).
-      const def = BALL_CLASSES.find((c) => c.key === game.selected);
-      this.summonDot.style.background = def && game.selected !== 'basic' && game.selected !== 'heavy' ? def.color : '';
-      this.summon.dataset.cls = game.selected;
-    }
-    const poor = price !== null && (price < 0 || price > game.coins);
+    const poor = price < 0 || price > game.coins;
     if (poor !== this.lastPoor) {
       this.lastPoor = poor;
       this.summon.classList.toggle('poor', poor);
@@ -563,31 +454,6 @@ export class Hud {
     this.lastSpeedUpKey = -1;
   }
 
-  /**
-   * Scrolls the picker so a chip is fully visible, clear of the edge fades (only when the selection
-   * changes). The fades only show where more chips hide, so a chip at either end needs no margin.
-   */
-  private revealChip(chip: HTMLElement): void {
-    const p = this.picker;
-    const max = p.scrollWidth - p.clientWidth;
-    if (max <= 0) return;
-    const left = chip.offsetLeft - PICKER_FADE_PX;
-    const right = chip.offsetLeft + chip.offsetWidth + PICKER_FADE_PX;
-    let to = p.scrollLeft;
-    if (left < to) to = left;
-    else if (right > to + p.clientWidth) to = right - p.clientWidth;
-    p.scrollLeft = Math.max(0, Math.min(max, to));
-    this.updatePickerFade();
-  }
-
-  /** Edge fades on the picker where more chips are hidden (hint that it scrolls). On scroll and chip changes only. */
-  private updatePickerFade(): void {
-    const p = this.picker;
-    const max = p.scrollWidth - p.clientWidth;
-    p.classList.toggle('fade-left', max > 1 && p.scrollLeft > 1);
-    p.classList.toggle('fade-right', max > 1 && p.scrollLeft < max - 1);
-  }
-
   /** Forget cached values so the next update rewrites everything (after reset or load). */
   invalidate(): void {
     this.lastCoins = -1;
@@ -601,18 +467,9 @@ export class Hud {
     this.lastHint = '\u0000';
     this.lastSummonPulse = null;
     this.lastSummonPrice = undefined;
-    this.lastSummonCls = '';
-    this.lastPickerKey = -1;
     this.lastPoor = null;
     this.lastBombState = null;
     this.lastZoom = undefined;
     this.lastMessage = '';
-    for (const c of this.chips) {
-      c.lastCount = -1;
-      c.lastPrice = undefined;
-      c.lastState = null;
-      c.lastSelected = null;
-      c.lastNew = null;
-    }
   }
 }

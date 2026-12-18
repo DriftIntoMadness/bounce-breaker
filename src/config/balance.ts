@@ -20,8 +20,8 @@ export const BASIC_HALF_SIZE = 0.25;
 export const HEAVY_HALF_SIZE = 0.35;
 /** Heavy speed relative to basic. */
 export const HEAVY_SPEED_MULT = 0.75;
-/** Heavy damage = floor(Power × this × (1 + HEAVY_IMPACT_PER_LEVEL × Heavy Impact level)). */
-export const HEAVY_DAMAGE_MULT = 3.5;
+/** Heavy damage = Power damage × this × (1 + HEAVY_IMPACT_PER_LEVEL × Heavy Impact level). Phase 4c: 3.5 → 16 (legendary, ~10 × Basic). */
+export const HEAVY_DAMAGE_MULT = 16;
 /** Heavy ball HP lost per bounce (Basic loses 1): hits hard, wears out fast (phase 3, owner). */
 export const HEAVY_WEAR_MULT = 2;
 
@@ -62,13 +62,13 @@ export const BASIC_FREE_BALLS = 1;
 /** Free balls per Extra Ball level. */
 export const EXTRA_BALL_PER_LEVEL = 1;
 /**
- * One shared price ladder per run (phase 4, lead decision): the next ball of class c costs
- * max(1, round(BALL_PRICE_BASE × BALL_PRICE_GROWTH^(paid balls of every class this run) × BALL_CLASSES[c].priceFactor
- * × discount × tierPriceScale)). Free balls, minis and ball-pixel spawns do not climb the ladder.
+ * One price per summon (phase 4c: random spawns): the next paid Summon costs
+ * max(1, round(BALL_PRICE_BASE × BALL_PRICE_GROWTH^(paid summons this run) × discount × tierPriceScale)),
+ * whatever class it rolls. Free balls, minis and ball-pixel spawns do not climb the ladder.
  */
-// Phase 4b (faster start): 5 → 4 and 1.18 → 1.12, more balls per run (Gift tier 1 in ~40 s for the bot).
+// Phase 4b: 5 → 4 and 1.18 → 1.12 (faster start); phase 4c: 1.12 → 1.11 (every summon is one ladder step now).
 export const BALL_PRICE_BASE = 4;
-export const BALL_PRICE_GROWTH = 1.12;
+export const BALL_PRICE_GROWTH = 1.11;
 /**
  * Ball prices scale with the tier (phase 2d): × (budget(T) / budget(1))^this for T ≥ 1 (× 1 on tier 0).
  * 1 = prices track tier HP (and so income); 0 = no tier scaling.
@@ -117,9 +117,11 @@ export const RUN_START_COINS = 0;
  * × (progress / 100)^POINTS_PROGRESS_EXP × (won ? POINTS_CLEAR_MULT : 1))).
  * Weighted by the tier's total HP, so pushing always pays more than an easier tier.
  */
-export const POINTS_BASE = 82;
-/** Points grow with tier HP to this power (0.48: ×1.39 per tier while HP doubles; phase 4: 0.5 → 0.48, shifts a little from late to early). */
-export const POINTS_TIER_EXP = 0.48;
+// Phase 4c: 82 → 120 with the exponent 0.48 → 0.46: more points early, about the same by tier 30. Replaces the
+// early boost Heavy used to give (Heavy is now a Level 9 legendary), so tiers 7–9 stay faster than tier 1.
+export const POINTS_BASE = 120;
+/** Points grow with tier HP to this power (×1.41 per tier while HP grows ×2.1; phase 4: 0.5 → 0.48; phase 4c: 0.46). */
+export const POINTS_TIER_EXP = 0.46;
 /** Boss tiers pay × bossMult^this on top (0: a boss pays like a normal tier of the same number). */
 export const POINTS_BOSS_EXP = 0;
 /** Progress curve of a failed run (1 = linear in % broken). */
@@ -309,25 +311,52 @@ export const CRIT_DAMAGE_MAX_LEVEL = 10;
 export const GAME_RNG_SEED = 1;
 
 // ---------------------------------------------------------------- [LOGIC A] ball classes (phase 4, docs/specs/phase4-content.md §4)
-// Tuned with `npm run sim` (phase 4, 2026-12-18, shared price ladder): priceFactor ≈ how many Basic balls one ball is
-// worth, so each class is worth picking; the bot buys strongest first (bot.ts BOT_CLASS_PREFERENCE).
+// Phase 4c (docs/specs/phase4c-random-spawns.md): Summon rolls the class by rarity; rarer = stronger. Value target
+// (how many Basic balls one ball is worth, measured in the sim): uncommon ~1.5, rare ~2.5, epic ~6, legendary ~10.
 // An upgrade value that goes "a → b" is linear in the node level: a at level 0, exactly b at the node's max level.
 
-/** Level (levelNumber) that unlocks each class's Unlock node ("Reach Level N"). */
+/** Level (levelNumber) that unlocks each class's Unlock node ("Reach Level N"), phase 4c order: rarer = later. */
 export const BOUNCY_UNLOCK_LEVEL = 2;
-export const EXPLOSIVE_UNLOCK_LEVEL = 3;
-export const BURNING_UNLOCK_LEVEL = 4;
+export const BURNING_UNLOCK_LEVEL = 3;
+export const DRILL_UNLOCK_LEVEL = 4;
 export const SPLITTER_UNLOCK_LEVEL = 5;
-export const DRILL_UNLOCK_LEVEL = 6;
-export const SEEKER_UNLOCK_LEVEL = 8;
-export const MIDAS_UNLOCK_LEVEL = 10;
+export const SEEKER_UNLOCK_LEVEL = 6;
+export const MIDAS_UNLOCK_LEVEL = 7;
+export const EXPLOSIVE_UNLOCK_LEVEL = 8;
+/** Heavy (legendary) also still needs Power ≥ 3 (its parent). Old saves that own it keep it. */
+export const HEAVY_UNLOCK_LEVEL = 9;
+/** Unlock costs (skill points) of the late classes. */
+export const EXPLOSIVE_UNLOCK_COST = 220;
+export const HEAVY_UNLOCK_COST = 260;
+/** Cost growth per level of every Chance node (base costs in TREE_NODES). */
+export const CHANCE_NODE_GROWTH = 1.6;
+
+// ---------------------------------------------------------------- spawn odds (phase 4c §1)
+
+/** Ball rarity, from most to least common. */
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+export const RARITIES: readonly Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+/** Spawn chance of an unlocked special class at its Chance node level 0, by rarity (common = Basic: the rest). */
+export const SPAWN_CHANCE_BASE: Readonly<Record<Rarity, number>> = { common: 0, uncommon: 0.08, rare: 0.04, epic: 0.02, legendary: 0.01 };
+/** Spawn chance at the Chance node's max level (linear in between), by rarity. */
+export const SPAWN_CHANCE_MAX: Readonly<Record<Rarity, number>> = { common: 0, uncommon: 0.15, rare: 0.08, epic: 0.05, legendary: 0.03 };
+/** Max level of each class's Chance node, by rarity: +1% (uncommon, rare) or +0.5% (epic, legendary) per level. */
+export const SPAWN_CHANCE_LEVELS: Readonly<Record<Rarity, number>> = { common: 0, uncommon: 7, rare: 4, epic: 6, legendary: 4 };
+/**
+ * Basic's chance never drops below this: if the unlocked specials add up to more than 1 − floor, they are all scaled
+ * down proportionally. With the table above the specials reach at most 77%, so it is a safety net.
+ */
+export const SPAWN_BASIC_FLOOR = 0.2;
 
 /** Explosive: speed and wear factors (slow, wears fast). */
 export const EXPLOSIVE_SPEED_MULT = 0.8;
+/** Explosive: direct-hit damage factor (phase 4c: 1 → 2; epic: ~4 × Basic at unlock, ~9 × with its upgrades). */
+export const EXPLOSIVE_DAMAGE_MULT = 2;
 export const EXPLOSIVE_WEAR_MULT = 1.5;
 /** Explosive: every pixel hit also deals splash × the hit's damage to the cells around it (Explosive Power: base → max). */
-export const EXPLOSIVE_SPLASH_BASE = 0.3;
-export const EXPLOSIVE_SPLASH_MAX = 0.5;
+// Phase 4c: 0.3 → 0.5 and 0.5 → 0.7.
+export const EXPLOSIVE_SPLASH_BASE = 0.5;
+export const EXPLOSIVE_SPLASH_MAX = 0.7;
 /**
  * Explosive splash radius in cells at Explosive Size 0, + this per Explosive Size level. Cells with
  * dx² + dy² ≤ r² + r around the hit cell are splashed (r = 1: the 8 neighbours; r = 2: a 5 × 5 square minus its corners).
@@ -335,8 +364,8 @@ export const EXPLOSIVE_SPLASH_MAX = 0.5;
 export const EXPLOSIVE_RADIUS_BASE = 1;
 export const EXPLOSIVE_RADIUS_PER_LEVEL = 1;
 
-/** Bouncy: damage factor; frame bounces (only the frame blocked) do not wear it. */
-export const BOUNCY_DAMAGE_MULT = 0.8;
+/** Bouncy: damage factor; frame bounces (only the frame blocked) do not wear it (phase 4c: 0.8 → 0.85; measured ~1.8 × Basic). */
+export const BOUNCY_DAMAGE_MULT = 0.85;
 /** Bouncy Damage: damage factor gained per level (additive on BOUNCY_DAMAGE_MULT). */
 export const BOUNCY_DAMAGE_PER_LEVEL = 0.1;
 /** Bouncy: speed factor gained per bounce (additive, per ball), up to the cap (Bouncy Top Speed: base → max). */
@@ -344,8 +373,8 @@ export const BOUNCY_SPEED_PER_BOUNCE = 0.08;
 export const BOUNCY_SPEED_CAP_BASE = 1.8;
 export const BOUNCY_SPEED_CAP_MAX = 2.5;
 
-/** Burning: ball HP factor (Burning Toughness: base → max). */
-export const BURNING_HP_MULT_BASE = 0.35;
+/** Burning: ball HP factor (Burning Toughness: base → max). Phase 4c: 0.35 → 0.4 (max stays 0.8): ~1.6 × Basic. */
+export const BURNING_HP_MULT_BASE = 0.4;
 export const BURNING_HP_MULT_MAX = 0.8;
 /** Burning: a hit pixel burns for this many ticks, one every BURN_TICK_S game seconds; a re-hit refreshes the ticks (no stacking). */
 export const BURN_TICKS = 5;
@@ -356,6 +385,8 @@ export const BURN_FRAC_MAX = 1.5;
 
 /** Splitter: every N pixel breaks by a splitter ball spawn one mini ball (Split Rate: base → max, rounded). */
 export const SPLIT_EVERY_BASE = 3;
+/** Splitter: direct-hit damage factor (phase 4c: 1 → 1.6; rare, ~2.3 × Basic). */
+export const SPLITTER_DAMAGE_MULT = 1.6;
 export const SPLIT_EVERY_MAX = 1;
 /** Mini ball (splitter child): ball HP (Mini Lifespan: base → max, rounded); damage factor in BALL_CLASSES. No price; counts toward MAX_BALLS. */
 export const MINI_HP_BASE = 20;
@@ -370,9 +401,11 @@ export const MAX_MINIS = 100;
  */
 export const DRILL_DEPTH_BASE = 4;
 export const DRILL_DEPTH_MAX = 12;
-/** Drill: ball HP factor (Drill Toughness: base → max). */
-export const DRILL_HP_MULT_BASE = 0.6;
-export const DRILL_HP_MULT_MAX = 1.2;
+/** Drill: ball HP factor (Drill Toughness: base → max). Phase 4c: 0.6 → 1.0 and 1.2 → 1.5: ~1.6 × Basic. */
+export const DRILL_HP_MULT_BASE = 1.0;
+/** Drill: damage factor (phase 4c: uncommon). */
+export const DRILL_DAMAGE_MULT = 1.0;
+export const DRILL_HP_MULT_MAX = 1.5;
 
 /** Seeker: turn rate toward the nearest live pixel, degrees per game second (Seeker Turning: base → max). */
 export const SEEKER_TURN_BASE_DEG = 30;
@@ -384,12 +417,16 @@ export const SEEKER_RETARGET_S = 0.25;
 export const SEEKER_STEER_EVERY_STEPS = 4;
 /** Seeker Damage: damage factor gained per level (additive on the class damage factor). */
 export const SEEKER_DAMAGE_PER_LEVEL = 0.1;
+/** Seeker: damage factor before Seeker Damage (phase 4c: 1 → 1.75; rare, ~2.4 × Basic). */
+export const SEEKER_DAMAGE_MULT = 1.75;
 
-/** Midas: coins from pixels it damages directly × this (Midas Touch: base → max). */
-export const MIDAS_COIN_MULT_BASE = 3;
-export const MIDAS_COIN_MULT_MAX = 6;
-/** Midas Damage: damage factor gained per level (additive on the class damage factor 0.5). */
-export const MIDAS_DAMAGE_PER_LEVEL = 0.1;
+/** Midas: coins from pixels it damages directly × this (Midas Touch: base → max). Phase 4c: 3 → 5 and 6 → 7 (2.5 → 7 × Basic's coins). */
+export const MIDAS_COIN_MULT_BASE = 5;
+export const MIDAS_COIN_MULT_MAX = 7;
+/** Midas Damage: damage factor gained per level (additive on the class damage factor 0.5). Phase 4c: 0.1 → 0.05. */
+export const MIDAS_DAMAGE_PER_LEVEL = 0.05;
+/** Midas: damage factor before Midas Damage (its value is in coins). */
+export const MIDAS_DAMAGE_MULT = 0.5;
 
 /** Class key; its index in BALL_CLASSES is the numeric id. Ids 0 and 1 are fixed by old saves. */
 export type BallClassKey = 'basic' | 'heavy' | 'explosive' | 'bouncy' | 'burning' | 'splitter' | 'drill' | 'seeker' | 'midas' | 'mini';
@@ -411,26 +448,28 @@ export interface BallClassDef {
   wearMult: number;
   /** Plows through pixels it breaks (Heavy). */
   plows: boolean;
-  /** Price factor on the shared ladder (Basic 1): price = round(BALL_PRICE_BASE × BALL_PRICE_GROWTH^(paid this run) × this × discount × tierPriceScale). */
-  priceFactor: number;
+  /** Phase 4c: spawn rarity (Basic common; the mini is never rolled). Chances: SPAWN_CHANCE_BASE / _MAX by rarity. */
+  rarity: Rarity;
   /** Ball colour for the renderer (CSS hex). */
   color: string;
   /** Tree node that unlocks the class (null: always unlocked if buyable). */
   unlockNode: TreeNodeId | null;
+  /** Phase 4c: tree node that raises the class's spawn chance (null: Basic, mini). */
+  chanceNode: TreeNodeId | null;
 }
 
 /** Every ball class, indexed by id. */
 export const BALL_CLASSES: readonly BallClassDef[] = [
-  { id: 0, key: 'basic', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceFactor: 1, color: '#f4f4f4', unlockNode: null },
-  { id: 1, key: 'heavy', buyable: true, halfSize: HEAVY_HALF_SIZE, speedMult: HEAVY_SPEED_MULT, damageMult: HEAVY_DAMAGE_MULT, hpMult: 1, wearMult: HEAVY_WEAR_MULT, plows: true, priceFactor: 10, color: '#8c939e', unlockNode: 'heavyUnlock' },
-  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: 1, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, priceFactor: 6, color: '#ff2a2a', unlockNode: 'explosiveUnlock' },
-  { id: 3, key: 'bouncy', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: BOUNCY_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, priceFactor: 0.8, color: '#52ff6e', unlockNode: 'bouncyUnlock' },
-  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, priceFactor: 1, color: '#ffc21a', unlockNode: 'burningUnlock' },
-  { id: 5, key: 'splitter', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceFactor: 2.5, color: '#a35cff', unlockNode: 'splitterUnlock' },
-  { id: 6, key: 'drill', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: DRILL_HP_MULT_BASE, wearMult: 1, plows: false, priceFactor: 0.9, color: '#9aa6b8', unlockNode: 'drillUnlock' },
-  { id: 7, key: 'seeker', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, priceFactor: 2, color: '#36e0ff', unlockNode: 'seekerUnlock' },
-  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 0.5, hpMult: 1, wearMult: 1, plows: false, priceFactor: 1.5, color: '#b8780c', unlockNode: 'midasUnlock' },
-  { id: 9, key: 'mini', buyable: false, halfSize: 0.18, speedMult: 1, damageMult: 0.75, hpMult: 1, wearMult: 1, plows: false, priceFactor: 0.3, color: '#c99aff', unlockNode: null },
+  { id: 0, key: 'basic', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: 1, wearMult: 1, plows: false, rarity: 'common', color: '#f4f4f4', unlockNode: null, chanceNode: null },
+  { id: 1, key: 'heavy', buyable: true, halfSize: HEAVY_HALF_SIZE, speedMult: HEAVY_SPEED_MULT, damageMult: HEAVY_DAMAGE_MULT, hpMult: 1, wearMult: HEAVY_WEAR_MULT, plows: true, rarity: 'legendary', color: '#8c939e', unlockNode: 'heavyUnlock', chanceNode: 'heavyChance' },
+  { id: 2, key: 'explosive', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: EXPLOSIVE_SPEED_MULT, damageMult: EXPLOSIVE_DAMAGE_MULT, hpMult: 1, wearMult: EXPLOSIVE_WEAR_MULT, plows: false, rarity: 'epic', color: '#ff2a2a', unlockNode: 'explosiveUnlock', chanceNode: 'explosiveChance' },
+  { id: 3, key: 'bouncy', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: BOUNCY_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, rarity: 'uncommon', color: '#52ff6e', unlockNode: 'bouncyUnlock', chanceNode: 'bouncyChance' },
+  { id: 4, key: 'burning', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: 1, hpMult: BURNING_HP_MULT_BASE, wearMult: 1, plows: false, rarity: 'uncommon', color: '#ffc21a', unlockNode: 'burningUnlock', chanceNode: 'burningChance' },
+  { id: 5, key: 'splitter', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: SPLITTER_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, rarity: 'rare', color: '#a35cff', unlockNode: 'splitterUnlock', chanceNode: 'splitterChance' },
+  { id: 6, key: 'drill', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: DRILL_DAMAGE_MULT, hpMult: DRILL_HP_MULT_BASE, wearMult: 1, plows: false, rarity: 'uncommon', color: '#9aa6b8', unlockNode: 'drillUnlock', chanceNode: 'drillChance' },
+  { id: 7, key: 'seeker', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: SEEKER_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, rarity: 'rare', color: '#36e0ff', unlockNode: 'seekerUnlock', chanceNode: 'seekerChance' },
+  { id: 8, key: 'midas', buyable: true, halfSize: BASIC_HALF_SIZE, speedMult: 1, damageMult: MIDAS_DAMAGE_MULT, hpMult: 1, wearMult: 1, plows: false, rarity: 'rare', color: '#b8780c', unlockNode: 'midasUnlock', chanceNode: 'midasChance' },
+  { id: 9, key: 'mini', buyable: false, halfSize: 0.18, speedMult: 1, damageMult: 0.75, hpMult: 1, wearMult: 1, plows: false, rarity: 'common', color: '#c99aff', unlockNode: null, chanceNode: null },
 ];
 
 // ---------------------------------------------------------------- skill tree
@@ -439,8 +478,8 @@ export const BALL_CLASSES: readonly BallClassDef[] = [
 export const SPEED_PER_LEVEL = 0.1;
 /** Damage = this^Power level (a float, never floored). */
 export const POWER_MULT_PER_LEVEL = 1.18;
-/** Heavy damage factor gained per Heavy Impact level (additive). */
-export const HEAVY_IMPACT_PER_LEVEL = 0.05;
+/** Heavy damage factor gained per Heavy Impact level (additive). Phase 4c: 0.05 → 0.025 (Heavy's base is much higher). */
+export const HEAVY_IMPACT_PER_LEVEL = 0.025;
 /** Coin multiplier = this^Coin Value level. */
 export const COIN_VALUE_MULT_PER_LEVEL = 1.08;
 /** Ball price factor per Cheaper Balls level (multiplicative: this^level). */
@@ -486,7 +525,16 @@ export type TreeNodeId =
   | 'critChance'
   | 'critDamage'
   // phase 4b: weaker opening
-  | 'firstBreak';
+  | 'firstBreak'
+  // phase 4c: spawn chance per special class
+  | 'bouncyChance'
+  | 'burningChance'
+  | 'drillChance'
+  | 'splitterChance'
+  | 'seekerChance'
+  | 'midasChance'
+  | 'explosiveChance'
+  | 'heavyChance';
 
 export interface TreeNodeDef {
   id: TreeNodeId;
@@ -511,22 +559,24 @@ export interface TreeNodeDef {
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
   { id: 'power', base: 8, growth: 1.125, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'toughness', base: 4, growth: 1.73, max: 10, parent: 'root', parentLevel: 1 },
-  { id: 'speed', base: 5, growth: 1.67, max: 10, parent: 'root', parentLevel: 1 },
+  // Phase 4c: Toughness / Speed / Cheaper Balls growths 1.73 / 1.67 / 1.5 → 1.45 / 1.45 / 1.35: these capped boosts
+  // now arrive by tiers 5–10 (still maxed long before tier 30), the early lift Heavy used to give.
+  { id: 'toughness', base: 4, growth: 1.45, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'speed', base: 5, growth: 1.45, max: 10, parent: 'root', parentLevel: 1 },
   { id: 'coinValue', base: 6, growth: 1.3, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'bulk', base: 8, growth: 1.5, max: 15, parent: 'coinValue', parentLevel: 1 },
+  { id: 'bulk', base: 8, growth: 1.35, max: 15, parent: 'coinValue', parentLevel: 1 },
   { id: 'extraBall', base: 30, growth: 2.5, max: 4, parent: 'bulk', parentLevel: 1 },
   { id: 'bombUnlock', base: 12, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
   { id: 'blastPower', base: 16, growth: 1.41, max: 20, parent: 'bombUnlock', parentLevel: 1 },
   { id: 'blastRadius', base: 60, growth: 2.03, max: 5, parent: 'blastPower', parentLevel: 1 },
   { id: 'recharge', base: 40, growth: 1.84, max: 8, parent: 'bombUnlock', parentLevel: 1 },
-  { id: 'heavyUnlock', base: 32, growth: 1, max: 1, parent: 'power', parentLevel: 3 },
+  { id: 'heavyUnlock', base: HEAVY_UNLOCK_COST, growth: 1, max: 1, parent: 'power', parentLevel: 3, minLevel: HEAVY_UNLOCK_LEVEL },
   { id: 'heavyImpact', base: 120, growth: 1.23, max: 20, parent: 'heavyUnlock', parentLevel: 1 },
-  // [LOGIC A: class nodes] one branch per ball class: Unlock (needs its Level) + 2 upgrades. Provisional costs.
+  // [LOGIC A: class nodes] one branch per ball class: Unlock (needs its Level) + 2 upgrades + (phase 4c) a Chance node.
   { id: 'bouncyUnlock', base: 40, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: BOUNCY_UNLOCK_LEVEL },
   { id: 'bouncySpeed', base: 30, growth: 1.5, max: 5, parent: 'bouncyUnlock', parentLevel: 1 },
   { id: 'bouncyDamage', base: 30, growth: 1.35, max: 10, parent: 'bouncyUnlock', parentLevel: 1 },
-  { id: 'explosiveUnlock', base: 60, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: EXPLOSIVE_UNLOCK_LEVEL },
+  { id: 'explosiveUnlock', base: EXPLOSIVE_UNLOCK_COST, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: EXPLOSIVE_UNLOCK_LEVEL },
   { id: 'explosivePower', base: 40, growth: 1.45, max: 6, parent: 'explosiveUnlock', parentLevel: 1 },
   { id: 'explosiveSize', base: 250, growth: 1, max: 1, parent: 'explosiveUnlock', parentLevel: 1 },
   { id: 'burningUnlock', base: 80, growth: 1, max: 1, parent: 'power', parentLevel: 1, minLevel: BURNING_UNLOCK_LEVEL },
@@ -544,6 +594,15 @@ export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'midasUnlock', base: 200, growth: 1, max: 1, parent: 'coinValue', parentLevel: 1, minLevel: MIDAS_UNLOCK_LEVEL },
   { id: 'midasTouch', base: 120, growth: 1.5, max: 6, parent: 'midasUnlock', parentLevel: 1 },
   { id: 'midasDamage', base: 120, growth: 1.35, max: 10, parent: 'midasUnlock', parentLevel: 1 },
+  // Phase 4c: Chance nodes (each needs its class's Unlock): spawn chance base → max over SPAWN_CHANCE_LEVELS[rarity] levels.
+  { id: 'bouncyChance', base: 30, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.uncommon, parent: 'bouncyUnlock', parentLevel: 1 },
+  { id: 'burningChance', base: 60, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.uncommon, parent: 'burningUnlock', parentLevel: 1 },
+  { id: 'drillChance', base: 90, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.uncommon, parent: 'drillUnlock', parentLevel: 1 },
+  { id: 'splitterChance', base: 120, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.rare, parent: 'splitterUnlock', parentLevel: 1 },
+  { id: 'seekerChance', base: 150, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.rare, parent: 'seekerUnlock', parentLevel: 1 },
+  { id: 'midasChance', base: 180, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.rare, parent: 'midasUnlock', parentLevel: 1 },
+  { id: 'explosiveChance', base: 240, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.epic, parent: 'explosiveUnlock', parentLevel: 1 },
+  { id: 'heavyChance', base: 300, growth: CHANCE_NODE_GROWTH, max: SPAWN_CHANCE_LEVELS.legendary, parent: 'heavyUnlock', parentLevel: 1 },
   // [LOGIC B: crit nodes] Crit Chance (from Power) → Crit Damage (needs Crit Chance 1). Provisional costs.
   { id: 'critChance', base: 25, growth: 1.5, max: CRIT_CHANCE_MAX_LEVEL, parent: 'power', parentLevel: 1 },
   { id: 'critDamage', base: 30, growth: 1.45, max: CRIT_DAMAGE_MAX_LEVEL, parent: 'critChance', parentLevel: 1 },

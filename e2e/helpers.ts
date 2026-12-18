@@ -407,7 +407,7 @@ export async function runWithHeavy(page: Page, extra = '', save = false): Promis
   await until(page, 'g.tree.power >= 100', 5000);
   await play(page);
   // Phase 3b: ?bank=N funds the tree (skill points); coins start over every run, so give this run coins
-  // for Heavy balls with the test button (+100D coins).
+  // for Heavy balls with the test button (+100Z coins).
   await page.locator('#btn-test-coins').tap();
   await until(page, 'g.coins >= 1e12', 5000);
   const saves = (await game(page)).saves;

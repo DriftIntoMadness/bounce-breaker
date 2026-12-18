@@ -32,7 +32,7 @@ export interface GameButtons {
   auto: Rect | null;
   /** Rect of the zoom button ("Show all" / "Follow") in the tool row; the HUD hides it when not needed. */
   zoom: Rect;
-  /** TEMPORARY "+100D (test)" button, left end of the tool row. */
+  /** TEMPORARY "+100Z (test)" button, left end of the tool row. */
   testCoins: Rect;
 }
 

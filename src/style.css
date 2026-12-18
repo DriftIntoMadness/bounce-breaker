@@ -1435,3 +1435,120 @@ button {
   padding: 0 14px;
   font-size: 15px;
 }
+
+/* ------------------------------------------------------------ Skins screen (phase 4f) */
+
+.skins-card {
+  width: min(380px, calc(100% - 24px));
+}
+.skins-count {
+  margin-top: -8px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.skins-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+.skin-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 8px;
+  border-radius: 12px;
+  background: var(--btn);
+  border: 2px solid var(--btn-line);
+  color: var(--text);
+}
+.skin-tile:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.skin-tile.locked {
+  background: #120e1c;
+  border-style: dashed;
+}
+.skin-icon {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.skin-name {
+  font-size: 15px;
+  font-weight: 900;
+}
+.skin-tile.locked .skin-name {
+  color: var(--muted);
+}
+.skin-sub {
+  min-height: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------ Gallery (phase 4f) */
+
+.gallery-card {
+  width: min(380px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  box-sizing: border-box;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+  overflow-y: auto;
+  min-height: 0;
+}
+.gallery-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  background: var(--btn);
+  border: 2px solid var(--btn-line);
+  color: var(--text);
+}
+.gallery-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.gallery-pic {
+  position: absolute;
+  left: 6%;
+  top: 6%;
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.gallery-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+.gallery-view-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: min(420px, calc(100% - 24px));
+}
+.gallery-view-pic {
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}

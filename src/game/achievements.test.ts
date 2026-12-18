@@ -60,9 +60,9 @@ describe('achievements (D6 #17)', () => {
     acc.skins.boxes = 12;
     for (let n = 0; n < 12; n++) acc.openBox(4);
     expect(acc.ach.isUnlocked('boxes_12')).toBe(true);
-    expect(acc.skins.owned.has('midas_ach_treasure')).toBe(true);
+    expect(acc.skins.owned.has('midas.ach-treasure')).toBe(true);
     expect(acc.isUnlocked('midas')).toBe(false);
-    expect(acc.equip('midas', 'midas_ach_treasure')).toBe(true);
+    expect(acc.equip('midas', 'midas.ach-treasure')).toBe(true);
   });
 
   it('the check allocates nothing when nothing unlocks (fixed arrays, same objects)', () => {

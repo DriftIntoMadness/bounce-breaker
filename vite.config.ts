@@ -9,6 +9,8 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: 'es2022',
+    // Two pages: the game and the skin lab (docs/specs/skins.md §7).
+    rollupOptions: { input: { main: 'index.html', skinlab: 'skinlab.html' } },
   },
   test: {
     environment: 'node',

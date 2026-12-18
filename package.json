@@ -15,6 +15,7 @@
     "e2e": "playwright test",
     "sim": "tsx scripts/sim.ts",
     "render-art": "tsx scripts/render-art.ts",
+    "skins:check": "tsx scripts/skins-check.ts",
     "check:fast": "npm run typecheck && vitest run",
     "e2e:smoke": "playwright test --grep @smoke"
   },

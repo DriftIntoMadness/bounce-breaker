@@ -77,8 +77,8 @@ describe('save round trip (D6 #8, #20)', () => {
         tutorialBoxGiven: true,
         tutorialBoxPending: 'yes',
         boxesOpened: Infinity,
-        owned: [fakeId('basic', 'rare', 0), 'unknown_skin', 42, 'default', 'heavy_ach_titan'],
-        equipped: { basic: 'unknown_skin', bouncy: fakeId('basic', 'rare', 0), heavy: 'heavy_ach_titan', drill: 7 },
+        owned: [fakeId('basic', 'rare', 0), 'unknown_skin', 42, 'default', 'heavy.ach-titan'],
+        equipped: { basic: 'unknown_skin', bouncy: fakeId('basic', 'rare', 0), heavy: 'heavy.ach-titan', drill: 7 },
         pity: { sinceRare: 50, sinceEpic: -1, sinceLegendary: NaN },
       },
       achievements: {
@@ -98,10 +98,10 @@ describe('save round trip (D6 #8, #20)', () => {
     expect(s.shards).toBe(7);
     expect(s.tutorialBoxPending).toBe(false);
     expect(s.boxesOpened).toBe(0);
-    expect([...s.owned].sort()).toEqual([fakeId('basic', 'rare', 0), 'basic_ach_first_cracks', 'heavy_ach_titan'].sort());
+    expect([...s.owned].sort()).toEqual([fakeId('basic', 'rare', 0), 'basic.ach-first-cracks', 'heavy.ach-titan'].sort());
     expect(s.equipped.basic).toBe('default');
     expect(s.equipped.bouncy).toBe('default'); // owned, but another class
-    expect(s.equipped.heavy).toBe('heavy_ach_titan');
+    expect(s.equipped.heavy).toBe('heavy.ach-titan');
     expect(s.equipped.drill).toBe('default');
     expect(s.pity).toEqual({ sinceRare: 3, sinceEpic: 0, sinceLegendary: 0 });
     expect(acc.ach.isUnlocked('pixels_1k')).toBe(true);
@@ -127,7 +127,7 @@ describe('migration from old slot saves (D6 #16, Lead update)', () => {
     expect(acc.counters[C_BOSSES]).toBe(1);
     for (const id of ['pixels_1k', 'first_fail', 'first_boss', 'pixels_25k']) expect(acc.ach.isUnlocked(id)).toBe(true);
     expect(acc.ach.events).toBe(4);
-    for (const id of ['basic_ach_first_cracks', 'basic_ach_band_aid', 'bouncy_ach_champion', 'drill_ach_wrecking']) {
+    for (const id of ['basic.ach-first-cracks', 'basic.ach-band-aid', 'bouncy.ach-champion', 'drill.ach-wrecking']) {
       expect(acc.skins.owned.has(id)).toBe(true);
     }
     // 1 tutorial + min(3, 4) back-pay = 4, plus one box per achievement unlocked by the first check.

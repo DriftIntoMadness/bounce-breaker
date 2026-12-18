@@ -53,7 +53,7 @@ Headless logic (no DOM) is separated from the browser layer so tests and the sim
 - `e2e/` – Playwright (Pixel 7 portrait); `helpers.ts` fails tests on console errors
 - `.github/workflows/deploy.yml` – on push to `main`: check + e2e, then deploy `dist/` to GitHub Pages
 
-Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`.
+Debug URL params: `menu=0` (skip the main menu), `slot=N`, `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree), `tier=N`, `bank=N`, `coins=N` (wallet), `balls=N`, `wear=0`, `bomb=1`, `nosave=1`.
 
 ## GitHub
 
@@ -77,6 +77,8 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 
 - **Phase 4b (2026-12-18)** (`docs/specs/phase4b-feel.md`): tree tap = buy 1, hold 2 s / right-click = buy max (scroll never buys); weaker opening (first pixel of every run takes `openingHits` hits, 6 → 1 via the First Break node); Bomb starts each run on the full countdown from the first ball; faster start (Gift Tier 1 ~40 s bot, collapse 2 s). Sim P1–P8 pass. Review APPROVE; full e2e 90/90.
 
+- **Phase 4f (2026-12-18)** (`docs/specs/phase4f-menu.md`): main menu (Play, Achievements and Daily rewards "coming soon", Skins, Gallery, Settings); first launch plays the tutorial, then the tutorial-box hook, then the menu; Play = 3 save slots (slot 1 = old key `bounce-breaker:save`, `:2`, `:3`; new slots skip the tutorial); account-wide `bounce-breaker:meta` (`src/game/meta.ts`: settings, tutorial done, gallery, classes unlocked in any slot, the skins session's `skins` section); Skins screen (class tiles, locked = black with a lock); Gallery (beaten pictures). Hooks for the skins work in `src/ui/menuHooks.ts`. Menu text in `src/text/menu.ts`. Debug `menu=0` / `slot=N` (the e2e `open()` adds `menu=0`). No QA/review gate yet.
+
 ### Next
 - Random ball spawns with chances (phase 4c) is being built in a separate session/worktree (`docs/specs/phase4c-random-spawns.md`); it replaces the class picker.
 - Then owner playtest of 4c.
@@ -85,7 +87,7 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - After that (decide with the owner): gallery of finished pictures (lead's suggestion), phase 5 (Android app).
 
 ### Known issues / to handle later (from phase 1 review)
-- TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
+- TEMPORARY "+100Z (test)" button, adds 100Z (1e80) coins + 100Z skill points (owner's request, 2026-12-17; 100Z since 2026-12-18), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
 - Phase 2: keep physics in fixed game units (cells), convert to pixels only when drawing, so a resize or browser zoom never changes physics state (the placeholder rescales the ball position on resize and drifts on desktop zoom).
 - Phase 2: HUD must respect top/left/right safe areas too (`--safe-top` etc., like `--safe-bottom` in `src/style.css`); notches can overlap with `viewport-fit=cover`.
 - Phase 2: namespace localStorage keys (`bounce-breaker:save`); the `driftintomadness.github.io` origin is shared by all of the account's Pages sites.

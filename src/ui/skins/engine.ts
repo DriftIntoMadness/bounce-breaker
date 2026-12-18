@@ -1,0 +1,1014 @@
+/**
+ * SkinRenderer: draws balls in their skins (bodies, trails, auras, orbits)
+ * and runs the skin effects (bounce bursts, ambient particles, tinted
+ * breaks, break bursts, spawn entrances) from one capped particle pool.
+ *
+ * Per frame (positions in cells, drawing in device px with the grid origin gx, gy):
+ *   r.setCell(cellPx)                // re-renders sprites only when it changed
+ *   r.begin(nowSeconds)
+ *   r.add(slot, x, y, dirX, dirY, trailCells, wear, squash, axis, boost, seed)  // per ball
+ *   r.update(dtSeconds)              // emits ambient/trail particles, moves particles
+ *   r.drawTrails(ctx, gx, gy); r.drawBodies(ctx, gx, gy); r.drawEffects(ctx, gx, gy)
+ * Events any time: r.bounce(…), r.pixelBreak(…), r.spawn(…).
+ *
+ * No allocations after setSkins(): fixed typed arrays, pre-rendered sprites
+ * and stamps, a capped pool. See src/skins/README.md "Integration".
+ */
+import type { ParticleShape, SkinDef } from '../../skins/types';
+import { FxRand } from '../fx/rand';
+import { SKIN_PARTICLES, SkinParticles } from './pool';
+import { domCanvas, SkinSprites, StampCache, type CanvasFactory, type SpriteCanvas } from './sprites';
+import { WEAR_STAGES } from './wear';
+
+/** Bouncy speed streak (renderer.ts): a thin bright line once a Bouncy ball is this much faster than its base speed. */
+const STREAK_FROM = 1.15;
+const STREAK_COLOR = 'rgba(225,255,232,0.6)';
+/** Ball-count capacity of one frame's batch. */
+export const SKIN_BATCH = 1024;
+/** Most particles emitted per frame by ambient and trail emitters (events are not limited). */
+export const EMIT_BUDGET = 40;
+/** Most spawn entrances / break flashes alive at once. */
+const MAX_EVENTS = 24;
+const TAU = Math.PI * 2;
+/** Above this many rich balls (glow, aura or orbit) in a frame, the costliest extras (orbit smears) are skipped. */
+export const CROWD = 60;
+/** Trail emitters (embers, comet sparks): particles per second per ball. */
+const TRAIL_EMIT_RATE = 14;
+
+export interface RandomSource {
+  next(): number;
+}
+
+export interface SkinRendererOptions {
+  /** Most balls per frame (default SKIN_BATCH). */
+  batch?: number;
+  /** Particle pool cap (default SKIN_PARTICLES). */
+  particles?: number;
+  /** Randomness for effects (default a cosmetic FxRand); pass the seeded Rng for reproducible screenshots. */
+  rand?: RandomSource;
+  /** Canvas factory (tests); default document.createElement('canvas'). */
+  canvas?: CanvasFactory;
+  /** Most particles emitted per frame by ambient/trail emitters (default EMIT_BUDGET). */
+  emitBudget?: number;
+}
+
+/** Per-skin effect lookups built once in setSkins. */
+interface SkinFx {
+  bounce: number[];
+  ambient: number[];
+  tint: number[];
+  burst: number[];
+  halo: number[];
+  trailEmit: number[];
+  spawn: number[];
+  /** Trail length factor and width in diameters. */
+  lenK: number;
+  widthK: number;
+}
+
+function hash(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be59b, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x27d4eb2f);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+export class SkinRenderer {
+  readonly particles: SkinParticles;
+  readonly stamps: StampCache;
+  /** Sprites per skin slot (setSkins order). */
+  sprites: SkinSprites[] = [];
+  private fx: SkinFx[] = [];
+  private readonly make: CanvasFactory;
+  private readonly rand: RandomSource;
+  private readonly emitBudget: number;
+  private cell = 0;
+  private now = 0;
+  private frame = 0;
+  // Clip rect (device px); balls fully outside are skipped.
+  private cx0 = -Infinity;
+  private cy0 = -Infinity;
+  private cx1 = Infinity;
+  private cy1 = Infinity;
+
+  // This frame's balls.
+  n = 0;
+  private readonly cap: number;
+  private readonly slot: Uint16Array;
+  private readonly bx: Float32Array;
+  private readonly by: Float32Array;
+  private readonly dx: Float32Array;
+  private readonly dy: Float32Array;
+  /** Trail length in device px. */
+  private readonly lpx: Float32Array;
+  private readonly wear: Uint8Array;
+  private readonly sq: Float32Array;
+  private readonly axis: Uint8Array;
+  private readonly boost: Float32Array;
+  private readonly seed: Int32Array;
+  private readonly mini: Uint8Array;
+  private readonly next: Int32Array;
+  private readonly acc: Float32Array;
+  private readonly accT: Float32Array;
+  private head = new Int32Array(0);
+
+  // Spawn entrances and break flashes.
+  private readonly evKind = new Uint8Array(MAX_EVENTS);
+  private readonly evSlot = new Uint16Array(MAX_EVENTS);
+  private readonly evX = new Float32Array(MAX_EVENTS);
+  private readonly evY = new Float32Array(MAX_EVENTS);
+  private readonly evT = new Float64Array(MAX_EVENTS);
+  private readonly evDur = new Float32Array(MAX_EVENTS);
+  private evCount = 0;
+  /** More than CROWD balls with auras / orbits / glows this frame: orbit smears are skipped. */
+  private crowded = false;
+
+  /** Counters for tests and the lab. */
+  readonly stats = { bounces: 0, breaks: 0, spawns: 0, emitted: 0 };
+
+  constructor(opts: SkinRendererOptions = {}) {
+    this.cap = opts.batch ?? SKIN_BATCH;
+    this.particles = new SkinParticles(opts.particles ?? SKIN_PARTICLES);
+    this.make = opts.canvas ?? domCanvas;
+    this.stamps = new StampCache(this.make);
+    this.rand = opts.rand ?? new FxRand();
+    this.emitBudget = opts.emitBudget ?? EMIT_BUDGET;
+    const n = this.cap;
+    this.slot = new Uint16Array(n);
+    this.bx = new Float32Array(n);
+    this.by = new Float32Array(n);
+    this.dx = new Float32Array(n);
+    this.dy = new Float32Array(n);
+    this.lpx = new Float32Array(n);
+    this.wear = new Uint8Array(n);
+    this.sq = new Float32Array(n);
+    this.axis = new Uint8Array(n);
+    this.boost = new Float32Array(n);
+    this.seed = new Int32Array(n);
+    this.mini = new Uint8Array(n);
+    this.next = new Int32Array(n);
+    this.acc = new Float32Array(n);
+    this.accT = new Float32Array(n);
+  }
+
+  /**
+   * The skins in use; slot i = defs[i] (e.g. the equipped skin per class).
+   * Builds sprites and stamps (allocates; call when the equipped set changes, not per frame).
+   */
+  setSkins(defs: readonly SkinDef[]): void {
+    this.sprites = defs.map((d) => new SkinSprites(d, this.make));
+    this.fx = defs.map((d, i) => this.buildFx(d, this.sprites[i]!.diam));
+    this.head = new Int32Array(defs.length).fill(-1);
+    this.particles.clear();
+    this.evCount = 0;
+    if (this.cell > 0) {
+      const c = this.cell;
+      this.cell = 0;
+      this.setCell(c);
+    }
+  }
+
+  private buildFx(d: SkinDef, diam: number): SkinFx {
+    const st = (shape: ParticleShape, colors: readonly string[], size: number): number[] => colors.map((c) => this.stamps.get(shape, c, size, diam));
+    const e = d.effects ?? {};
+    const t = d.trail;
+    let trailEmit: number[] = [];
+    if (t.kind === 'embers') trailEmit = st('ember', t.colors.slice(1), 0.22);
+    else if (t.kind === 'comet') trailEmit = st('square', [t.colors[3] ?? t.colors[2]!], 0.16);
+    const a = e.aura;
+    return {
+      bounce: e.bounce ? st(e.bounce.shape, e.bounce.colors, e.bounce.size) : [],
+      ambient: e.ambient ? st(e.ambient.shape, e.ambient.colors, e.ambient.size) : [],
+      tint: e.breakTint ? st(e.breakTint.shape ?? 'square', e.breakTint.colors, 0.22) : [],
+      burst: e.breakBurst ? st(e.breakBurst.shape, e.breakBurst.colors, e.breakBurst.size) : [],
+      halo: a && a.kind === 'halo' ? st(a.shape, a.colors, a.dot ?? 0.2) : [],
+      trailEmit,
+      spawn: e.spawn ? st('diamond', e.spawn.colors, 0.24) : [],
+      lenK: t.length ?? 1,
+      widthK: t.width ?? 0.9,
+    };
+  }
+
+  /** Device px per cell (whole number). Re-renders sprites and stamps when it changed. */
+  setCell(cell: number): void {
+    if (cell === this.cell || !(cell > 0)) return;
+    this.cell = cell;
+    for (const s of this.sprites) s.setCell(cell);
+    this.stamps.setCell(cell);
+  }
+
+  /** Balls whose sprite lies fully outside this device-px rect are not drawn. */
+  setClip(x0: number, y0: number, x1: number, y1: number): void {
+    this.cx0 = x0;
+    this.cy0 = y0;
+    this.cx1 = x1;
+    this.cy1 = y1;
+  }
+
+  /** Starts a frame at real time `now` (seconds). */
+  begin(now: number): void {
+    this.now = now;
+    this.frame++;
+    this.n = 0;
+    this.head.fill(-1);
+  }
+
+  /**
+   * Adds a ball to this frame. (x, y) cells; (dirX, dirY) unit direction of
+   * travel; trail length in cells (ballFx.trailLength; Bouncy's speed factor
+   * is applied here from `boost`); wear stage 0–3; squash 0–1 with its axis
+   * (0 = x); boost = the ball's speed multiplier (1 normal); seed = a
+   * stable number per ball (animation phase). False when the batch is full.
+   */
+  add(slot: number, x: number, y: number, dirX: number, dirY: number, trail: number, wear: number, squash: number, axis: number, boost: number, seed: number): boolean {
+    return this.push(slot, x, y, dirX, dirY, trail, wear, squash, axis, boost, seed, 0);
+  }
+
+  /** Adds a Splitter mini drawn in the small look of Splitter skin `slot` (no effects). */
+  addMini(slot: number, x: number, y: number, dirX: number, dirY: number, trail: number, wear: number, seed: number): boolean {
+    return this.push(slot, x, y, dirX, dirY, trail, wear, 0, 0, 1, seed, 1);
+  }
+
+  private push(slot: number, x: number, y: number, dirX: number, dirY: number, trail: number, wear: number, squash: number, axis: number, boost: number, seed: number, mini: number): boolean {
+    const i = this.n;
+    if (i >= this.cap || slot >= this.sprites.length) return false;
+    const fx = this.fx[slot]!;
+    const sp = this.sprites[slot]!;
+    this.n++;
+    this.slot[i] = slot;
+    this.bx[i] = x;
+    this.by[i] = y;
+    this.dx[i] = dirX;
+    this.dy[i] = dirY;
+    const b = boost > 0 ? boost : 1;
+    let len = trail * this.cell * (mini ? 1 : fx.lenK);
+    if (sp.def.cls === 'bouncy' && !mini) len *= b;
+    this.lpx[i] = len;
+    this.wear[i] = wear < 0 ? 0 : wear >= WEAR_STAGES ? WEAR_STAGES - 1 : wear;
+    this.sq[i] = squash;
+    this.axis[i] = axis;
+    this.boost[i] = b;
+    this.seed[i] = seed;
+    this.mini[i] = mini;
+    this.next[i] = this.head[slot]!;
+    this.head[slot] = i;
+    return true;
+  }
+
+  private visible(X: number, Y: number, r: number): boolean {
+    return !(X + r < this.cx0 || X - r > this.cx1 || Y + r < this.cy0 || Y - r > this.cy1);
+  }
+
+  // ------------------------------------------------------------------ trails
+
+  /** Trails of every ball added this frame (batched per skin and pass). */
+  drawTrails(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    if (this.n === 0) return;
+    ctx.lineCap = 'round';
+    for (let s = 0; s < this.sprites.length; s++) {
+      if (this.head[s]! < 0) continue;
+      this.drawSkinTrail(ctx, s, gx, gy);
+    }
+    this.drawMiniTrails(ctx, gx, gy);
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** Width in device px of a trail pass (k × the skin's trail width). */
+  private w(s: number, k: number): number {
+    return Math.max(1, Math.round(this.sprites[s]!.diam * this.cell * this.fx[s]!.widthK * k));
+  }
+
+  /** One straight pass: a line per ball from `from` to `to` (fractions of the trail) shifted sideways by `off` trail widths. */
+  private seg(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string | undefined, wk: number, from: number, to: number, off: number): void {
+    if (color === undefined) return;
+    const W = this.sprites[s]!.diam * this.cell * this.fx[s]!.widthK;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = this.w(s, wk);
+    ctx.beginPath();
+    let any = false;
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i]) continue;
+      const L = this.lpx[i]!;
+      if (L * (to - from) < 1.5) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (!this.visible(X, Y, L + W)) continue;
+      const ux = this.dx[i]!;
+      const uy = this.dy[i]!;
+      const ox = -uy * off * W;
+      const oy = ux * off * W;
+      ctx.moveTo(X - ux * L * from + ox, Y - uy * L * from + oy);
+      ctx.lineTo(X - ux * L * to + ox, Y - uy * L * to + oy);
+      any = true;
+    }
+    if (any) ctx.stroke();
+  }
+
+  /** A wavy pass: 8-point polyline per ball. mode 0 = sine, 1 = zigzag; amp in trail widths; ph = extra phase (radians). */
+  private wave(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string | undefined, wk: number, amp: number, mode: number, ph: number): void {
+    if (color === undefined) return;
+    const W = this.sprites[s]!.diam * this.cell * this.fx[s]!.widthK;
+    const speed = (this.sprites[s]!.def.trail.wave ?? 2) * TAU;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = this.w(s, wk);
+    ctx.beginPath();
+    let any = false;
+    const K = 8;
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i]) continue;
+      const L = this.lpx[i]!;
+      if (L < 3) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (!this.visible(X, Y, L + W)) continue;
+      const ux = this.dx[i]!;
+      const uy = this.dy[i]!;
+      const p0 = (this.seed[i]! * 0.618) % 1;
+      ctx.moveTo(X, Y);
+      for (let j = 1; j <= K; j++) {
+        const t = j / K;
+        const o = mode === 0 ? Math.sin(t * 9 - this.now * speed + ph + p0 * TAU) : j & 1 ? 1 : -1;
+        const a = o * amp * W * (mode === 0 ? Math.min(1, t * 3) : 1) * (1 - t * 0.45);
+        ctx.lineTo(X - ux * L * t - uy * a, Y - uy * L * t + ux * a);
+      }
+      any = true;
+    }
+    if (any) ctx.stroke();
+  }
+
+  /** Square marks along the trail. kind 0 = dots, 1 = twinkles, 2 = dust, 3 = bubbles (stroked circles). Colour index c of nc. */
+  private marks(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string, c: number, nc: number, count: number, kind: number): void {
+    const sp = this.sprites[s]!;
+    const D = sp.diam * this.cell;
+    const W = D * this.fx[s]!.widthK;
+    const tick = Math.floor(this.now * 12);
+    const wave = (sp.def.trail.wave ?? 2) * TAU;
+    if (kind === 3) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, Math.round(D * 0.08));
+    } else ctx.fillStyle = color;
+    ctx.beginPath();
+    let any = false;
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i]) continue;
+      const L = this.lpx[i]!;
+      if (L < 3) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (!this.visible(X, Y, L + W)) continue;
+      const ux = this.dx[i]!;
+      const uy = this.dy[i]!;
+      const sd = this.seed[i]!;
+      for (let j = c; j < count; j += nc) {
+        let t: number;
+        let side: number;
+        let size: number;
+        if (kind === 0) {
+          t = (j + 0.6) / count;
+          side = 0;
+          size = W * 0.55 * (1 - 0.55 * t);
+        } else if (kind === 1) {
+          t = hash(sd * 31 + j, tick);
+          side = (hash(sd * 17 + j, tick + 7) - 0.5) * 1.4;
+          size = Math.max(1, D * 0.16);
+        } else if (kind === 2) {
+          const f = (this.now * 1.5 + (sd * 0.618) % 1) % 1;
+          t = (j + f) / count;
+          side = (hash(sd * 13 + j, Math.floor(this.now * 1.5 + j / count)) - 0.5) * 2.2 * t;
+          size = Math.max(1, W * 0.35 * (1 - 0.6 * t));
+        } else {
+          t = (j + 0.5) / count;
+          side = Math.sin(this.now * wave + j * 1.7 + sd) * 0.5;
+          size = Math.max(1.5, W * 0.4 * (1 - 0.4 * t));
+        }
+        const px = X - ux * L * t - uy * side * W;
+        const py = Y - uy * L * t + ux * side * W;
+        if (kind === 3) {
+          ctx.moveTo(px + size / 2, py);
+          ctx.arc(px, py, size / 2, 0, TAU);
+        } else {
+          const q = Math.max(1, Math.round(size));
+          ctx.rect(Math.round(px - q / 2), Math.round(py - q / 2), q, q);
+        }
+        any = true;
+      }
+    }
+    if (any) {
+      if (kind === 3) ctx.stroke();
+      else ctx.fill();
+    }
+  }
+
+  private drawSkinTrail(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number): void {
+    const sp = this.sprites[s]!;
+    const t = sp.def.trail;
+    const c = t.colors;
+    if (sp.lod && t.kind !== 'plain') {
+      this.seg(ctx, s, gx, gy, c[0], 1, 0, 1, 0);
+      return;
+    }
+    switch (t.kind) {
+      case 'plain':
+        this.seg(ctx, s, gx, gy, c[0], 1, 0, 1, 0);
+        this.seg(ctx, s, gx, gy, c[1], 0.5, 0, 0.55, 0);
+        break;
+      case 'twoTone':
+        this.seg(ctx, s, gx, gy, c[0], 0.5, 0, 1, -0.25);
+        this.seg(ctx, s, gx, gy, c[1], 0.5, 0, 1, 0.25);
+        this.seg(ctx, s, gx, gy, c[2], 0.22, 0, 0.6, 0);
+        break;
+      case 'tapered':
+        this.seg(ctx, s, gx, gy, c[0], 0.3, 0.6, 1, 0);
+        this.seg(ctx, s, gx, gy, c[0], 0.62, 0.28, 0.66, 0);
+        this.seg(ctx, s, gx, gy, c[1] ?? c[0], 1, 0, 0.32, 0);
+        break;
+      case 'dashed': {
+        const k = 4;
+        for (let d = 0; d < k; d++) this.seg(ctx, s, gx, gy, c[0], 0.75 * (1 - d * 0.15), d / k, (d + 0.55) / k, 0);
+        this.seg(ctx, s, gx, gy, c[1], 0.2, 0, 0.9, 0);
+        break;
+      }
+      case 'ribbon':
+        this.wave(ctx, s, gx, gy, c[0], 0.7, 0.45, 0, 0);
+        this.wave(ctx, s, gx, gy, c[1], 0.22, 0.45, 0, 0);
+        break;
+      case 'dots': {
+        const n = t.count ?? 5;
+        for (let k = 0; k < c.length; k++) this.marks(ctx, s, gx, gy, c[k]!, k, c.length, n, 0);
+        break;
+      }
+      case 'sparkle': {
+        this.seg(ctx, s, gx, gy, c[0], 0.8, 0, 1, 0);
+        const tw = c.length - 1;
+        for (let k = 0; k < tw; k++) this.marks(ctx, s, gx, gy, c[k + 1]!, k, tw, t.count ?? 4, 1);
+        break;
+      }
+      case 'glow':
+        ctx.globalCompositeOperation = 'lighter';
+        this.seg(ctx, s, gx, gy, c[0], 1.8, 0, 1, 0);
+        this.seg(ctx, s, gx, gy, c[1], 1, 0, 0.8, 0);
+        this.seg(ctx, s, gx, gy, c[2], 0.35, 0, 0.6, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        break;
+      case 'embers':
+        this.seg(ctx, s, gx, gy, c[0], 1, 0, 1, 0);
+        this.seg(ctx, s, gx, gy, c[1], 0.35, 0, 0.5, 0);
+        break;
+      case 'bubbles':
+        this.seg(ctx, s, gx, gy, c[1], 0.8, 0, 1, 0);
+        this.marks(ctx, s, gx, gy, c[0]!, 0, 1, t.count ?? 4, 3);
+        break;
+      case 'pixelDust': {
+        const n = t.count ?? 6;
+        for (let k = 0; k < c.length; k++) this.marks(ctx, s, gx, gy, c[k]!, k, c.length, n, 2);
+        break;
+      }
+      case 'zigzag':
+        this.seg(ctx, s, gx, gy, c[1], 1.4, 0, 1, 0);
+        this.wave(ctx, s, gx, gy, c[0], 0.35, 0.5, 1, 0);
+        break;
+      case 'rainbow': {
+        const n = c.length;
+        const shift = Math.floor(this.now * 8);
+        // Back to front so the head band sits on top.
+        for (let k = n - 1; k >= 0; k--) this.seg(ctx, s, gx, gy, c[(k + shift) % n], 1.1 * (1 - (0.55 * k) / n), k / n, (k + 1.15) / n, 0);
+        break;
+      }
+      case 'afterimage':
+        this.seg(ctx, s, gx, gy, c[0], 0.7, 0, 1, 0);
+        this.ghosts(ctx, s, gx, gy, t.count ?? 3);
+        break;
+      case 'doubleHelix':
+        this.wave(ctx, s, gx, gy, c[0], 0.3, 0.55, 0, 0);
+        this.wave(ctx, s, gx, gy, c[1], 0.3, 0.55, 0, Math.PI);
+        this.seg(ctx, s, gx, gy, c[2], 0.18, 0, 0.8, 0);
+        break;
+      case 'comet':
+        ctx.globalCompositeOperation = 'lighter';
+        this.seg(ctx, s, gx, gy, c[0], 2, 0, 1, 0);
+        this.seg(ctx, s, gx, gy, c[1], 1.15, 0, 0.7, 0);
+        this.seg(ctx, s, gx, gy, c[2], 0.5, 0, 0.45, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        break;
+    }
+    // Bouncy (any skin): the speed streak of today's look.
+    if (sp.def.cls === 'bouncy') {
+      ctx.strokeStyle = STREAK_COLOR;
+      ctx.lineWidth = Math.max(1, Math.round(sp.diam * this.cell * 0.2));
+      ctx.beginPath();
+      let any = false;
+      for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+        if (this.boost[i]! < STREAK_FROM || this.mini[i]) continue;
+        const L = this.lpx[i]! * 1.2;
+        if (L < 2) continue;
+        const X = gx + this.bx[i]! * this.cell;
+        const Y = gy + this.by[i]! * this.cell;
+        ctx.moveTo(X, Y);
+        ctx.lineTo(X - this.dx[i]! * L, Y - this.dy[i]! * L);
+        any = true;
+      }
+      if (any) ctx.stroke();
+    }
+  }
+
+  /** Afterimage: fading copies of the body along the trail. */
+  private ghosts(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, count: number): void {
+    const sp = this.sprites[s]!;
+    const hs = sp.bodyHalf;
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i]) continue;
+      const L = this.lpx[i]!;
+      if (L < hs) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (!this.visible(X, Y, L + hs)) continue;
+      const img = sp.body[this.frameOf(sp, i) * WEAR_STAGES + this.wear[i]!]! as CanvasImageSource;
+      for (let k = count; k >= 1; k--) {
+        const t = k / count;
+        ctx.globalAlpha = 0.5 * (1 - t) + 0.1;
+        ctx.drawImage(img, Math.round(X - this.dx[i]! * L * t - hs), Math.round(Y - this.dy[i]! * L * t - hs));
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawMiniTrails(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    for (let pass = 0; pass < 2; pass++) {
+      for (let s = 0; s < this.sprites.length; s++) {
+        if (this.head[s]! < 0) continue;
+        const sp = this.sprites[s]!;
+        if (sp.mini.length === 0) continue;
+        const b = sp.def.body;
+        const color = pass === 0 ? (b.mini?.trail ?? sp.def.trail.colors[0]) : (b.mini?.trailCore ?? (b.mini ? undefined : sp.def.trail.colors[1]));
+        if (color === undefined) continue;
+        const md = sp.miniHalf * 2 - 2;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1, Math.round(md * (pass === 0 ? 0.9 : 0.45)));
+        ctx.beginPath();
+        let any = false;
+        for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+          if (!this.mini[i]) continue;
+          const L = this.lpx[i]! * (pass === 0 ? 1 : 0.55);
+          if (L < 2) continue;
+          const X = gx + this.bx[i]! * this.cell;
+          const Y = gy + this.by[i]! * this.cell;
+          ctx.moveTo(X, Y);
+          ctx.lineTo(X - this.dx[i]! * L, Y - this.dy[i]! * L);
+          any = true;
+        }
+        if (any) ctx.stroke();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ bodies
+
+  private frameOf(sp: SkinSprites, i: number): number {
+    if (sp.fps <= 0 || sp.order.length <= 1) return 0;
+    const k = Math.floor(this.now * sp.fps + ((this.seed[i]! * 0.618) % 1) * sp.order.length);
+    return sp.order[k % sp.order.length]!;
+  }
+
+  /**
+   * Glows, auras, orbits behind, bodies (with squash), orbits in front and
+   * the Midas sparkle, each as one pass over the balls (few canvas state changes).
+   */
+  drawBodies(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    const cell = this.cell;
+    const n = this.n;
+    let rich = 0;
+    for (let i = 0; i < n; i++) {
+      const sp = this.sprites[this.slot[i]!]!;
+      if (!this.mini[i] && !sp.lod && (sp.glow || sp.def.effects?.aura || sp.def.effects?.orbit)) rich++;
+    }
+    this.crowded = rich > CROWD;
+    if (rich > 0) {
+      // Glows (additive).
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < n; i++) {
+        const sp = this.sprites[this.slot[i]!]!;
+        if (this.mini[i] || sp.lod || !sp.glow) continue;
+        const X = gx + this.bx[i]! * cell;
+        const Y = gy + this.by[i]! * cell;
+        if (this.visible(X, Y, sp.glowHalf)) this.drawGlow(ctx, sp, i, X, Y);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      // Auras, per skin.
+      for (let s = 0; s < this.sprites.length; s++) {
+        const sp = this.sprites[s]!;
+        if (this.head[s]! < 0 || sp.lod || !sp.def.effects?.aura) continue;
+        this.drawAuras(ctx, s, gx, gy);
+      }
+      ctx.globalAlpha = 1;
+      this.orbits(ctx, gx, gy, false);
+    }
+    for (let i = 0; i < n; i++) {
+      const sp = this.sprites[this.slot[i]!]!;
+      const X = gx + this.bx[i]! * cell;
+      const Y = gy + this.by[i]! * cell;
+      const w = this.wear[i]!;
+      if (this.mini[i]) {
+        const img = sp.mini.length > 0 ? sp.mini[w]! : sp.lodBody[w]!;
+        const hs = sp.mini.length > 0 ? sp.miniHalf : sp.lodHalf;
+        if (this.visible(X, Y, hs)) ctx.drawImage(img as CanvasImageSource, Math.round(X - hs), Math.round(Y - hs));
+        continue;
+      }
+      const img = (sp.lod ? sp.lodBody[w]! : sp.body[this.frameOf(sp, i) * WEAR_STAGES + w]!) as CanvasImageSource;
+      const hs = sp.lod ? sp.lodHalf : sp.bodyHalf;
+      if (!this.visible(X, Y, hs * 1.3)) continue;
+      const k = this.sq[i]!;
+      if (k > 0) {
+        const d = hs * 2;
+        const along = d * (1 - 0.3 * k);
+        const across = d * (1 + 0.2 * k);
+        const ww = Math.round(this.axis[i] === 0 ? along : across);
+        const hh = Math.round(this.axis[i] === 0 ? across : along);
+        ctx.drawImage(img, Math.round(X - ww / 2), Math.round(Y - hh / 2), ww, hh);
+      } else {
+        ctx.drawImage(img, Math.round(X - hs), Math.round(Y - hs));
+      }
+      const b = sp.def.body;
+      if (b.kind === 'classic' && b.sparkle !== undefined && hs >= 3) {
+        const ph = (Math.floor(this.now * 8) + this.seed[i]! * 3) & 7;
+        if (ph < 4) {
+          const u = Math.max(1, Math.round(hs * 0.3));
+          const o = Math.round(hs * 0.45);
+          ctx.fillStyle = b.sparkle;
+          ctx.fillRect(Math.round(X + (ph & 1 ? o : -o) - u / 2), Math.round(Y + (ph & 2 ? o : -o) - u / 2), u, u);
+        }
+      }
+    }
+    if (rich > 0) this.orbits(ctx, gx, gy, true);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  private orbits(ctx: CanvasRenderingContext2D, gx: number, gy: number, front: boolean): void {
+    for (let i = 0; i < this.n; i++) {
+      const sp = this.sprites[this.slot[i]!]!;
+      if (this.mini[i] || sp.lod || !sp.def.effects?.orbit) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (this.visible(X, Y, sp.D * 2)) this.drawOrbit(ctx, sp, i, X, Y, front);
+    }
+  }
+
+  /** Composite is set by the caller ('lighter'). */
+  private drawGlow(ctx: CanvasRenderingContext2D, sp: SkinSprites, i: number, X: number, Y: number): void {
+    const g = sp.def.body.kind === 'pixels' ? sp.def.body.glow : undefined;
+    const p = g?.pulse ?? 0;
+    ctx.globalAlpha = p > 0 ? 0.65 + 0.35 * Math.sin((this.now * p + (this.seed[i]! * 0.618) % 1) * TAU) : 1;
+    const h = sp.glowHalf;
+    ctx.drawImage(sp.glow! as CanvasImageSource, Math.round(X - h), Math.round(Y - h));
+  }
+
+  /** Auras of every ball of skin s (rays batched into one stroke). */
+  private drawAuras(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number): void {
+    const sp = this.sprites[s]!;
+    const a = sp.def.effects!.aura!;
+    if (a.kind === 'rays') {
+      const D = sp.D;
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = Math.max(1, Math.round(D * 0.07));
+      ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.now * 5);
+      ctx.beginPath();
+      let any = false;
+      for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+        if (this.mini[i]) continue;
+        const X = gx + this.bx[i]! * this.cell;
+        const Y = gy + this.by[i]! * this.cell;
+        if (!this.visible(X, Y, a.size * D)) continue;
+        const base = (this.now * a.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
+        for (let k = 0; k < a.count; k++) {
+          const ang = base + (k * TAU) / a.count;
+          const c = Math.cos(ang);
+          const sn = Math.sin(ang);
+          ctx.moveTo(X + c * D * 0.55, Y + sn * D * 0.55);
+          ctx.lineTo(X + c * a.size * D, Y + sn * a.size * D);
+        }
+        any = true;
+      }
+      if (any) ctx.stroke();
+      ctx.globalAlpha = 1;
+      return;
+    }
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i]) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (this.visible(X, Y, sp.D * 3)) this.drawAura(ctx, s, i, X, Y);
+    }
+  }
+
+  private drawAura(ctx: CanvasRenderingContext2D, s: number, i: number, X: number, Y: number): void {
+    const sp = this.sprites[s]!;
+    const a = sp.def.effects!.aura!;
+    const D = sp.D;
+    const ph = (this.seed[i]! * 0.618) % 1;
+    switch (a.kind) {
+      case 'pulseRing': {
+        const t = (this.now * a.speed + ph) % 1;
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = Math.max(1, Math.round(D * (a.width ?? 0.08)));
+        ctx.beginPath();
+        ctx.arc(X, Y, (D / 2) * (1 + (a.size - 1) * t), 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        break;
+      }
+      case 'halo': {
+        const st = this.fx[s]!.halo;
+        const base = (this.now * a.speed + ph) * TAU;
+        const R = a.size * D;
+        for (let k = 0; k < a.count; k++) {
+          const ang = base + (k * TAU) / a.count;
+          const img = this.stamps.canvases[st[k % st.length]!]!;
+          ctx.drawImage(img as CanvasImageSource, Math.round(X + Math.cos(ang) * R - img.width / 2), Math.round(Y + Math.sin(ang) * R - img.height / 2));
+        }
+        break;
+      }
+      case 'rays':
+        break;
+      case 'flicker': {
+        const tick = Math.floor(this.now * a.speed);
+        const sd = this.seed[i]!;
+        const u = Math.max(1, Math.round(D * 0.12));
+        for (let k = 0; k < a.count; k++) {
+          const ang = ((k + hash(sd + k, tick) * 0.8) * TAU) / a.count;
+          const reach = D * 0.5 + a.size * D * (0.3 + 0.7 * hash(sd * 7 + k, tick + 3));
+          ctx.fillStyle = a.colors[k % a.colors.length]!;
+          ctx.fillRect(Math.round(X + Math.cos(ang) * reach - u / 2), Math.round(Y + Math.sin(ang) * reach - u / 2), u, u);
+        }
+        break;
+      }
+    }
+  }
+
+  /** Orbit sprites; `front` picks the half in front of the ball (tilted rings pass behind it). */
+  private drawOrbit(ctx: CanvasRenderingContext2D, sp: SkinSprites, i: number, X: number, Y: number, front: boolean): void {
+    const o = sp.def.effects!.orbit!;
+    const n = sp.orbit.length;
+    const tilt = o.tilt ?? 1;
+    const R = o.radius * sp.D;
+    const base = (this.now * o.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
+    for (let k = 0; k < n; k++) {
+      const ang = base + (k * TAU) / n;
+      const sn = Math.sin(ang);
+      const isFront = tilt >= 1 || sn >= 0;
+      if (isFront !== front) continue;
+      const img = sp.orbit[k]! as CanvasImageSource;
+      const h = sp.orbitHalf[k]!;
+      if (o.smear && !this.crowded) {
+        const a2 = ang - Math.sign(o.speed || 1) * 0.35;
+        ctx.globalAlpha = 0.35;
+        ctx.drawImage(img, Math.round(X + Math.cos(a2) * R - h), Math.round(Y + Math.sin(a2) * R * tilt - h));
+        ctx.globalAlpha = 1;
+      }
+      ctx.drawImage(img, Math.round(X + Math.cos(ang) * R - h), Math.round(Y + sn * R * tilt - h));
+    }
+  }
+
+  // ----------------------------------------------------------------- effects
+
+  /** Emits ambient and trail particles for this frame's balls (budgeted), moves particles, ages events. */
+  update(dt: number): void {
+    if (!(dt > 0)) return;
+    if (dt > 0.1) dt = 0.1;
+    this.particles.update(dt);
+    let budget = this.emitBudget;
+    const n = this.n;
+    const start = n > 0 ? this.frame % n : 0;
+    const r = this.rand;
+    for (let j = 0; j < n; j++) {
+      const i = (start + j) % n;
+      if (this.mini[i]) continue;
+      const s = this.slot[i]!;
+      const sp = this.sprites[s]!;
+      if (sp.lod) continue;
+      const fx = this.fx[s]!;
+      const dC = sp.diam;
+      const am = sp.def.effects?.ambient;
+      if (am && fx.ambient.length > 0) {
+        let a = this.acc[i]! + am.rate * dt;
+        while (a >= 1 && budget > 0) {
+          a -= 1;
+          budget--;
+          const ang = r.next() * TAU;
+          const sprd = (am.spread ?? 0.5) * dC;
+          const dir = r.next() * TAU;
+          const v = am.speed * dC * (0.5 + 0.5 * r.next());
+          this.particles.spawn(this.bx[i]! + Math.cos(ang) * sprd, this.by[i]! + Math.sin(ang) * sprd, Math.cos(dir) * v, Math.sin(dir) * v, (am.gravity ?? 0) * dC, am.life * (0.7 + 0.3 * r.next()), fx.ambient[(r.next() * fx.ambient.length) | 0]!);
+          this.stats.emitted++;
+        }
+        this.acc[i] = a > 1 ? 1 : a;
+      }
+      if (fx.trailEmit.length > 0) {
+        let a = this.accT[i]! + TRAIL_EMIT_RATE * dt;
+        const L = this.lpx[i]! / this.cell;
+        while (a >= 1 && budget > 0) {
+          a -= 1;
+          budget--;
+          const t = r.next();
+          const side = (r.next() - 0.5) * dC * 0.6;
+          const x = this.bx[i]! - this.dx[i]! * L * t - this.dy[i]! * side;
+          const y = this.by[i]! - this.dy[i]! * L * t + this.dx[i]! * side;
+          const ember = sp.def.trail.kind === 'embers';
+          this.particles.spawn(x, y, (r.next() - 0.5) * dC, ember ? -dC * 0.5 : (r.next() - 0.5) * dC, ember ? -3 * dC : 0, 0.25 + 0.3 * r.next(), fx.trailEmit[(r.next() * fx.trailEmit.length) | 0]!);
+          this.stats.emitted++;
+        }
+        this.accT[i] = a > 1 ? 1 : a;
+      }
+    }
+    // Drop finished events.
+    let k = 0;
+    while (k < this.evCount) {
+      if (this.now - this.evT[k]! >= this.evDur[k]!) this.removeEvent(k);
+      else k++;
+    }
+  }
+
+  private burst(s: number, x: number, y: number, nx: number, ny: number, count: number, speed: number, life: number, gravity: number, stamps: readonly number[], ring: boolean): void {
+    if (stamps.length === 0) return;
+    const r = this.rand;
+    const dC = this.sprites[s]!.diam;
+    const dirOK = nx !== 0 || ny !== 0;
+    const base = dirOK ? Math.atan2(ny, nx) : 0;
+    const off = r.next() * TAU;
+    for (let k = 0; k < count; k++) {
+      const ang = ring ? off + (k * TAU) / count : dirOK ? base + (r.next() - 0.5) * Math.PI * 0.9 : r.next() * TAU;
+      const v = speed * dC * (ring ? 1 : 0.55 + 0.45 * r.next());
+      this.particles.spawn(x, y, Math.cos(ang) * v, Math.sin(ang) * v, gravity * dC, life * (0.75 + 0.25 * r.next()), stamps[k % stamps.length]!);
+    }
+  }
+
+  /** A ball of skin `slot` bounced at (x, y) cells; (nx, ny) = the wall normal (0, 0: any direction). */
+  bounce(slot: number, x: number, y: number, nx: number, ny: number): void {
+    const sp = this.sprites[slot];
+    const b = sp?.def.effects?.bounce;
+    if (!sp || !b || sp.lod) return;
+    this.stats.bounces++;
+    this.burst(slot, x, y, nx, ny, b.count, b.speed, b.life ?? 0.4, b.gravity ?? 0, this.fx[slot]!.bounce, false);
+  }
+
+  /** A ball of skin `slot` broke the pixel centred at (x, y) cells: tinted fragments, break burst, flash. */
+  pixelBreak(slot: number, x: number, y: number): void {
+    const sp = this.sprites[slot];
+    const e = sp?.def.effects;
+    if (!sp || !e || sp.lod) return;
+    if (!e.breakTint && !e.breakBurst) return;
+    this.stats.breaks++;
+    const fx = this.fx[slot]!;
+    if (e.breakTint) this.burst(slot, x, y, 0, 0, e.breakTint.count ?? 3, 3, 0.45, 12, fx.tint, false);
+    const bb = e.breakBurst;
+    if (bb) {
+      this.burst(slot, x, y, 0, 0, bb.count, bb.speed, bb.life ?? 0.4, bb.gravity ?? 0, fx.burst, !!bb.ring);
+      if (bb.flash !== undefined) this.addEvent(1, slot, x, y, 0.16);
+    }
+  }
+
+  /** A ball of skin `slot` entered play at (x, y) cells: its spawn entrance (legendary). True when it has one. */
+  spawn(slot: number, x: number, y: number): boolean {
+    const sp = this.sprites[slot];
+    const d = sp?.def.effects?.spawn;
+    if (!sp || !d || sp.lod) return false;
+    this.stats.spawns++;
+    this.addEvent(0, slot, x, y, d.duration);
+    const n = d.count ?? 12;
+    const dC = sp.diam;
+    if (d.kind === 'implode' || d.kind === 'spiral') {
+      const list = this.fx[slot]!.spawn;
+      if (list.length === 0) return true;
+      const r = this.rand;
+      for (let k = 0; k < n; k++) {
+        const ang = (k * TAU) / n + r.next() * 0.3;
+        if (d.kind === 'implode') {
+          const R = 2.6 * dC;
+          const v = R / d.duration;
+          this.particles.spawn(x + Math.cos(ang) * R, y + Math.sin(ang) * R, -Math.cos(ang) * v, -Math.sin(ang) * v, 0, d.duration * 0.95, list[k % list.length]!);
+        } else {
+          const v = (3 * dC) / d.duration;
+          const tang = ang + 1.1;
+          this.particles.spawn(x, y, Math.cos(tang) * v, Math.sin(tang) * v, 0, d.duration, list[k % list.length]!);
+        }
+      }
+    }
+    return true;
+  }
+
+  private addEvent(kind: number, slot: number, x: number, y: number, dur: number): void {
+    let k = this.evCount;
+    if (k >= MAX_EVENTS) {
+      this.removeEvent(0);
+      k = this.evCount;
+    }
+    this.evKind[k] = kind;
+    this.evSlot[k] = slot;
+    this.evX[k] = x;
+    this.evY[k] = y;
+    this.evT[k] = this.now;
+    this.evDur[k] = dur;
+    this.evCount++;
+  }
+
+  private removeEvent(k: number): void {
+    const j = --this.evCount;
+    if (k === j) return;
+    this.evKind[k] = this.evKind[j]!;
+    this.evSlot[k] = this.evSlot[j]!;
+    this.evX[k] = this.evX[j]!;
+    this.evY[k] = this.evY[j]!;
+    this.evT[k] = this.evT[j]!;
+    this.evDur[k] = this.evDur[j]!;
+  }
+
+  /** Particles, spawn entrances and break flashes. */
+  drawEffects(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
+    const cell = this.cell;
+    for (let k = 0; k < this.evCount; k++) {
+      const sp = this.sprites[this.evSlot[k]!];
+      if (!sp) continue;
+      const t = Math.min(1, Math.max(0, (this.now - this.evT[k]!) / this.evDur[k]!));
+      const X = gx + this.evX[k]! * cell;
+      const Y = gy + this.evY[k]! * cell;
+      const D = sp.D;
+      const e = sp.def.effects!;
+      if (this.evKind[k] === 1) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = e.breakBurst?.flash ?? '#ffffff';
+        ctx.beginPath();
+        ctx.arc(X, Y, D * 0.6 * (1 + t), 0, TAU);
+        ctx.fill();
+        continue;
+      }
+      const d = e.spawn!;
+      const c0 = d.colors[0]!;
+      const c1 = d.colors[1] ?? c0;
+      ctx.globalAlpha = 1 - t;
+      switch (d.kind) {
+        case 'ring':
+        case 'implode':
+        case 'spiral': {
+          ctx.lineWidth = Math.max(1, Math.round(D * 0.12 * (1 - t) + 1));
+          const grow = d.kind === 'implode' ? 1 - t : t;
+          ctx.strokeStyle = c0;
+          ctx.beginPath();
+          ctx.arc(X, Y, D * (0.5 + 2 * grow), 0, TAU);
+          ctx.stroke();
+          if (d.kind === 'ring' && t > 0.2) {
+            ctx.strokeStyle = c1;
+            ctx.beginPath();
+            ctx.arc(X, Y, D * (0.5 + 2 * (t - 0.2)), 0, TAU);
+            ctx.stroke();
+          }
+          break;
+        }
+        case 'flash':
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = c0;
+          ctx.beginPath();
+          ctx.arc(X, Y, D * (0.6 + 1.6 * t), 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = c1;
+          ctx.beginPath();
+          ctx.arc(X, Y, D * (0.3 + 0.6 * t), 0, TAU);
+          ctx.fill();
+          ctx.globalCompositeOperation = 'source-over';
+          break;
+        case 'pillar': {
+          const w = Math.max(2, Math.round(D * (1.2 - 0.6 * t)));
+          const h = Math.round(D * 7 * (1 - t * 0.3));
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = c0;
+          ctx.fillRect(Math.round(X - w / 2), Math.round(Y - h), w, h + Math.round(D / 2));
+          ctx.fillStyle = c1;
+          const wc = Math.max(1, Math.round(w / 3));
+          ctx.fillRect(Math.round(X - wc / 2), Math.round(Y - h), wc, h + Math.round(D / 2));
+          ctx.globalCompositeOperation = 'source-over';
+          break;
+        }
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    const p = this.particles;
+    const cv = this.stamps.canvases;
+    for (let i = 0; i < p.count; i++) {
+      const st = cv[p.stamp[i]!];
+      if (!st) continue;
+      const t = p.age[i]! / p.life[i]!;
+      ctx.globalAlpha = t < 0.6 ? 1 : (1 - t) / 0.4;
+      const sc = 1 - 0.45 * t;
+      const w = Math.max(1, Math.round(st.width * sc));
+      const h = Math.max(1, Math.round(st.height * sc));
+      ctx.drawImage(st as CanvasImageSource, Math.round(gx + p.x[i]! * cell - w / 2), Math.round(gy + p.y[i]! * cell - h / 2), w, h);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+export type { SpriteCanvas };

@@ -73,7 +73,7 @@ const PC_WHITE = 0;
 const PC_HEAVY = 1;
 const PC_HEAVY_RIM = 2;
 const PC_DUST = 3;
-const PC_GOLD = 4;
+// Index 4 ('#ffe9a8') was the summon sparks' gold; unused since the summon burst was removed.
 const PC_GOLD_DEEP = 5;
 const PC_GOLD_LIGHT = 6;
 const PC_ORANGE = 7;
@@ -110,8 +110,6 @@ const REVEAL_LEGENDARY_K = 1.25;
 const REVEAL_OUTLINE = '#140a22';
 /** Rough width of one label character in font sizes (heavy caps), to keep the label inside the view without measureText. */
 const REVEAL_CHAR_W = 0.74;
-/** Summon flash at the start cell: real seconds, and the size it grows to (cells). */
-const SUMMON_FLASH_S = 0.28;
 /** Pop-ups merge within this many font sizes of each other (no stacked "+X" when zoomed in). */
 const POP_MERGE_FONTS = 1.6;
 /** Picture clear (piece 4): zoom-out to the whole picture, the picture fading back in, fireworks. */
@@ -121,7 +119,6 @@ const WIN_REVEAL_S = 0.6;
 const FIREWORKS = 8;
 const FIREWORK_GAP_S = 0.27;
 const FIREWORK_SPARKS = 44;
-const SUMMON_FLASH_CELLS = 2.4;
 /** Ball-break shards and Heavy plow dust (particles, per event / per frame). */
 const SHARDS = 12;
 const DUST_BUDGET = 24;
@@ -205,7 +202,6 @@ export class Renderer {
   private lastBallCount = -1;
   private lastBreakHead = -1;
   private lastBought = -1;
-  private summonAt = -1e9;
   private prevGameTime = -Infinity;
   private paletteBase = 0;
   /** Real time of this frame (s), for the ball effects. */
@@ -685,7 +681,6 @@ export class Renderer {
       const y = gy + (bomb.prevY + (bomb.y - bomb.prevY) * alpha) * cell;
       ctx.drawImage(sprites[BOMB_SPRITE]!, Math.round(x - hs), Math.round(y - hs));
     }
-    this.drawSummonFlash(gx, gy, cell);
     const age = this.game.gameTime - bomb.ringTime;
     if (age >= 0 && age < BOMB_RING_S) {
       const k = age / BOMB_RING_S;
@@ -806,18 +801,9 @@ export class Renderer {
     const b0 = this.bounces.bounces;
     this.bounces.update(balls.count, balls.sx, balls.sy, now, resync);
     st.bounces += this.bounces.bounces - b0;
-    // Summon flash at the start cell.
+    // Summons seen (counted for tests; no flash is drawn: the owner removed the square burst, 2026-12-18).
     const bought = g.stats.ballsBought;
-    if (this.lastBought >= 0 && bought > this.lastBought) {
-      this.summonAt = now;
-      st.summonFlashes++;
-      const board = this.board!;
-      for (let j = 0; j < 8; j++) {
-        const a = r.next() * Math.PI * 2;
-        const sp = r.range(2, 5);
-        p.spawn(board.startX, board.startY, Math.cos(a) * sp, Math.sin(a) * sp, r.range(0.2, 0.35), r.range(0.1, 0.18), 0, base + (j & 1 ? PC_GOLD : PC_WHITE));
-      }
-    }
+    if (this.lastBought >= 0 && bought > this.lastBought) st.summonFlashes++;
     this.lastBought = bought;
     // Heavy plow dust: a Heavy ball sitting on a cell it just broke (it plows on instead of bouncing).
     const board = this.board!;
@@ -1160,20 +1146,6 @@ export class Renderer {
     ctx.globalAlpha = revealAlpha(age, life);
     drawPopText(ctx, text, x, y, revealScale(age));
     ctx.setTransform(1, 0, 0, 1, sx, sy);
-    ctx.globalAlpha = 1;
-  }
-
-  /** Summon flash: a bright square growing out of the start cell and fading. */
-  private drawSummonFlash(gx: number, gy: number, cell: number): void {
-    const age = this.now - this.summonAt;
-    if (!(age >= 0 && age < SUMMON_FLASH_S)) return;
-    const k = age / SUMMON_FLASH_S;
-    const b = this.board!;
-    const size = Math.max(2, Math.round((1 + (SUMMON_FLASH_CELLS - 1) * k) * cell));
-    const ctx = this.ctx;
-    ctx.globalAlpha = 0.85 * (1 - k);
-    ctx.fillStyle = BASIC_COLOR;
-    ctx.fillRect(Math.round(gx + b.startX * cell - size / 2), Math.round(gy + b.startY * cell - size / 2), size, size);
     ctx.globalAlpha = 1;
   }
 

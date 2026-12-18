@@ -12,6 +12,7 @@ import { loadGame, LocalSaveStore, MemorySaveStore, saveToJson, type LoadOutcome
 import { newGameSkippingTutorial } from '../game/slots';
 import { NODE_BOMB_UNLOCK, nodeIndex } from '../game/tree';
 import { levelNumber, mapIdForTier, tierInLevel } from '../game/tiers';
+import { LEVELS } from '../levels';
 import { MENU_STR } from '../text/menu';
 import { STR } from '../text/strings';
 import { Camera } from './camera';
@@ -27,6 +28,8 @@ import { Hud } from './hud';
 import { computeLayout, inPlayArea, inRect, type GameLayout, type Insets } from './layout';
 import { OddsPanel } from './oddsPanel';
 import { ComingSoon, MainMenu } from './menu';
+import { GalleryScreen } from './galleryScreen';
+import { SkinsScreen } from './skinsScreen';
 import { SlotsScreen, type SlotRow } from './slotsScreen';
 import { menuHooks, setAppMeta } from './menuHooks';
 import { MENU_SCREENS, Overlays, type Screen } from './overlays';
@@ -169,6 +172,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (s !== 'confirm-slot') slotsScreen.showConfirm(0);
     if (s === 'menu') mainMenu.setBadge(menuHooks().skinsBadgeCount());
     if (s !== 'soon') soon.close();
+    if (s !== 'skins') skinsScreen.close();
+    if (s !== 'gallery') galleryScreen.close();
     oddsPanel.show(s === 'odds', game);
     if (s !== 'game') hud.clearCombo();
     // Phase 4: the speed-up countdown never shows between runs (the HUD does not update there).
@@ -440,14 +445,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     },
     onSkins: () => {
       click();
-      // Piece 3 adds the Skins screen; for now it is "coming soon".
-      setScreen('soon');
-      soon.open(MENU_STR.skins, '');
+      openSkins();
     },
     onGallery: () => {
       click();
-      setScreen('soon');
-      soon.open(MENU_STR.gallery, '');
+      saveNow(); // the slot in play counts its newest clears
+      setScreen('gallery');
+      galleryScreen.open(meta.gallery);
     },
     onDaily: () => {
       click();
@@ -464,6 +468,33 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     click();
     setScreen('menu');
   });
+
+  /** The Gallery (phase 4f §5): pictures beaten in any slot. */
+  const galleryScreen = new GalleryScreen(uiRoot, LEVELS, () => {
+    click();
+    setScreen('menu');
+  });
+
+  /** The Skins screen (phase 4f §4): classes unlocked in any slot. */
+  const skinsScreen = new SkinsScreen(uiRoot, {
+    onBack: () => {
+      click();
+      setScreen('menu');
+    },
+    onClass: (key) => {
+      const open = menuHooks().openSkinCollection;
+      if (!open || !meta.unlockedClasses.includes(key)) return;
+      click();
+      setScreen('external');
+      open(key, () => openSkins());
+    },
+  });
+
+  const openSkins = (): void => {
+    saveNow(); // the slot in play counts its newest unlocks
+    setScreen('skins');
+    skinsScreen.open(meta.unlockedClasses, menuHooks().openSkinCollection !== null);
+  };
 
   /** The Play screen (phase 4f §3). */
   const slotsScreen = new SlotsScreen(uiRoot, SLOT_COUNT, {

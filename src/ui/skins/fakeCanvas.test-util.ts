@@ -7,7 +7,9 @@ export interface FakeCounters {
 }
 
 function fakeCtx(counters: FakeCounters): CanvasRenderingContext2D {
-  const target: Record<string | symbol, unknown> = {};
+  const target: Record<string | symbol, unknown> = {
+    createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+  };
   const fn = (): unknown => {
     counters.calls++;
     return proxy;

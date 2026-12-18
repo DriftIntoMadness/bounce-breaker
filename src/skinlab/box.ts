@@ -5,7 +5,7 @@
  */
 import { BALL_SPEED } from '../config/balance';
 import type { Rng } from '../core/rng';
-import { classDiameter } from '../skins/body';
+import { classDiameter, miniDiameter } from '../skins/body';
 import type { SkinDef } from '../skins/types';
 import { squashK, trailLength } from '../ui/fx/ballFx';
 import { SkinRenderer } from '../ui/skins/engine';
@@ -19,6 +19,8 @@ const REGROW_S = 2.5;
 /** A ball wears through its 4 stages over this many seconds, then re-enters (spawn entrance). */
 const LIFE_S = 10;
 const DEBRIS = 96;
+/** Splitter minis bouncing in a Splitter box. */
+const MINIS = 2;
 
 export class LabBox {
   readonly ctx: CanvasRenderingContext2D;
@@ -39,6 +41,9 @@ export class LabBox {
   private readonly lastBounce: Float32Array;
   private readonly axis: Uint8Array;
   private readonly rad: number;
+  private readonly miniRad: number;
+  /** Balls 0..big−1 wear the skin; the rest are Splitter minis. */
+  private readonly big: number;
   private readonly speed: number;
   // Plain pixel fragments (the game's own break particles, untinted).
   private readonly dX = new Float32Array(DEBRIS);
@@ -70,17 +75,22 @@ export class LabBox {
     this.color = new Uint8Array(this.cols * this.rows);
     this.regrow = new Float32Array(this.cols * this.rows);
     this.placeBlocks();
-    this.n = balls;
-    this.x = new Float32Array(balls);
-    this.y = new Float32Array(balls);
-    this.vx = new Float32Array(balls);
-    this.vy = new Float32Array(balls);
-    this.born = new Float32Array(balls);
-    this.lastBounce = new Float32Array(balls).fill(-10);
-    this.axis = new Uint8Array(balls);
+    // Splitter boxes also bounce a couple of minis (small plain look of the skin, no effects).
+    const minis = skin.cls === 'splitter' ? MINIS : 0;
+    const total = balls + minis;
+    this.n = total;
+    this.big = balls;
+    this.x = new Float32Array(total);
+    this.y = new Float32Array(total);
+    this.vx = new Float32Array(total);
+    this.vy = new Float32Array(total);
+    this.born = new Float32Array(total);
+    this.lastBounce = new Float32Array(total).fill(-10);
+    this.axis = new Uint8Array(total);
     this.rad = classDiameter(skin.cls) / 2;
+    this.miniRad = miniDiameter() / 2;
     this.speed = BALL_SPEED;
-    for (let i = 0; i < balls; i++) this.launch(i, balls > 1 ? -rng.next() * LIFE_S : 0);
+    for (let i = 0; i < total; i++) this.launch(i, balls > 1 || i >= balls ? -rng.next() * LIFE_S : 0);
   }
 
   /** Three small blocks of pixels, placed by fractions of the box. */
@@ -139,18 +149,18 @@ export class LabBox {
     this.vx[i] = Math.cos(a);
     this.vy[i] = Math.sin(a);
     this.born[i] = this.time + ageOffset;
-    if (ageOffset === 0) this.r.spawn(0, x, y);
+    if (ageOffset === 0 && i < this.big) this.r.spawn(0, x, y);
   }
 
   /** Hits the block pixel at (c, r) if any; true when the ball must bounce. */
-  private hit(c: number, r: number): boolean {
+  private hit(c: number, r: number, fx = true): boolean {
     if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return true;
     const i = r * this.cols + c;
     if (this.hp[i] === 0) return false;
     this.hp[i]!--;
     if (this.hp[i] === 0) {
       this.regrow[i] = this.time + REGROW_S;
-      this.r.pixelBreak(0, c + 0.5, r + 0.5);
+      if (fx) this.r.pixelBreak(0, c + 0.5, r + 0.5);
       for (let k = 0; k < 4; k++) this.debris(c + 0.5, r + 0.5, this.color[i]!);
     }
     return true;
@@ -182,19 +192,19 @@ export class LabBox {
     }
     const sub = Math.max(1, Math.ceil((this.speed * dt) / 0.2));
     const h = dt / sub;
-    const rad = this.rad;
     for (let i = 0; i < this.n; i++) {
+      const rad = i < this.big ? this.rad : this.miniRad;
       if (t - this.born[i]! >= LIFE_S) this.launch(i, 0);
       for (let s = 0; s < sub; s++) {
         const nx = this.x[i]! + this.vx[i]! * this.speed * h;
         const edgeX = nx + Math.sign(this.vx[i]!) * rad;
-        if (this.hit(Math.floor(edgeX), Math.floor(this.y[i]!))) {
+        if (this.hit(Math.floor(edgeX), Math.floor(this.y[i]!), i < this.big)) {
           this.vx[i] = -this.vx[i]!;
           this.bounced(i, 0);
         } else this.x[i] = nx;
         const ny = this.y[i]! + this.vy[i]! * this.speed * h;
         const edgeY = ny + Math.sign(this.vy[i]!) * rad;
-        if (this.hit(Math.floor(this.x[i]!), Math.floor(edgeY))) {
+        if (this.hit(Math.floor(this.x[i]!), Math.floor(edgeY), i < this.big)) {
           this.vy[i] = -this.vy[i]!;
           this.bounced(i, 1);
         } else this.y[i] = ny;
@@ -211,6 +221,7 @@ export class LabBox {
   private bounced(i: number, axis: number): void {
     this.lastBounce[i] = this.time;
     this.axis[i] = axis;
+    if (i >= this.big) return;
     // Wall normal points along the new velocity on the bounce axis.
     const nx = axis === 0 ? Math.sign(this.vx[i]!) : 0;
     const ny = axis === 1 ? Math.sign(this.vy[i]!) : 0;
@@ -260,7 +271,8 @@ export class LabBox {
       const since = t - this.lastBounce[i]!;
       const len = trailLength(this.speed, 1, since);
       const wear = Math.min(3, Math.floor(((t - this.born[i]!) / LIFE_S) * 4));
-      r.add(0, this.x[i]!, this.y[i]!, this.vx[i]!, this.vy[i]!, len, wear, squashK(since), this.axis[i]!, 1, i);
+      if (i >= this.big) r.addMini(0, this.x[i]!, this.y[i]!, this.vx[i]!, this.vy[i]!, len * 0.7, wear, i);
+      else r.add(0, this.x[i]!, this.y[i]!, this.vx[i]!, this.vy[i]!, len, wear, squashK(since), this.axis[i]!, 1, i);
     }
     r.update(dt);
     ctx.save();

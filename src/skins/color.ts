@@ -64,3 +64,36 @@ export function toHex(c: Rgba): string {
   const n = (c.r << 16) | (c.g << 8) | c.b;
   return '#' + n.toString(16).padStart(6, '0');
 }
+
+/** HSL (h degrees, s and l 0–1) → r, g, b 0–255 written into `out`. */
+export function hslToRgbInto(h: number, s: number, l: number, out: number[]): void {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hp < 1) {
+    r = c;
+    g = x;
+  } else if (hp < 2) {
+    r = x;
+    g = c;
+  } else if (hp < 3) {
+    g = c;
+    b = x;
+  } else if (hp < 4) {
+    g = x;
+    b = c;
+  } else if (hp < 5) {
+    r = x;
+    b = c;
+  } else {
+    r = c;
+    b = x;
+  }
+  const m = l - c / 2;
+  out[0] = (r + m) * 255;
+  out[1] = (g + m) * 255;
+  out[2] = (b + m) * 255;
+}

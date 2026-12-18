@@ -153,7 +153,17 @@ skins.spawn(slot, x, y);           // a ball entered play (legendary entrance)
 - Level of detail: a pixel-body skin whose ball is under `LOD_PX` (6) device px draws a plain
   circle in its colours and a plain trail; effects and events are skipped. Classic (Default)
   bodies are drawn exactly like `renderer.ts` `drawSprite` at every size.
-- Wear: `wear.ts` has the same `WEAR_SHADE` / `WEAR_RIM` as `renderer.ts`.
+- Body sprites are rasterised in `raster.ts` (pure, tested): nearest neighbour plus a **detail rescue**
+  (a grid pixel whose colour vanished at the ball size gets its device pixel back, rarest colours first,
+  never over a rarer colour, budget ceil(pixels / scale^1.5) per colour), an **outline that follows the
+  drawn shape** (see-through gaps get an edge too), the anti-aliased circle cut, and **wear that darkens by
+  HSL lightness** (hue and saturation kept; `WEAR_BRIGHTNESS`), with the last stage's red rim.
+  Default (classic) bodies keep today's canvas drawing and grey overlay.
+- Glow reach is at least `GLOW_MIN_PX` (8) device px with a flatter fade. Effects (stamps, auras,
+  orbits, bursts, ambient, spawn, break flash) are sized from `max(diameter, EFFECT_REF_DIAM)` (0.65
+  cells) and stamps are at least `MIN_STAMP_PX` (3) px, so small classes' effects read.
+  `SpriteStyle` (`NEW_STYLE` default, `OLD_STYLE` = piece 1) is an option of `SkinRenderer`/`SkinSprites`
+  for the before/after sheets.
 - `pixelBreak` needs to know which ball broke the pixel; it only adds the skin's tinted fragments
   and burst — the game's own break particles stay as they are.
 - `CROWD` (60): above that many balls with glow/aura/orbit in a frame, orbit smears are skipped
@@ -171,5 +181,8 @@ skins.spawn(slot, x, y);           // a ball entered play (legendary entrance)
 | `skin=<id>` | only that skin, big, with a magnified sprite sheet (all frames × wear stages, tiny look, glow, orbits) |
 | `stress=<n>` | n balls of one skin in one box (the class's legendary, or `skin=`), FPS counter |
 | `freeze=<s>` | run s seconds on a fixed 1/60 s step and stop (stable screenshots) |
+
+Before / after sheets (engine changes): `?compare=body|wear|fx&cls=<class|all>&px=10` (`&from=&count=` to slice).
+Splitter boxes also bounce two minis.
 
 `window.__skinlab` = `{ ready, frozen, time, frames, fps, boxes, particles, skins: [{ id, errors, warnings }] }`.

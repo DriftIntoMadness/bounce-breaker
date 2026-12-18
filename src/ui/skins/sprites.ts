@@ -7,8 +7,38 @@
  */
 import { bodyFrames, classDiameter, frameOrder, isTransparent, lodColors, miniDiameter, miniLook } from '../../skins/body';
 import { LOD_PX, SHAPE_MASKS } from '../../skins/catalog';
+import { parseColor } from '../../skins/color';
 import type { ClassicBody, Color, OrbitSprite, ParticleShape, PixelBody, PixelGrid, SkinDef } from '../../skins/types';
+import { NEW_RASTER, OLD_RASTER, rasterBody, wearColor, type RasterOpts } from './raster';
 import { WEAR_RIM, WEAR_SHADE, WEAR_STAGES } from './wear';
+
+/**
+ * Effects (stamps, auras, orbits, bursts, glow reach) are sized from at least this
+ * diameter in cells, so the small classes (0.5) get effects that read like the bigger ones.
+ */
+export const EFFECT_REF_DIAM = 0.65;
+/** Smallest particle stamp, device px (new look). */
+export const MIN_STAMP_PX = 3;
+/** Smallest glow reach beyond the ball's edge, device px (new look). */
+export const GLOW_MIN_PX = 8;
+
+/** How sprites are made: the improved look (default) or the piece-1 look (lab before/after sheets). */
+export interface SpriteStyle {
+  raster: RasterOpts;
+  /** 'new': glow reach ≥ GLOW_MIN_PX with a flatter fade; 'old': radius × D, linear fade. */
+  glow: 'new' | 'old';
+  /** 'new': effects sized from max(diameter, EFFECT_REF_DIAM), stamps ≥ MIN_STAMP_PX; 'old': from the diameter. */
+  fx: 'new' | 'old';
+  /** 'new': tiny look and minis of pixel skins darken by HSL lightness; 'old': black overlay. */
+  plainWear: 'new' | 'old';
+}
+export const NEW_STYLE: SpriteStyle = { raster: NEW_RASTER, glow: 'new', fx: 'new', plainWear: 'new' };
+export const OLD_STYLE: SpriteStyle = { raster: OLD_RASTER, glow: 'old', fx: 'old', plainWear: 'old' };
+
+/** Effect diameter in cells for a body diameter. */
+export function fxDiameter(diam: number, style: SpriteStyle = NEW_STYLE): number {
+  return style.fx === 'new' ? Math.max(diam, EFFECT_REF_DIAM) : diam;
+}
 
 /** The bits of a canvas the cache needs (HTMLCanvasElement or a test fake). */
 export interface SpriteCanvas {
@@ -43,7 +73,10 @@ export class StampCache {
   private readonly index = new Map<string, number>();
   private cell = 0;
 
-  constructor(private readonly make: CanvasFactory) {}
+  constructor(
+    private readonly make: CanvasFactory,
+    private readonly minPx = MIN_STAMP_PX,
+  ) {}
 
   /** Index of a stamp (created and rendered once). Call when skins are set up, not per frame. */
   get(shape: ParticleShape, color: Color, sizeK: number, diam: number): number {
@@ -71,7 +104,7 @@ export class StampCache {
 
   private render(i: number): void {
     const k = this.keys[i]!;
-    const px = Math.max(1, Math.round(k.sizeK * k.diam * this.cell));
+    const px = Math.max(this.minPx, Math.round(k.sizeK * k.diam * this.cell));
     let mask = SHAPE_MASKS[k.shape];
     if (px < mask.length + 1) mask = SHAPE_MASKS.dot;
     const u = Math.max(1, Math.round(px / mask.length));
@@ -102,8 +135,10 @@ export function paintGrid(c: SpriteCanvas, rows: PixelGrid, palette: Readonly<Re
 }
 
 /** Darkens a drawn ball for its wear stage and adds the last stage's red rim (same as renderer.ts). */
+/** stage −1: only the last stage's red rim (colours already darkened). */
 function applyWear(g: CanvasRenderingContext2D, size: number, r: number, stage: number): void {
-  if (stage > 0) {
+  if (stage === -1) stage = WEAR_STAGES - 1;
+  else if (stage > 0) {
     g.globalCompositeOperation = 'source-atop';
     g.fillStyle = WEAR_SHADE[stage]!;
     g.fillRect(0, 0, size, size);
@@ -119,7 +154,13 @@ function applyWear(g: CanvasRenderingContext2D, size: number, r: number, stage: 
 }
 
 /** A plain ball: rim circle and fill (the classic look without a mark, used for tiny sizes and minis). */
-function paintPlain(c: SpriteCanvas, diameter: number, fill: Color, rim: Color | null, stage: number): number {
+function paintPlain(c: SpriteCanvas, diameter: number, fill: Color, rim: Color | null, stage: number, hslWear = false): number {
+  if (hslWear && stage > 0) {
+    // Darken the colours themselves (hue kept), then only the red rim on the last stage.
+    const half = paintPlain(c, diameter, wearColor(fill, stage), rim === null ? null : wearColor(rim, stage), 0);
+    if (stage === WEAR_STAGES - 1) applyWear(c.getContext('2d')!, half * 2, diameter / 2, -1);
+    return half;
+  }
   const size = Math.ceil(diameter) + 2;
   c.width = size;
   c.height = size;
@@ -193,34 +234,30 @@ function classicDetail(g: CanvasRenderingContext2D, b: ClassicBody, c: number, r
   }
 }
 
-/** A pixel body frame: the grid scaled (nearest neighbour) to D × D, cut to a circle, outline, wear. */
-function paintPixels(c: SpriteCanvas, src: SpriteCanvas, D: number, b: PixelBody, stage: number): number {
+/** A pixel body frame: rasterised (raster.ts) into a D × D sprite with a 1-px margin. */
+function paintPixels(c: SpriteCanvas, frame: PixelGrid, D: number, b: PixelBody, stage: number, opts: RasterOpts): number {
   const size = D + 2;
   c.width = size;
   c.height = size;
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, size, size);
-  g.imageSmoothingEnabled = false;
-  g.drawImage(src as CanvasImageSource, 0, 0, src.width, src.height, 1, 1, D, D);
-  g.globalCompositeOperation = 'destination-in';
-  g.beginPath();
-  g.arc(size / 2, size / 2, D / 2, 0, Math.PI * 2);
-  g.fillStyle = '#000';
-  g.fill();
-  g.globalCompositeOperation = 'source-over';
-  if (b.outline !== undefined && D >= 7) {
-    g.beginPath();
-    g.arc(size / 2, size / 2, D / 2 - 0.5, 0, Math.PI * 2);
-    g.lineWidth = 1;
-    g.strokeStyle = b.outline;
-    g.stroke();
-  }
-  applyWear(g, size, D / 2, stage);
+  const img = g.createImageData(D, D);
+  img.data.set(rasterBody(frame, b.palette, D, stage, b.outline, opts));
+  g.putImageData(img, 1, 1);
   return size / 2;
 }
 
-function paintGlow(c: SpriteCanvas, D: number, color: Color, radius: number): number {
-  const R = D / 2 + radius * D;
+/** rgba() of a colour with its alpha multiplied by k. */
+function fade(color: Color, k: number): string {
+  const p = parseColor(color);
+  if (!p) return color;
+  return `rgba(${p.r},${p.g},${p.b},${(p.a * k).toFixed(3)})`;
+}
+
+function paintGlow(c: SpriteCanvas, D: number, color: Color, radius: number, style: 'new' | 'old'): number {
+  // Reach from the body size (a big glow stays as designed); at least GLOW_MIN_PX so it reads on small balls.
+  const reach = style === 'new' ? Math.max(radius * D, GLOW_MIN_PX) : radius * D;
+  const R = D / 2 + reach;
   const size = Math.ceil(R * 2) + 2;
   c.width = size;
   c.height = size;
@@ -228,6 +265,11 @@ function paintGlow(c: SpriteCanvas, D: number, color: Color, radius: number): nu
   g.clearRect(0, 0, size, size);
   const grad = g.createRadialGradient(size / 2, size / 2, D * 0.3, size / 2, size / 2, R);
   grad.addColorStop(0, color);
+  if (style === 'new') {
+    // Flatter fade: stays strong past the ball's edge, then falls off.
+    grad.addColorStop(0.55, fade(color, 0.75));
+    grad.addColorStop(0.8, fade(color, 0.3));
+  }
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
@@ -241,6 +283,10 @@ export class SkinSprites {
   readonly diam: number;
   /** Ball diameter in device px at the current cell size. */
   D = 0;
+  /** Effect diameter in cells (fxDiameter) and in device px at the current cell size. */
+  readonly fxDiam: number;
+  E = 0;
+  readonly style: SpriteStyle;
   /** True when the ball is too small for its pixels (LOD_PX): plain body colours, plain trail, no effects. */
   lod = false;
   /** Frame order (ping-pong expanded) and frames per second (0: still). */
@@ -261,13 +307,14 @@ export class SkinSprites {
   readonly orbitHalf: number[] = [];
   /** Number of times the sprites were (re)built (tests). */
   builds = 0;
-  private readonly src: SpriteCanvas[] = [];
   private readonly frames: PixelGrid[];
   private cell = 0;
 
-  constructor(def: SkinDef, make: CanvasFactory) {
+  constructor(def: SkinDef, make: CanvasFactory, style: SpriteStyle = NEW_STYLE) {
     this.def = def;
+    this.style = style;
     this.diam = classDiameter(def.cls);
+    this.fxDiam = fxDiameter(this.diam, style);
     const b = def.body;
     this.frames = b.kind === 'pixels' ? bodyFrames(b) : [];
     const nFrames = Math.max(1, this.frames.length);
@@ -277,17 +324,12 @@ export class SkinSprites {
     for (let s = 0; s < WEAR_STAGES; s++) this.lodBody.push(make());
     if (def.cls === 'splitter') for (let s = 0; s < WEAR_STAGES; s++) this.mini.push(make());
     this.glow = b.kind === 'pixels' && b.glow ? make() : null;
-    for (const f of this.frames) {
-      const c = make();
-      paintGrid(c, f, (b as PixelBody).palette, 1, 0);
-      this.src.push(c);
-    }
     for (let i = 0; i < (def.effects?.orbit?.sprites.length ?? 0); i++) this.orbit.push(make());
   }
 
   /** Number of canvases this skin holds. */
   get canvasCount(): number {
-    return this.body.length + this.lodBody.length + this.mini.length + (this.glow ? 1 : 0) + this.orbit.length + this.src.length;
+    return this.body.length + this.lodBody.length + this.mini.length + (this.glow ? 1 : 0) + this.orbit.length;
   }
 
   /** Re-renders every sprite for a new cell size (device px per cell); no-op when unchanged. */
@@ -299,28 +341,30 @@ export class SkinSprites {
     const exact = this.diam * cell;
     const D = Math.max(3, Math.round(exact));
     this.D = D;
+    this.E = Math.max(D, this.fxDiam * cell);
+    const hw = this.style.plainWear === 'new' && b.kind === 'pixels';
     this.lod = b.kind === 'pixels' && D < LOD_PX;
     const lc = lodColors(b);
     for (let s = 0; s < WEAR_STAGES; s++) {
-      this.lodHalf = paintPlain(this.lodBody[s]!, Math.max(lc.rim !== null ? 3 : 2, exact), lc.fill, lc.rim, s);
+      this.lodHalf = paintPlain(this.lodBody[s]!, Math.max(lc.rim !== null ? 3 : 2, exact), lc.fill, lc.rim, s, hw);
     }
     if (b.kind === 'classic') {
       const d = Math.max(b.rim !== null ? 3 : 2, exact);
       for (let s = 0; s < WEAR_STAGES; s++) this.bodyHalf = paintClassic(this.body[s]!, d, b, s);
     } else {
       for (let f = 0; f < this.frames.length; f++) {
-        for (let s = 0; s < WEAR_STAGES; s++) this.bodyHalf = paintPixels(this.body[f * WEAR_STAGES + s]!, this.src[f]!, D, b, s);
+        for (let s = 0; s < WEAR_STAGES; s++) this.bodyHalf = paintPixels(this.body[f * WEAR_STAGES + s]!, this.frames[f]!, D, b, s, this.style.raster);
       }
-      if (this.glow && b.glow) this.glowHalf = paintGlow(this.glow, D, b.glow.color, b.glow.radius);
+      if (this.glow && b.glow) this.glowHalf = paintGlow(this.glow, D, b.glow.color, b.glow.radius, this.style.glow);
     }
     if (this.mini.length > 0) {
       const ml = miniLook(b);
       const md = Math.max(ml.rim !== null ? 3 : 2, miniDiameter() * cell);
-      for (let s = 0; s < WEAR_STAGES; s++) this.miniHalf = paintPlain(this.mini[s]!, md, ml.fill, ml.rim, s);
+      for (let s = 0; s < WEAR_STAGES; s++) this.miniHalf = paintPlain(this.mini[s]!, md, ml.fill, ml.rim, s, hw);
     }
     const orb = this.def.effects?.orbit;
     if (orb) {
-      const px = Math.max(2, Math.round(orb.size * D));
+      const px = Math.max(this.style.fx === 'new' ? 4 : 2, Math.round(orb.size * this.E));
       orb.sprites.forEach((sp: OrbitSprite, i) => {
         const c = this.orbit[i]!;
         if ('rows' in sp) {

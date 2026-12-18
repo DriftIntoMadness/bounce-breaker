@@ -55,3 +55,25 @@ test('skin lab: the five reference examples big (the rarity ladder)', async ({ p
     await page.screenshot({ path: `${SHOTS}/skinlab-ladder-${r}.png`, fullPage: true });
   }
 });
+
+test('skin lab: before / after sheets (body downscale + outline, wear, effect sizes) for every class', async ({ page }) => {
+  test.setTimeout(180_000);
+  const classes = ['basic', 'bouncy', 'burning', 'drill', 'splitter', 'seeker', 'midas', 'explosive', 'heavy'];
+  for (const cls of classes) {
+    for (const px of [10, 6]) {
+      await openLab(page, `?compare=body&cls=${cls}&px=${px}`);
+      await page.screenshot({ path: `${SHOTS}/skins-compare-body-${cls}-${px}px.png`, fullPage: true });
+    }
+    await openLab(page, `?compare=wear&cls=${cls}&px=10`);
+    await page.screenshot({ path: `${SHOTS}/skins-compare-wear-${cls}.png`, fullPage: true });
+  }
+  for (const px of [10, 24]) {
+    await openLab(page, `?compare=fx&cls=all&px=${px}`);
+    await page.screenshot({ path: `${SHOTS}/skins-compare-fx-${px}px.png`, fullPage: true });
+  }
+});
+
+test('skin lab: Splitter boxes bounce minis too', async ({ page }) => {
+  await openLab(page, '?cls=splitter&size=closeup&seed=1&freeze=1.5');
+  await page.screenshot({ path: `${SHOTS}/skinlab-splitter-minis.png`, fullPage: true });
+});

@@ -87,9 +87,11 @@ test('300 balls: particles stay capped at 600, frame time logged @fx', async ({ 
 
 test('bomb explosion kicks a big shake; Shake Off in settings stops all shaking @fx', async ({ page }) => {
   // The Bomb fires by itself when ready once balls are playing: summon one and wait for it.
-  await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50');
+  // Phase 4b: the run starts on the full countdown (from the first ball); wear=0 keeps the ball alive through it.
+  await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50&wear=0');
+  const cd = (await game(page)).derived.bombCooldown;
   await summon(page, 1);
-  await until(page, 'g.bomb.exploded + g.bomb.fizzled === 1', 15_000);
+  await until(page, 'g.bomb.exploded + g.bomb.fizzled === 1', (cd + 15) * 1000);
   const g = await game(page);
   if (g.bomb.exploded === 1) {
     await until(page, 'g.fx.kicksBomb === 1', 2000);

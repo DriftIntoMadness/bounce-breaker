@@ -79,9 +79,14 @@ test('every trigger plays its sound, including ballBreak (criterion 31; 2c crite
   expect(g.audio.played.purchase).toBeGreaterThanOrEqual(2);
   await play(page);
 
-  // Bomb launch (by itself with the first ball, phase 3) → bomb; explosion → explosion; pixels break → break.
+  // Bomb launch (by itself once its countdown, which starts with the first ball, ends; phase 4b) → bomb;
+  // explosion → explosion; pixels break → break. wear=0 keeps a ball alive through the full countdown.
+  await open(page, '?seed=1&nosave=1&tier=1&bomb=1&wear=0');
+  await page.locator('#btn-pause').tap(); // a tap unlocks audio
+  await page.locator('#btn-resume').tap();
+  const cd = (await game(page)).derived.bombCooldown;
   await summon(page, 1);
-  await until(page, 'g.audio.played.bomb >= 1 && g.audio.played.explosion >= 1', 20_000);
+  await until(page, 'g.audio.played.bomb >= 1 && g.audio.played.explosion >= 1', (cd + 15) * 1000);
   await until(page, 'g.audio.played.break >= 1', 20_000);
 
   // A ball wears out → ballBreak (x8 so it happens quickly).

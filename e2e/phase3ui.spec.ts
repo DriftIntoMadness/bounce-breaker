@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { RUN_START_COINS } from '../src/config/balance';
 import { buy, endRun, expect, frames, game, node, open, openTree, SHOTS, summon, test, until } from './helpers';
 
 /** Replaces navigator.vibrate with a counter (window.__vibes). */
@@ -180,14 +181,14 @@ test('phase 3b: coins start over every run; skill points persist and grow after 
   await expect(page.locator('#summary-balance')).toHaveText(`Points ${f.skillPoints}`);
   await expect(page.locator('#summary-note')).toHaveText('Skill points stay. Coins reset every run.');
 
-  // Try again: coins back to 0, points kept.
+  // Try again: coins back to RUN_START_COINS, points kept.
   await page.locator('#btn-summary-next').tap();
   await until(page, 'g.runState === "playing"', 5000);
   g = await game(page);
-  expect(g.coins).toBe(0);
+  expect(g.coins).toBe(RUN_START_COINS);
   expect(g.skillPoints).toBe(f.skillPoints);
 
-  // A win pays more than the fail did; Next tier starts with 0 coins again.
+  // A win pays more than the fail did; Next tier starts with RUN_START_COINS again.
   await open(page, `?seed=1&nosave=1&tier=1&bank=${f.skillPoints}&balls=300&wear=0&speed=4`);
   await until(page, 'g.runState === "summary"', 60_000);
   const w = await game(page);
@@ -201,6 +202,6 @@ test('phase 3b: coins start over every run; skill points persist and grow after 
   await page.locator('#btn-summary-next').tap();
   await until(page, 'g.runState === "playing"', 5000);
   g = await game(page);
-  expect(g.coins).toBe(0);
+  expect(g.coins).toBe(RUN_START_COINS);
   expect(g.skillPoints).toBe(w.skillPoints);
 });

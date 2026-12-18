@@ -107,6 +107,11 @@ export class Overlays {
     if (this.resetBtn.hidden === on) this.resetBtn.hidden = !on;
   }
 
+  /** Phase 4f: Settings opened from the main menu sits on the solid menu background (no game behind it). */
+  setSettingsOverMenu(on: boolean): void {
+    this.settings.classList.toggle('menu-sub', on);
+  }
+
   private card(parent: HTMLElement, id: string, title: string): HTMLElement {
     const screen = el('div', 'screen overlay', parent);
     screen.id = id;

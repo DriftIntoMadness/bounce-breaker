@@ -11,6 +11,7 @@ import { Meta, META_KEY, SLOT_COUNT, slotFacts, slotKey, unlockedClassKeys } fro
 import { loadGame, LocalSaveStore, MemorySaveStore, saveToJson, type LoadOutcome, type SaveStore } from '../game/save';
 import { newGameSkippingTutorial } from '../game/slots';
 import { NODE_BOMB_UNLOCK, nodeIndex } from '../game/tree';
+import { levelNumber, mapIdForTier, tierInLevel } from '../game/tiers';
 import { MENU_STR } from '../text/menu';
 import { STR } from '../text/strings';
 import { Camera } from './camera';
@@ -26,6 +27,7 @@ import { Hud } from './hud';
 import { computeLayout, inPlayArea, inRect, type GameLayout, type Insets } from './layout';
 import { OddsPanel } from './oddsPanel';
 import { ComingSoon, MainMenu } from './menu';
+import { SlotsScreen, type SlotRow } from './slotsScreen';
 import { menuHooks, setAppMeta } from './menuHooks';
 import { MENU_SCREENS, Overlays, type Screen } from './overlays';
 import { parseGameParams } from './params';
@@ -157,9 +159,14 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       // Phase 4f: the first tutorial leads to the menu by itself, so it has no Menu button.
       overlays.mainMenuBtn.hidden = !meta.tutorialDone;
     }
-    if (s === 'settings') overlays.setResetVisible(settingsFrom !== 'menu');
+    if (s === 'settings') {
+      overlays.setResetVisible(settingsFrom !== 'menu');
+      overlays.setSettingsOverMenu(settingsFrom === 'menu');
+    }
     overlays.show(s);
     mainMenu.show(s === 'menu');
+    slotsScreen.show(s === 'slots' || s === 'confirm-slot');
+    if (s !== 'confirm-slot') slotsScreen.showConfirm(0);
     if (s === 'menu') mainMenu.setBadge(menuHooks().skinsBadgeCount());
     if (s !== 'soon') soon.close();
     oddsPanel.show(s === 'odds', game);
@@ -402,8 +409,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const mainMenu = new MainMenu(uiRoot, {
     onPlay: () => {
       click();
-      // Piece 1: Play continues slot 1 (the 3-slot screen comes next).
-      void enterSlot(slot === 0 ? meta.data.lastSlot : slot);
+      void openSlots();
     },
     onAchievements: () => {
       click();
@@ -442,6 +448,76 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     click();
     setScreen('menu');
   });
+
+  /** The Play screen (phase 4f §3). */
+  const slotsScreen = new SlotsScreen(uiRoot, SLOT_COUNT, {
+    onPlay: (n) => {
+      click();
+      void enterSlot(n);
+    },
+    onDelete: (n) => {
+      click();
+      setScreen('confirm-slot');
+      slotsScreen.showConfirm(n);
+    },
+    onCancelDelete: () => {
+      click();
+      setScreen('slots');
+    },
+    onConfirmDelete: (n) => {
+      click();
+      void deleteSlot(n);
+    },
+    onBack: () => {
+      click();
+      setScreen('menu');
+    },
+  });
+
+  /** Reads every slot's save and fills the Play screen. */
+  const refreshSlots = async (): Promise<void> => {
+    const rows: SlotRow[] = [];
+    for (let n = 1; n <= SLOT_COUNT; n++) {
+      let raw: string | null;
+      try {
+        raw = await slotStores[n - 1]!.load();
+      } catch {
+        raw = null;
+      }
+      const facts = slotFacts(raw);
+      let place = '';
+      if (facts) {
+        const mapId = mapIdForTier(Math.max(1, facts.tier), (id) => game.pictures.has(id));
+        place = STR.levelName(levelNumber(facts.tier), STR.mapName(mapId), tierInLevel(facts.tier));
+      }
+      rows.push({ facts, place });
+    }
+    slotsScreen.fill(rows);
+  };
+
+  const openSlots = async (): Promise<void> => {
+    saveNow(); // the slot in play is shown as it is now
+    await refreshSlots();
+    setScreen('slots');
+  };
+
+  /** Deletes save slot n for good (the account-wide gallery and unlocked classes stay). */
+  const deleteSlot = async (n: number): Promise<void> => {
+    try {
+      await slotStores[n - 1]!.clear();
+    } catch {
+      // Storage blocked: the slot stays as it was.
+    }
+    if (slot === n) {
+      // It was loaded: forget it, so nothing writes it back.
+      slot = 0;
+      game.reset();
+      summaryValid = false;
+      lastPhase = g.runPhase;
+    }
+    await refreshSlots();
+    setScreen('slots');
+  };
 
   /** Settings are account-wide (phase 4f): kept in the meta, copied into the loaded slot's game. */
   const saveSettings = (): void => {

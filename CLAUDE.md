@@ -75,8 +75,11 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 
 - **Phase 4 (2026-12-18)** (`docs/specs/phase4-content.md`): special pixels (ball/gold/bomb, procedural per map+tier), critical hits (0.1%→1% chance, 1.5×→4× damage), 7 new ball classes each with its own tree branch (Bouncy L2, Explosive L3, Burning L4, Splitter L5 + minis capped at 100, Drill L6, Seeker L8, Midas L10), one shared ball-price ladder per run with per-class price factors, data-driven scrollable tree (36 nodes) and class picker row, Bomb fires only with a ball in play, End run → "Run ended", reload returns to the tree, save v6. Sim P1–P8 pass (first fail tier 12, tier 30 ~50 min). Gate: QA PASS, review must-fixes fixed. `PW_PORT` lets parallel Playwright runs use their own port + build folder.
 
+- **Phase 4b (2026-12-18)** (`docs/specs/phase4b-feel.md`): tree tap = buy 1, hold 2 s / right-click = buy max (scroll never buys); weaker opening (first pixel of every run takes `openingHits` hits, 6 → 1 via the First Break node); Bomb starts each run on the full countdown from the first ball; faster start (Gift Tier 1 ~40 s bot, collapse 2 s). Sim P1–P8 pass. Review APPROVE; full e2e 90/90.
+
 ### Next
-- Owner playtest of phase 4, then phase 5 (Android app) or a prestige layer — decide with the owner.
+- Random ball spawns with chances (phase 4c) is being built in a separate session/worktree (`docs/specs/phase4c-random-spawns.md`); it replaces the class picker.
+- Then owner playtest, then phase 5 (Android app) or a prestige layer — decide with the owner.
 
 ### Known issues / to handle later (from phase 1 review)
 - TEMPORARY "+100T (test)" button, adds to the bank (owner's request, 2026-12-17), sits in the tool row above the picture: `src/ui/testCoins.ts` (flag `TEST_COINS_BUTTON`), one call in `src/ui/app.ts`, CSS at the end of `src/style.css`, test `e2e/testCoins.spec.ts`. Remove before any store release. Keep it working until then.
@@ -96,4 +99,8 @@ Debug URL params: `seed`, `speed` (1–16), `autoplay=1` (plays runs + buys tree
 - v1/v2 saves lose coins and tier (tree kept) by the phase 2c migration design.
 - Sim bot buys mostly Heavy after tier 12 (BOT_CLASS_PREFERENCE), so Burning/Midas aren't exercised by the sim; tiers 31–40 ~6 runs per tier (steep).
 - Drill does nothing special until its first frame bounce (dense pictures: behaves like Basic for a while).
+- Tree hold-to-buy: if release/cancel never arrives (app backgrounded mid-hold), the press can stay stuck (treeScreen.ts ~430): end the press on visibilitychange/blur. Click handler relies on e.detail === 0 for keyboard (~463).
+- A crit during the weak opening still shows "CRIT!" though the cap removes the extra damage (game.ts ~870–880).
+- `?bomb=1` without `tier=` starts the Bomb ready (debug only, app.ts ~577). First Break max is tied to OPENING_HITS_BASE − 1 (balance.ts ~546); use its own constant before lowering the base.
+- Check on a real Android phone that a 2 s tree hold isn't interrupted by the browser's long-press.
 - With coins resetting per run, runs end before ×5; consider earlier speed-up thresholds if the owner wants to see ×5.

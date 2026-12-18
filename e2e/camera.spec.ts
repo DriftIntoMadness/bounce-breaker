@@ -1,3 +1,4 @@
+import { TIERS_PER_MAP } from '../src/config/balance';
 import { expect, frames, game, open, sampleFrames, SHOTS, test, until, type GameApi } from './helpers';
 
 /** `run` counts finished runs: a new run = a new picture for the camera. */
@@ -194,16 +195,23 @@ test('mid zoom screenshot while the picture opens up', async ({ page }) => {
 
 test.describe('360x640, the biggest maps', () => {
   test.use({ viewport: { width: 360, height: 640 } });
-  test('every map fits with whole-number cells; the guitar (tier 31) zoomed start and Show all', async ({ page }) => {
-    // Tier 0 = heart tutorial, then map m on tiers 2m − 1 and 2m.
+  test('every map fits with whole-number cells and its HUD name fits; the guitar (Level 16) zoomed start and Show all', async ({ page }) => {
+    // Tier 0 = heart tutorial, then map m (1-based) on tiers (m − 1) × N + 1 … m × N.
     const ids = new Set<string>();
-    for (let tier = -1; tier <= 31; tier += 2) {
-      const t = Math.max(0, tier);
+    for (let k = -1; k < 16; k++) {
+      const t = k < 0 ? 0 : k * TIERS_PER_MAP + 1;
       await open(page, `?seed=1&nosave=1&tier=${t}`);
       const g = await game(page);
       expect(g.tier).toBe(t);
       ids.add(g.mapId);
-      await expect(page.locator('#progress-text')).toHaveText(t === 0 ? '0% · Tutorial' : new RegExp(`^0% · .+ · Tier ${t}$`));
+      await expect(page.locator('#progress-text')).toHaveText(t === 0 ? '0% · Tutorial' : new RegExp(`^0% · Level ${k + 1} - .+ - Tier 1$`.replace(/ /g, '\\s')));
+      // The name fits the progress area at 360 px (one line or two smaller ones), never cut off.
+      const fit = await page.locator('#progress-text').evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const p = e.closest('.progress')!.getBoundingClientRect();
+        return { overflowX: e.scrollWidth > e.clientWidth + 1, overflowY: e.scrollHeight > e.clientHeight + 1, inside: r.left >= p.left - 0.5 && r.right <= p.right + 0.5 && r.top >= p.top - 0.5 };
+      });
+      expect(fit, `tier ${t} (${g.mapId})`).toEqual({ overflowX: false, overflowY: false, inside: true });
       const c = g.camera;
       expect(Number.isInteger(c.fitCellPx) && c.fitCellPx >= 1, `tier ${t} (${g.mapId}) fit ${c.fitCellPx}`).toBe(true);
     }

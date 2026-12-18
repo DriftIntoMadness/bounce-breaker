@@ -3,7 +3,7 @@ import { button, el, setText, show } from './dom';
 import { summaryModel, type PlayedRun } from './runText';
 import type { RunView } from './runView';
 
-export type SummaryView = Pick<RunView, 'run' | 'bank' | 'bestProgress' | 'anyNodeAffordable'>;
+export type SummaryView = Pick<RunView, 'run' | 'coins' | 'bestProgress' | 'anyNodeAffordable'>;
 
 /** The saved result of the last run (game.lastRun, phase 2c API "Last run result"). */
 export interface LastRunLike {
@@ -14,8 +14,8 @@ export interface LastRunLike {
   clearBonus: number;
 }
 
-/** A summary source made from the saved last run (after a reload between runs); bank and dot stay live. */
-export function summaryFromLastRun(last: LastRunLike, bank: () => number, anyAffordable: () => boolean): SummaryView {
+/** A summary source made from the saved last run (after a reload between runs); coins and dot stay live. */
+export function summaryFromLastRun(last: LastRunLike, coins: () => number, anyAffordable: () => boolean): SummaryView {
   const run = {
     earned: last.earned,
     clearBonus: last.clearBonus,
@@ -29,8 +29,8 @@ export function summaryFromLastRun(last: LastRunLike, bank: () => number, anyAff
   };
   return {
     run,
-    get bank() {
-      return bank();
+    get coins() {
+      return coins();
     },
     bestProgress: last.bestProgress,
     anyNodeAffordable: anyAffordable,
@@ -40,7 +40,7 @@ export function summaryFromLastRun(last: LastRunLike, bank: () => number, anyAff
 /**
  * Run summary overlay (spec phase 2c "Run summary"): title, map and tier,
  * this run's progress bar with "Broken a / b (p%)", Best % on a fail, coins
- * earned (+ clear bonus), Bank, and the Upgrade / Next tier (Try again)
+ * earned (+ clear bonus), the coin balance, and the Upgrade / Next tier (Try again)
  * buttons. It does not close on a tap outside the card.
  */
 export class SummaryScreen {
@@ -54,10 +54,10 @@ export class SummaryScreen {
   private readonly best: HTMLElement;
   private readonly earned: HTMLElement;
   private readonly bonus: HTMLElement;
-  private readonly bank: HTMLElement;
+  private readonly balance: HTMLElement;
   private readonly note: HTMLElement;
   private readonly dot: HTMLElement;
-  private lastBank = NaN;
+  private lastCoins = NaN;
   private played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0 };
 
   constructor(parent: HTMLElement, handlers: { onUpgrade(): void; onNext(): void }) {
@@ -82,10 +82,10 @@ export class SummaryScreen {
     this.earned.id = 'summary-earned';
     this.bonus = el('div', 'summary-line muted', coins);
     this.bonus.id = 'summary-bonus';
-    const bankRow = el('div', 'coins summary-bank', card);
-    el('span', 'coin-icon', bankRow);
-    this.bank = el('span', 'coins-text', bankRow);
-    this.bank.id = 'summary-bank';
+    const balanceRow = el('div', 'coins summary-balance', card);
+    el('span', 'coin-icon', balanceRow);
+    this.balance = el('span', 'coins-text', balanceRow);
+    this.balance.id = 'summary-balance';
     this.note = el('div', 'summary-line muted', card, STR.skillsStay);
     const row = el('div', 'btn-row summary-btns', card);
     this.upgradeBtn = button('menu-btn summary-btn', row, STR.upgrade, handlers.onUpgrade);
@@ -100,7 +100,7 @@ export class SummaryScreen {
   open(v: SummaryView, played: PlayedRun): void {
     this.played = played;
     this.root.hidden = false;
-    this.lastBank = NaN;
+    this.lastCoins = NaN;
     this.update(v);
   }
 
@@ -108,12 +108,12 @@ export class SummaryScreen {
     this.root.hidden = true;
   }
 
-  /** Per frame while open: only rewrites text when the bank changed (test button, after the tree). */
+  /** Per frame while open: only rewrites text when the coins changed (test button, after the tree). */
   update(v: SummaryView): void {
     if (this.root.hidden) return;
     show(this.dot, v.anyNodeAffordable());
-    if (v.bank === this.lastBank) return;
-    this.lastBank = v.bank;
+    if (v.coins === this.lastCoins) return;
+    this.lastCoins = v.coins;
     const m = summaryModel(v, this.played);
     setText(this.title, m.title);
     setText(this.mapLine, m.mapLine);
@@ -124,7 +124,7 @@ export class SummaryScreen {
     setText(this.earned, m.earned);
     show(this.bonus, m.bonus !== null);
     setText(this.bonus, m.bonus ?? '');
-    setText(this.bank, m.bank);
+    setText(this.balance, m.coins);
     show(this.note, !m.won);
     setText(this.nextBtn, m.next);
     this.root.dataset.result = m.won ? 'won' : 'failed';

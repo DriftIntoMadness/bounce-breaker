@@ -1,4 +1,5 @@
 import {
+  AUTO_SPEEDS,
   BOMB_HALF_SIZE,
   BOMB_SPEED_MULT,
   CLEAR_BANNER_S,
@@ -10,6 +11,7 @@ import {
   MAX_TIER,
   OUT_OF_BALLS_BANNER_S,
   STEP_HZ,
+  TUTORIAL_BALL_HP,
   TUTORIAL_CLEAR_BONUS_FRACTION,
   TUTORIAL_MAP,
   TUTORIAL_WEAR,
@@ -27,12 +29,13 @@ import {
   CLS_HEAVY,
   HALF_SIZE,
   makeHitResult,
+  pixelCoins,
   resolveHit,
   type BallClass,
 } from './economy';
 import { HIT_BROKE, HIT_DAMAGED, STEP_S, stepBalls, type ClassStats, type HitSink } from './physics';
 import type { Picture } from './picture';
-import { budget, mapIdForTier, mapIndexForTier } from './tiers';
+import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel } from './tiers';
 import {
   computeDerived,
   freshTreeLevels,
@@ -64,7 +67,7 @@ export interface GameSettings {
 
 /** The run in progress (or the one just finished, while in 'summary'). */
 export interface RunState {
-  /** Coins earned this run (incl. clear bonus); goes to the bank at the end. */
+  /** Coins earned this run (incl. clear bonus), for the summary; already in `coins`. */
   earned: number;
   /** Clear bonus (0 unless won). */
   clearBonus: number;
@@ -81,6 +84,13 @@ export interface RunState {
   lastBombGrace: number | null;
   /** True when no living balls but a ball is affordable (Summon pulses). */
   summonPulse: boolean;
+  /** True once the run's first ball (paid or free) was launched; `realSince` counts from then. */
+  launched: boolean;
+  /**
+   * Real-time-equivalent seconds since the run's first ball launch:
+   * += STEP_S / autoSpeed per fixed step while playing (drives `autoSpeed`).
+   */
+  realSince: number;
 }
 
 /** Result of the last finished run (summary screen; saved so a reload reopens it). */
@@ -93,6 +103,7 @@ export interface LastRunResult {
   bestProgress: number;
   earned: number;
   clearBonus: number;
+  /** `coins` after the run (name kept from save v3, when it was the bank). */
   bankAfter: number;
 }
 
@@ -148,6 +159,22 @@ export interface BallBreakFx {
 }
 export const BREAK_FX_CAPACITY = 64;
 
+/**
+ * Pixel coin pop-ups ("+X"), ring buffer of COIN_FX_CAPACITY; write at head %
+ * capacity, then head++. Written when a ball or the bomb breaks a pixel (not
+ * the 90% collapse): cell centre (grid units), the coins that pixel generated
+ * in total (pixelCoins(maxHp, coinMult) = all its damage coins + break bonus,
+ * exactly what was credited for it), game time.
+ */
+export interface CoinFx {
+  head: number;
+  x: Float32Array;
+  y: Float32Array;
+  amount: Float64Array;
+  time: Float64Array;
+}
+export const COIN_FX_CAPACITY = 128;
+
 export interface BallSnapshot {
   cls: BallClass;
   x: number;
@@ -162,8 +189,9 @@ const WIN_BANNER_STEPS = Math.round(CLEAR_BANNER_S * STEP_HZ);
 const FAIL_BANNER_STEPS = Math.round(OUT_OF_BALLS_BANNER_S * STEP_HZ);
 
 /**
- * The whole headless game: runs on tiers (tier 0 = tutorial, then MAPS with 2
- * tiers each, looping), ball wear, wallet / bank, the permanent skill tree.
+ * The whole headless game: runs on tiers (tier 0 = tutorial, then MAPS with 3
+ * tiers each, looping), ball wear, one persistent coin balance, the permanent
+ * skill tree, auto speed-up.
  * No DOM, no canvas, no real time: call `step()` once per fixed step
  * (1/120 game s). See src/game/README.md and docs/specs/phase2c-api.md.
  */
@@ -195,6 +223,13 @@ export class Game implements HitSink {
     cls: new Uint8Array(BREAK_FX_CAPACITY),
     time: new Float64Array(BREAK_FX_CAPACITY),
   };
+  readonly coinFx: CoinFx = {
+    head: 0,
+    x: new Float32Array(COIN_FX_CAPACITY),
+    y: new Float32Array(COIN_FX_CAPACITY),
+    amount: new Float64Array(COIN_FX_CAPACITY),
+    time: new Float64Array(COIN_FX_CAPACITY),
+  };
 
   /** Current (highest unlocked) tier; 0 = tutorial. */
   tier = 0;
@@ -209,13 +244,17 @@ export class Game implements HitSink {
     endProgress: 0,
     lastBombGrace: null,
     summonPulse: false,
+    launched: false,
+    realSince: 0,
   };
   /** Result of the last run while on its summary; null otherwise (cleared by startRun()). */
   lastRun: LastRunResult | null = null;
-  /** Banked coins (tree currency). */
-  bank = 0;
-  /** Run coins. */
-  wallet = 0;
+  /**
+   * The only balance (phase 2d): saved, never reset by a run start, win or
+   * fail; only Reset progress zeroes it. Pays Summon and the tree; earned coins
+   * go straight in.
+   */
+  coins = 0;
   /** Best progress % (0–100) on the current tier. */
   bestProgress = 0;
   selected: BallClass = 'basic';
@@ -302,7 +341,7 @@ export class Game implements HitSink {
     this.seenHeavy = false;
     this.hintWearDone = false;
     this.hint90Done = false;
-    this.bank = 0;
+    this.coins = 0;
     this.tier = 0;
     this.bestProgress = 0;
     this.tree.set(freshTreeLevels());
@@ -355,8 +394,9 @@ export class Game implements HitSink {
   // ------------------------------------------------------------ run state machine
 
   /**
-   * Builds a fresh run on `tier`: full HP, no balls, wallet 0, free balls =
-   * 1 + Extra Ball, Bomb ready. Camera intro and save follow (events.rebuilds).
+   * Builds a fresh run on `tier`: full HP, no balls, coins kept, free balls =
+   * 1 + Extra Ball, ball prices reset, Bomb ready, autoSpeed 1. Camera intro
+   * and save follow (events.rebuilds).
    */
   startRun(): void {
     this.useMap(this.mapIdFor(this.tier));
@@ -365,7 +405,6 @@ export class Game implements HitSink {
     this.owned.fill(0);
     this.syncAlive();
     this.bomb.clear();
-    this.wallet = 0;
     const r = this.run;
     r.earned = 0;
     r.clearBonus = 0;
@@ -376,6 +415,8 @@ export class Game implements HitSink {
     r.endProgress = 0;
     r.lastBombGrace = null;
     r.summonPulse = false;
+    r.launched = false;
+    r.realSince = 0;
     this.graceSteps = -1;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
@@ -401,9 +442,13 @@ export class Game implements HitSink {
     this.startRun();
   }
 
-  /** Debug (?bank=N). */
+  /** Debug (?bank=N / ?coins=N): sets `coins`. */
+  setCoins(n: number): void {
+    this.coins = Math.max(0, Number.isFinite(n) ? n : 0);
+  }
+  /** Deprecated alias of setCoins. */
   setBank(n: number): void {
-    this.bank = Math.max(0, Number.isFinite(n) ? n : 0);
+    this.setCoins(n);
   }
 
   /** Debug (?wear=0): balls never wear when false. */
@@ -412,9 +457,13 @@ export class Game implements HitSink {
     this.applyWear();
   }
 
-  /** Test button: adds to the bank in any phase. */
+  /** Test button: adds to `coins` in any phase. */
+  addCoins(n: number): void {
+    if (Number.isFinite(n) && n > 0) this.coins += n;
+  }
+  /** Deprecated alias of addCoins. */
   addBank(n: number): void {
-    if (Number.isFinite(n) && n > 0) this.bank += n;
+    this.addCoins(n);
   }
 
   /** One-time hints: the UI calls this once the hint was shown. */
@@ -427,10 +476,9 @@ export class Game implements HitSink {
     this.classStats.wear = this.wearEnabled && (this.tier >= 1 || TUTORIAL_WEAR) ? 1 : 0;
   }
 
-  /** End of a run (win or fail): bank += earned, tier / best updated, → 'summary'. */
+  /** End of a run (win or fail): tier / best updated, → 'summary'. Coins were credited as earned. */
   private finishRun(): void {
     const r = this.run;
-    this.bank += r.earned;
     this.stats.runs++;
     this.bannerStepsLeft = 0;
     this.bannerTier = this.tier;
@@ -456,7 +504,7 @@ export class Game implements HitSink {
       bestProgress: this.bestProgress,
       earned: r.earned,
       clearBonus: r.clearBonus,
-      bankAfter: this.bank,
+      bankAfter: this.coins,
     };
     this.runPhase = 'summary';
     this.events.runEnds++;
@@ -487,16 +535,23 @@ export class Game implements HitSink {
    */
   private selectAffordable(): void {
     const sel = this.nextPrice(this.selected);
-    if (sel !== null && sel >= 0 && this.wallet >= sel) return;
+    if (sel !== null && sel >= 0 && this.coins >= sel) return;
     const other: BallClass = this.selected === 'basic' ? 'heavy' : 'basic';
     const p = this.nextPrice(other);
-    if (p !== null && p >= 0 && this.wallet >= p) this.selected = other;
+    if (p !== null && p >= 0 && this.coins >= p) this.selected = other;
   }
 
-  /** Out-of-balls check (spec "Fail"): only while playing, not collapsing, pixels left. */
+  /**
+   * Out-of-balls check (spec "Fail"): only while playing, not collapsing,
+   * pixels left. The tutorial (tier 0) cannot be lost: it grants one free
+   * ball instead (Summon shows FREE).
+   */
   private checkOutOfBalls(): void {
     const r = this.run;
-    const affordable = this.wallet >= this.cheapestPrice();
+    if (this.tier === 0 && this.balls.count === 0 && r.freeLeft === 0 && !this.bomb.active && this.coins < this.cheapestPrice()) {
+      r.freeLeft = 1;
+    }
+    const affordable = this.coins >= this.cheapestPrice();
     const noBalls = this.balls.count === 0;
     if (noBalls && affordable) this.selectAffordable();
     r.summonPulse = noBalls && affordable;
@@ -526,12 +581,46 @@ export class Game implements HitSink {
   get gameTime(): number {
     return this.steps * STEP_S;
   }
-  /** Run coins (alias of `wallet`). */
-  get coins(): number {
-    return this.wallet;
+  /** Deprecated alias of `coins` (phase 2d: one balance). */
+  get bank(): number {
+    return this.coins;
   }
-  set coins(v: number) {
-    this.wallet = v;
+  set bank(v: number) {
+    this.coins = v;
+  }
+  /** Deprecated alias of `coins` (phase 2d: one balance). */
+  get wallet(): number {
+    return this.coins;
+  }
+  set wallet(v: number) {
+    this.coins = v;
+  }
+  /**
+   * Game speed factor of the auto speed-up (AUTO_SPEEDS): 1, then 3 once
+   * run.realSince ≥ 60, then 5 once ≥ 120. Always 1 outside 'playing'
+   * (banners, summary). The UI runs its clock at debugSpeed × autoSpeed.
+   */
+  get autoSpeed(): number {
+    if (this.runPhase !== 'playing') return 1;
+    const t = this.run.realSince;
+    let speed = 1;
+    for (let k = 0; k < AUTO_SPEEDS.length; k++) {
+      const a = AUTO_SPEEDS[k]!;
+      if (t >= a.at) speed = a.speed;
+    }
+    return speed;
+  }
+  /** Display level of the current tier ("Level L"): floor((T − 1) / 3) + 1; 0 on the tutorial. */
+  get levelNumber(): number {
+    return levelNumber(this.tier);
+  }
+  /** Tier within the level, 1..3; 0 on the tutorial. */
+  get tierInLevel(): number {
+    return tierInLevel(this.tier);
+  }
+  /** Ball HP of a newly summoned ball: TUTORIAL_BALL_HP on tier 0, else the Toughness-based HP. */
+  get newBallHp(): number {
+    return this.tier === 0 ? TUTORIAL_BALL_HP : this.derived.ballHp;
   }
   get pixelsTotal(): number {
     return this.board.pixelsTotal;
@@ -578,6 +667,7 @@ export class Game implements HitSink {
     this.stats.playSeconds += STEP_S;
     const phase = this.runPhase;
     if (phase === 'summary') return;
+    if (phase === 'playing' && this.run.launched) this.run.realSince += STEP_S / this.autoSpeed;
     if (phase === 'fail-banner') {
       // The run is over: nothing moves or earns; only the banner counts down.
       if (--this.bannerStepsLeft <= 0) this.finishRun();
@@ -624,6 +714,7 @@ export class Game implements HitSink {
     let flags = r.removed >= HP_EPSILON ? HIT_DAMAGED : 0;
     if (r.broke) {
       flags |= HIT_BROKE;
+      this.writeCoinFx(i);
       this.pixelBroke(i);
     } else if (flags !== 0 && kind < 2) {
       this.events.hits++;
@@ -668,8 +759,20 @@ export class Game implements HitSink {
     }
   }
 
+  /** Coin pop-up for pixel i (ball or bomb break). Allocation-free. */
+  private writeCoinFx(i: number): void {
+    const fx = this.coinFx;
+    const w = this.board.width;
+    const k = fx.head % COIN_FX_CAPACITY;
+    fx.x[k] = (i % w) + 0.5;
+    fx.y[k] = ((i / w) | 0) + 0.5;
+    fx.amount[k] = pixelCoins(this.board.maxHp[i]!, this.derived.coinMult);
+    fx.time[k] = this.gameTime;
+    fx.head++;
+  }
+
   private earn(coins: number): void {
-    this.wallet += coins;
+    this.coins += coins;
     this.run.earned += coins;
     this.stats.coinsEarned += coins;
   }
@@ -742,29 +845,30 @@ export class Game implements HitSink {
   /** Buys one ball of `cls` with the summon direction (free basic balls first). Does not count a tap. */
   buyBall(cls: BallClass): SummonResult {
     const c = classId(cls);
-    if (this.runPhase === 'summary' || this.runPhase === 'fail-banner') return 'locked';
+    if (this.runPhase !== 'playing') return 'locked';
     if (c === CLS_HEAVY && !this.derived.heavyUnlocked) return 'locked';
     if (this.balls.count >= MAX_BALLS) return 'max';
     const price = this.nextPrice(cls)!;
-    if (this.wallet < price) return 'too-poor';
+    if (this.coins < price) return 'too-poor';
     const r = this.run;
     if (c === CLS_BASIC && r.freeLeft > 0) {
       r.freeLeft--;
     } else {
-      this.wallet -= price;
+      this.coins -= price;
       if (c === CLS_BASIC) r.boughtBasic++;
       else r.boughtHeavy++;
     }
     const board = this.board;
     summonDirection(this.stats.ballsBought, board.sectorCount, this.dir);
     this.lastSummonAngleDeg = directionScreenAngle(this.dir);
-    this.balls.add(c, board.startX, board.startY, this.dir, this.derived.ballHp);
+    this.balls.add(c, board.startX, board.startY, this.dir, this.newBallHp);
     this.owned[c] = this.owned[c]! + 1;
     this.syncAlive();
     this.stats.ballsBought++;
     this.events.purchases++;
     this.hintDone = true;
     r.summonPulse = false;
+    r.launched = true;
     return 'bought';
   }
 
@@ -808,7 +912,7 @@ export class Game implements HitSink {
   setBallCounts(basic: number, heavy: number): void {
     const nb = Math.max(0, Math.min(MAX_BALLS, Math.floor(basic) || 0));
     const nh = Math.max(0, Math.min(MAX_BALLS - nb, Math.floor(heavy) || 0));
-    const hp = this.derived.ballHp;
+    const hp = this.newBallHp;
     this.balls.clear();
     for (let i = 0; i < nb; i++) this.balls.add(CLS_BASIC, this.board.startX, this.board.startY, this.dir, hp);
     for (let i = 0; i < nh; i++) this.balls.add(CLS_HEAVY, this.board.startX, this.board.startY, this.dir, hp);
@@ -833,7 +937,7 @@ export class Game implements HitSink {
     this.board.loadHp(hp);
   }
 
-  // ------------------------------------------------------------ tree (paid from the bank)
+  // ------------------------------------------------------------ tree (paid from coins)
 
   /** Recompute derived and per-class physics stats from the tree. Call after changing `tree` directly. */
   refreshDerived(): void {
@@ -858,28 +962,28 @@ export class Game implements HitSink {
     return i < 0 ? -1 : nextNodeCost(this.tree, i);
   }
 
-  /** Node state against the bank. */
+  /** Node state against `coins`. */
   nodeState(id: string): NodeState {
     const i = nodeIndex(id);
-    return i < 0 ? 'locked' : nodeState(this.tree, i, this.bank);
+    return i < 0 ? 'locked' : nodeState(this.tree, i, this.coins);
   }
 
-  /** True when some available, non-maxed node is affordable from the bank. */
+  /** True when some available, non-maxed node is affordable from `coins`. */
   anyNodeAffordable(): boolean {
     for (let i = 0; i < NODE_COUNT; i++) {
-      if (i !== NODE_ROOT && nodeState(this.tree, i, this.bank) === 'affordable') return true;
+      if (i !== NODE_ROOT && nodeState(this.tree, i, this.coins) === 'affordable') return true;
     }
     return false;
   }
 
-  /** Buys the next level of a node from the bank. Only between runs ('summary'). Effects apply to the next run. */
+  /** Buys the next level of a node from `coins`. Only between runs ('summary'). Effects apply to the next run. */
   buyNode(id: string): boolean {
     if (this.runPhase !== 'summary') return false;
     const i = nodeIndex(id);
     if (i < 0 || i === NODE_ROOT || !isNodeUnlocked(this.tree, i) || isNodeMaxed(this.tree, i)) return false;
     const cost = nextNodeCost(this.tree, i);
-    if (this.bank < cost) return false;
-    this.bank -= cost;
+    if (this.coins < cost) return false;
+    this.coins -= cost;
     this.tree[i] = this.tree[i]! + 1;
     this.refreshDerived();
     this.events.purchases++;

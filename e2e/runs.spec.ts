@@ -4,19 +4,22 @@ import {
   CLEAR_BONUS_FRACTION,
   LAST_BOMB_GRACE_S,
   OUT_OF_BALLS_BANNER_S,
+  TIERS_PER_MAP,
   TUTORIAL_CLEAR_BONUS_FRACTION,
 } from '../src/config/balance';
 import { endRun, expect, frames, game, open, SHOTS, summon, syncSummon, test, until, type Rect } from './helpers';
 
-// Phase 2c: runs, wins, fails, the summary, ball wear, tiers and maps (docs/specs/phase2c-runs-economy.md).
+// Phase 2c: runs, wins, fails, the summary, ball wear, tiers and maps (docs/specs/phase2c-runs-economy.md),
+// updated for phase 2d (one coin balance, 3 tiers per map, "Level L - Map - Tier t" names).
 
-/** Watches every frame in the page until the run ends; records the banner and the wallet jump at the clear. */
+const N = TIERS_PER_MAP;
+
+/** Watches every frame in the page until the run ends; records the banner and the coin jump at the clear. */
 function watchRun(page: Page, timeoutMs: number) {
   return page.evaluate(async (timeoutMs) => {
     type G = {
       runState: string;
-      wallet: number;
-      bank: number;
+      coins: number;
       gameTime: number;
       budget: number;
       tier: number;
@@ -24,12 +27,13 @@ function watchRun(page: Page, timeoutMs: number) {
       derived: { coinMult: number };
     };
     const g = (window as unknown as { __game: G }).__game;
-    let prevWallet = g.wallet;
+    let prevCoins = g.coins;
     let bannerAt = -1;
     let bannerState = '';
     let jump = 0;
     let earned = 0;
-    const bankBefore = g.bank;
+    const coinsBefore = g.coins;
+    const earnedBefore = g.run.earned;
     const budget = g.budget;
     const coinMult = g.derived.coinMult;
     let bannerText = '';
@@ -40,15 +44,15 @@ function watchRun(page: Page, timeoutMs: number) {
       if ((g.runState === 'won-banner' || g.runState === 'fail-banner') && bannerAt < 0) {
         bannerAt = g.gameTime;
         bannerState = g.runState;
-        jump = g.wallet - prevWallet;
+        jump = g.coins - prevCoins;
         await new Promise((r) => requestAnimationFrame(r));
         bannerText = document.getElementById('banner-title')?.textContent ?? '';
         bonusText = document.querySelector('.banner-bonus')?.textContent ?? '';
       }
       if (g.runState !== 'summary') earned = g.run.earned;
-      prevWallet = g.wallet;
+      prevCoins = g.coins;
     }
-    return { bannerAt, bannerState, endAt: g.gameTime, jump, earned, bankBefore, bankAfter: g.bank, budget, coinMult, bannerText, bonusText, state: g.runState };
+    return { bannerAt, bannerState, endAt: g.gameTime, jump, earned: earned - earnedBefore, coinsBefore, coinsAfter: g.coins, budget, coinMult, bannerText, bonusText, state: g.runState };
   }, timeoutMs);
 }
 
@@ -58,7 +62,7 @@ function mashUntil(page: Page, stopWhen: 'fail-banner' | 'grace', timeoutMs: num
     async ({ stopWhen, timeoutMs }) => {
       type G = {
         runState: string;
-        wallet: number;
+        coins: number;
         nextPrice: { basic: number | null };
         run: { freeLeft: number; lastBombGrace: number | null };
         events: { ballsBroken: number };
@@ -80,7 +84,7 @@ function mashUntil(page: Page, stopWhen: 'fail-banner' | 'grace', timeoutMs: num
         }
         if (g.runState !== 'playing') continue;
         const p = g.nextPrice.basic;
-        if (p !== null && p >= 0 && (g.run.freeLeft > 0 || g.wallet >= p)) {
+        if (p !== null && p >= 0 && (g.run.freeLeft > 0 || g.coins >= p)) {
           const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id++, isPrimary: true };
           b.dispatchEvent(new PointerEvent('pointerdown', init));
           b.dispatchEvent(new PointerEvent('pointerup', init));
@@ -98,9 +102,10 @@ function expectBig(r: Rect | null, w: number, h: number): void {
   expect(r!.h).toBeGreaterThanOrEqual(h);
 }
 
-test('tutorial win: no wear, bonus once, "Tutorial cleared!" for the banner time, summary, Next tier starts tier 1 on the Gift (criteria 5, 15, 17)', async ({ page }) => {
+test('tutorial win: bonus once, "Tutorial cleared!" for the banner time, summary, Next tier starts Level 1 - Gift - Tier 1 (criteria 5, 15, 17)', async ({ page }) => {
   test.setTimeout(90_000);
-  await open(page, '?seed=1&nosave=1&balls=40');
+  // wear=0: 40 balls clear the heart without anyone pressing Summon (tutorial wear has its own test).
+  await open(page, '?seed=1&nosave=1&balls=40&wear=0');
   const g0 = await game(page);
   expect(g0.tier).toBe(0);
   const r = await watchRun(page, 60_000);
@@ -110,15 +115,15 @@ test('tutorial win: no wear, bonus once, "Tutorial cleared!" for the banner time
   expect(r.bonusText).toMatch(/^\+\d/);
   expect(r.endAt - r.bannerAt).toBeGreaterThan(CLEAR_BANNER_S - 0.1);
   expect(r.endAt - r.bannerAt).toBeLessThan(CLEAR_BANNER_S + 0.15);
-  // Bonus = fraction × the tutorial's total HP × coin multiplier, part of the wallet jump at the clear.
+  // Bonus = fraction × the tutorial's total HP × coin multiplier, part of the coin jump at the clear.
   expect(r.jump).toBeGreaterThanOrEqual(TUTORIAL_CLEAR_BONUS_FRACTION * r.budget * r.coinMult - 1e-6);
-  // Bank += everything earned in the run.
-  expect(r.bankAfter - r.bankBefore).toBeCloseTo(r.earned, 6);
+  // Coins += everything earned while watching (nothing was bought).
+  expect(r.coinsAfter - r.coinsBefore).toBeCloseTo(r.earned, 6);
 
   const g = await game(page);
   expect(g.tier).toBe(1);
   expect(g.best).toBe(0);
-  expect(g.events.ballsBroken).toBe(0); // no wear on tier 0
+  expect(g.events.ballsBroken).toBe(0); // wear=0
   await expect(page.locator('#summary-screen')).toBeVisible();
   await expect(page.locator('#summary-title')).toHaveText('Tutorial cleared!');
   await expect(page.locator('#summary-map')).toHaveText('Heart · Tutorial');
@@ -126,7 +131,7 @@ test('tutorial win: no wear, bonus once, "Tutorial cleared!" for the banner time
   await expect(page.locator('#summary-best')).toBeHidden();
   await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
   await expect(page.locator('#summary-bonus')).toHaveText(/^incl\. clear bonus \+\d/);
-  await expect(page.locator('#summary-bank')).toHaveText(/^Bank \d/);
+  await expect(page.locator('#summary-balance')).toHaveText(/^Coins \d/);
   await expect(page.locator('#btn-summary-next')).toHaveText('Next tier');
   expectBig(g.layout.buttons.summaryUpgrade, 140, 56);
   expectBig(g.layout.buttons.summaryNext, 140, 56);
@@ -138,23 +143,23 @@ test('tutorial win: no wear, bonus once, "Tutorial cleared!" for the banner time
   const n = await game(page);
   expect(n.tier).toBe(1);
   expect(n.mapId).toBe('p1');
-  expect(n.wallet).toBe(0);
+  expect(n.coins).toBeCloseTo(g.coins, 6); // coins stay (phase 2d)
   expect(n.balls).toBe(0);
   expect(n.pixelsLeft).toBe(n.pixelsTotal);
   expect(n.camera.mode).toBe('intro');
-  await expect(page.locator('#progress-text')).toHaveText('0% · Gift · Tier 1');
+  await expect(page.locator('#progress-text')).toHaveText('0% · Level 1 - Gift - Tier 1');
 });
 
-test('tier 1 win: "Tier 1 cleared!" + bonus, summary with clear bonus, Next tier → tier 2 on the same map (criterion 15)', async ({ page }) => {
+test('tier 1 win: "Level 1 - Tier 1 cleared!" + bonus, summary with clear bonus, Next tier → tier 2 on the same map (criterion 15)', async ({ page }) => {
   test.setTimeout(90_000);
   await open(page, '?seed=1&nosave=1&tier=1&balls=300&wear=0&speed=4');
   const r = await watchRun(page, 60_000);
   expect(r.bannerState).toBe('won-banner');
-  expect(r.bannerText).toBe('Tier 1 cleared!');
+  expect(r.bannerText).toBe('Level 1 - Tier 1 cleared!');
   expect(r.jump).toBeGreaterThanOrEqual(CLEAR_BONUS_FRACTION * r.budget * r.coinMult - 1e-6);
-  expect(r.bankAfter - r.bankBefore).toBeCloseTo(r.earned, 6);
-  await expect(page.locator('#summary-title')).toHaveText('Tier 1 cleared!');
-  await expect(page.locator('#summary-map')).toHaveText('Gift · Tier 1');
+  expect(r.coinsAfter - r.coinsBefore).toBeCloseTo(r.earned, 6);
+  await expect(page.locator('#summary-title')).toHaveText('Level 1 - Tier 1 cleared!');
+  await expect(page.locator('#summary-map')).toHaveText('Level 1 - Gift - Tier 1');
   await expect(page.locator('#summary-bonus')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/summary-win.png` });
   await page.locator('#btn-summary-next').tap();
@@ -163,39 +168,42 @@ test('tier 1 win: "Tier 1 cleared!" + bonus, summary with clear bonus, Next tier
   const g = await game(page);
   expect(g.tier).toBe(2);
   expect(g.mapId).toBe('p1');
-  await expect(page.locator('#progress-text')).toHaveText('0% · Gift · Tier 2');
+  await expect(page.locator('#progress-text')).toHaveText('0% · Level 1 - Gift - Tier 2');
 });
 
-test('maps by tier and the HUD text "N% · Map · Tier T" with the 90% marker (criteria 24, 25)', async ({ page }) => {
-  const want: Array<[number, string, string]> = [
-    [1, 'p1', 'Gift'],
-    [2, 'p1', 'Gift'],
-    [3, 'flower', 'Flower'],
-    [32, 'guitar', 'Guitar'],
-    [33, 'p1', 'Gift'],
-    [34, 'p1', 'Gift'],
+test('maps by tier (3 per map) and the HUD text "N% · Level L - Map - Tier t" with the 90% marker (criteria 24, 25, 2d §5)', async ({ page }) => {
+  // [tier, map id, map name, level, tier in level]
+  const want: Array<[number, string, string, number, number]> = [
+    [1, 'p1', 'Gift', 1, 1],
+    [N, 'p1', 'Gift', 1, N],
+    [N + 1, 'flower', 'Flower', 2, 1],
+    [15 * N + 1, 'guitar', 'Guitar', 16, 1],
+    [16 * N, 'guitar', 'Guitar', 16, N],
+    [16 * N + 1, 'p1', 'Gift', 17, 1], // the maps loop, the level number keeps counting
   ];
-  for (const [tier, id, name] of want) {
+  for (const [tier, id, name, level, t] of want) {
     await open(page, `?seed=1&nosave=1&tier=${tier}`);
     const g = await game(page);
     expect(g.tier).toBe(tier);
     expect(g.mapId, `tier ${tier}`).toBe(id);
+    expect(g.levelNumber, `tier ${tier}`).toBe(level);
+    expect(g.tierInLevel, `tier ${tier}`).toBe(t);
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
     expect(g.budget).toBeGreaterThan(0);
-    await expect(page.locator('#progress-text')).toHaveText(`0% · ${name} · Tier ${tier}`);
+    await expect(page.locator('#progress-text')).toHaveText(`0% · Level ${level} - ${name} - Tier ${t}`);
   }
   // The marker sits at 90% of the bar.
   const track = (await page.locator('.progress .progress-track').boundingBox())!;
   const mark = (await page.locator('#progress-mark').boundingBox())!;
   expect(Math.abs(mark.x + mark.width / 2 - (track.x + track.width * 0.9))).toBeLessThan(2);
-  // HP grows with the tier: tier 34 (even, final) > tier 33.
-  await open(page, '?seed=1&nosave=1&tier=33');
-  const b33 = (await game(page)).budget;
-  await open(page, '?seed=1&nosave=1&tier=34');
-  expect((await game(page)).budget).toBeGreaterThan(b33);
+  // HP grows with the tier: the map's final tier > the one before.
+  await open(page, `?seed=1&nosave=1&tier=${17 * N - 1}`);
+  const b0 = (await game(page)).budget;
+  await open(page, `?seed=1&nosave=1&tier=${17 * N}`);
+  expect((await game(page)).budget).toBeGreaterThan(b0);
 });
 
-test('End run: not on tier 0; on tier 1 confirm → fail summary at once, bank + earned, Try again keeps the tier (criteria 16, 17)', async ({ page }) => {
+test('End run: not on tier 0; on tier 1 confirm → fail summary at once, coins kept, Try again keeps the tier and the coins (criteria 16, 17, 2d §1)', async ({ page }) => {
   // Tier 0: no End run in the pause menu.
   await open(page, '?seed=1&nosave=1');
   await page.locator('#btn-pause').tap();
@@ -212,7 +220,7 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, bank +
   await page.screenshot({ path: `${SHOTS}/pause-end-run.png` });
   // Cancel goes back to the pause menu.
   await page.locator('#btn-end-run').tap();
-  await expect(page.locator('#confirm-end-screen')).toContainText('End this run? Your coins go to your bank.');
+  await expect(page.locator('#confirm-end-screen')).toContainText('End this run? You keep your coins.');
   await page.locator('#btn-cancel-end').tap();
   await expect(page.locator('#pause-screen')).toBeVisible();
   expect((await game(page)).runState).toBe('playing');
@@ -223,12 +231,12 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, bank +
   await until(page, 'g.runState === "summary"', 3000);
   const g = await game(page);
   expect(g.tier).toBe(1);
-  expect(g.bank).toBeCloseTo(before.bank + before.run.earned, 6);
+  expect(g.coins).toBeCloseTo(before.coins, 6); // no banking step: coins were credited as earned
   expect(g.stats.runsFailed).toBe(before.stats.runsFailed + 1);
   expect(g.stats.runs).toBe(before.stats.runs + 1);
   expect(g.best).toBeCloseTo(before.progress, 6);
   await expect(page.locator('#summary-title')).toHaveText('Out of balls');
-  await expect(page.locator('#summary-map')).toHaveText('Gift · Tier 1');
+  await expect(page.locator('#summary-map')).toHaveText('Level 1 - Gift - Tier 1');
   await expect(page.locator('#summary-broken')).toHaveText(/^Broken \d+ \/ \d+ \(\d+%\)$/);
   await expect(page.locator('#summary-best')).toHaveText(/^Best: \d+%$/);
   await expect(page.locator('#summary-earned')).toHaveText(/^Coins earned \+\d/);
@@ -248,7 +256,7 @@ test('End run: not on tier 0; on tier 1 confirm → fail summary at once, bank +
   await until(page, 'g.runState === "playing"', 5000);
   const n = await game(page);
   expect(n.tier).toBe(1);
-  expect(n.wallet).toBe(0);
+  expect(n.coins).toBeCloseTo(g.coins, 6);
   expect(n.run.freeLeft).toBe(n.derived.freeBalls);
 });
 
@@ -257,14 +265,18 @@ test('balls wear through 4 stages and break; a run with no upgrades fails "Out o
   await open(page, '?seed=1&nosave=1&tier=20&speed=16');
   const g0 = await game(page);
   expect(g0.ballHp).toBeGreaterThan(0);
-  // Wear stages: sample every ball's HP / max until one breaks.
-  await summon(page, 1);
+  // Wear stages: summon in the page and sample every ball's HP / max from that same task until one breaks
+  // (at x16 a few frames are enough to wear a fresh ball past stage 0).
   const stages = await page.evaluate(async () => {
     const g = (window as unknown as { __game: { ballHpLeft(): number[]; ballHp: number; events: { ballsBroken: number } } }).__game;
+    const b = document.getElementById('btn-summon')!;
+    const init = { button: 0, bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 91, isPrimary: true };
+    b.dispatchEvent(new PointerEvent('pointerdown', init));
+    b.dispatchEvent(new PointerEvent('pointerup', init));
     const seen = new Set<number>();
     const t0 = performance.now();
-    while (g.events.ballsBroken === 0 && performance.now() - t0 < 30_000) {
-      await new Promise((r) => requestAnimationFrame(r));
+    for (let first = true; g.events.ballsBroken === 0 && performance.now() - t0 < 30_000; first = false) {
+      if (!first) await new Promise((r) => requestAnimationFrame(r));
       for (const h of g.ballHpLeft()) {
         const f = h / g.ballHp;
         seen.add(f > 0.75 ? 0 : f >= 0.5 ? 1 : f > 0.25 ? 2 : 3);
@@ -286,7 +298,7 @@ test('balls wear through 4 stages and break; a run with no upgrades fails "Out o
   const g = await game(page);
   expect(g.tier).toBe(20);
   expect(g.stats.runsFailed).toBe(before.stats.runsFailed + 1);
-  expect(g.bank).toBeGreaterThan(0);
+  expect(g.run.earned).toBeGreaterThan(0);
   await expect(page.locator('#summary-title')).toHaveText('Out of balls');
   await expect(page.locator('#btn-summary-next')).toHaveText('Try again');
   await page.screenshot({ path: `${SHOTS}/summary-fail-out-of-balls.png` });
@@ -363,14 +375,14 @@ test('one-time hints on tier 1: "Balls wear out with every bounce", then "Break 
   await expect(page.locator('#hint')).toBeHidden();
 });
 
-test('+100T during the summary updates the bank shown at once (edge case)', async ({ page }) => {
+test('+100T during the summary updates the coins shown at once (edge case)', async ({ page }) => {
   await open(page, '?seed=1&nosave=1&tier=1');
   await endRun(page);
   await page.locator('#btn-test-coins').tap();
   await frames(page, 2);
-  expect((await game(page)).bank).toBe(1e14);
-  await expect(page.locator('#summary-bank')).toHaveText('Bank 100T');
+  expect((await game(page)).coins).toBe(1e14);
+  await expect(page.locator('#summary-balance')).toHaveText('Coins 100T');
   await page.locator('#btn-summary-upgrade').tap();
-  await expect(page.locator('#tree-bank')).toHaveText('Bank 100T');
+  await expect(page.locator('#tree-coins')).toHaveText('Coins 100T');
   await page.screenshot({ path: `${SHOTS}/tree-between-runs.png` });
 });

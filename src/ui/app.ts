@@ -212,7 +212,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   });
   // TEMPORARY test button; see src/ui/testCoins.ts.
   const testBtn = addTestCoinsButton(uiRoot, () => {
-    g.addBank(TEST_COINS_AMOUNT);
+    game.addCoins(TEST_COINS_AMOUNT); // the one coin balance (phase 2d)
     autosave.request();
   });
   const summary = new SummaryScreen(uiRoot, {
@@ -532,7 +532,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
 
   let outcome = 'missing';
   if (!params.nosave) outcome = await loadGame(store, game);
-  let intro = outcome !== 'ok';
+  // Phase 2d §7: every first load shows the whole picture for 1 s, then zooms in (also mid-run).
+  let intro = outcome !== 'ok' || g.runPhase !== 'summary';
   if (params.bomb && game.tree[NODE_BOMB_UNLOCK] === 0) {
     game.tree[NODE_BOMB_UNLOCK] = 1;
     game.refreshDerived();
@@ -543,12 +544,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     intro = true;
   }
   if (!params.wear) game.setWear(false);
-  if (params.bank !== null) game.bank = params.bank;
+  // ?bank=N and ?coins=N both set the one coin balance (phase 2d §1; coins wins if both are given).
+  if (params.bank !== null) game.coins = params.bank;
   if (params.balls !== null && g.runPhase === 'playing') {
     const heavy = g.ballsAlive.heavy;
     game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
   }
-  if (params.coins !== null) game.wallet = params.coins;
+  if (params.coins !== null) game.coins = params.coins;
   overlays.setSound(game.settings.sound);
   sound.setEnabled(game.settings.sound);
   hud.invalidate();
@@ -560,7 +562,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     played.mapId = lastRun.mapId;
     played.pixelsTotal = total;
     played.pixelsLeft = total - Math.round((Math.min(100, Math.max(0, lastRun.endProgress)) / 100) * total);
-    summarySrc = summaryFromLastRun(lastRun, () => game.bank, () => game.anyNodeAffordable());
+    summarySrc = summaryFromLastRun(lastRun, () => g.coins, () => game.anyNodeAffordable());
     summaryValid = true;
   } else if (g.runPhase === 'summary') {
     played.tier = playedTierFallback(g);
@@ -648,13 +650,21 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (running && screen === 'game' && hold.due(t0)) summonAttempt();
 
     if (running) {
-      const steps = clock.advance(dt, debug.speed);
+      // Auto speed-up (phase 2d §4): ×3 after 60 s of a run, ×5 after 120 s, on top of the debug speed.
+      const auto = g.autoSpeed;
+      const steps = clock.advance(dt, debug.speed * auto);
       for (let i = 0; i < steps; i++) {
         if (debug.autoplay && g.runPhase !== 'summary') {
           if (botCounter % BOT_TAP_EVERY === 0) botTurn(game, botAction);
           botCounter++;
         }
         game.step();
+        // The auto speed changed (×3 starts, or a banner began at 1×): the rest of this frame's steps were
+        // counted at the old speed, so drop them (at most one frame).
+        if (g.autoSpeed !== auto) {
+          clock.reset();
+          break;
+        }
       }
     }
     checkPhase();
@@ -675,7 +685,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     camera.setOpen(b.openMinCol, b.openMaxCol, b.openMinRow, b.openMaxRow);
     camera.update(Math.min(dt, 0.25));
 
-    renderer.render(clock.alpha);
+    renderer.render(clock.alpha, t0 / 1000);
     // Between runs the HUD keeps showing how the run ended (the tier has already moved on after a win).
     if (screen === 'tree') treeScreen.update();
     else if (screen === 'summary') summary.update(summarySrc);
@@ -685,6 +695,10 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     api.lastSummonResult = lastSummonResult;
     api.messageText = messages.latestText;
     syncDebugApi(api, g, stats, camera, sound);
+    const pops = renderer.pops;
+    api.coinPops.count = pops.count;
+    api.coinPops.spawned = pops.spawned;
+    api.coinPops.skipped = pops.skipped;
     stats.record(now, performance.now() - t0);
   };
 

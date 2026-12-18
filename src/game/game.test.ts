@@ -88,7 +88,7 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
     const [b] = g.ballsSnapshot();
     expect(b!.x).toBe(g.board.startX);
     expect(b!.y).toBe(g.board.startY);
-    expect(b!.hp).toBe(g.derived.ballHp);
+    expect(b!.hp).toBe(g.newBallHp); // tier 0: TUTORIAL_BALL_HP
     expect(screenAngleDeg(b!.vx, b!.vy)).toBeCloseTo(g.lastSummonAngleDeg, 9);
     const prices: number[] = [];
     g.wallet = 1000;
@@ -96,8 +96,9 @@ describe('summoning in a run (criteria 7, 8, 12)', () => {
       prices.push(g.nextPrice('basic')!);
       expect(g.summon()).toBe('bought');
     }
-    expect(prices).toEqual([3, 4, 5, 6, 8]);
-    expect(g.wallet).toBe(1000 - 26);
+    const want = [0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1));
+    expect(prices).toEqual(want);
+    expect(g.wallet).toBe(1000 - want.reduce((a, b) => a + b, 0));
     expect(g.run.boughtBasic).toBe(5);
   });
 
@@ -259,7 +260,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.runPhase).toBe('won-banner');
   });
 
-  it('win: bonus 0.5 × budget × mult once, banner 2.5 s, then bank + earned, tier + 1, best 0, summary; Next tier starts T + 1', () => {
+  it('win: bonus 0.5 × budget × mult once, banner 2.5 s, coins + earned at once, tier + 1, best 0, summary; Next tier starts T + 1 with coins kept', () => {
     const g = fresh();
     g.setTier(4);
     expect(g.board.totalMaxHp).toBeCloseTo(budget(4), 6);
@@ -287,7 +288,7 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.events.runEnds).toBe(1);
     g.startRun();
     expect(g.tier).toBe(5);
-    expect(g.wallet).toBe(0);
+    expect(g.coins).toBeCloseTo(earned, 6); // phase 2d: coins persist across runs
     expect(g.pixelsLeft).toBe(g.pixelsTotal);
     expect(g.runPhase).toBe('playing');
   });
@@ -303,14 +304,15 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect(g.run.earned - before).toBeGreaterThan(g.run.clearBonus);
   });
 
-  it('summons during the win banner still work (balls keep bouncing)', () => {
+  it('summons during the win banner are locked (coins are kept for the tree)', () => {
     const g = makeGame(10, 10, 5, 5, [[1, 1]], 1);
     g.setTier(1);
     g.summon();
     for (let i = 0; i < g.board.hp.length; i++) if (g.board.hp[i]! > 0) g.hitCell(i, 1e12);
     expect(g.runPhase).toBe('won-banner');
-    g.wallet = 1e6;
-    expect(g.summon()).toBe('bought');
+    g.coins = 1e6;
+    expect(g.summon()).toBe('locked');
+    expect(g.coins).toBe(1e6);
   });
 
   it('records hit flash time and dirty cells for the renderer', () => {
@@ -363,6 +365,6 @@ describe('progress, collapse, win (criterion 15)', () => {
     expect([0, 1, 2].map((l) => nodeCostAt(NODE_POWER, l))).toEqual([0, 1, 2].map((l) => Math.max(1, Math.round(d.base * d.growth ** l))));
     expect(freeBallsAt(0)).toBe(1);
     expect(nodeDef(NODE_BULK).max).toBe(15);
-    expect(nodeDef(NODE_HEAVY_UNLOCK).parentLevel).toBe(5);
+    expect(nodeDef(NODE_HEAVY_UNLOCK).parent).toBe('power');
   });
 });

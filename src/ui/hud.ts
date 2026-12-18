@@ -17,7 +17,7 @@ export interface HudHandlers {
 }
 
 /** What the HUD reads from the game: the phase 2c run API plus existing Game members. */
-export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'wallet' | 'run' | 'ballsAlive'> {
+export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | 'coins' | 'autoSpeed' | 'run' | 'ballsAlive'> {
   readonly progress: number;
   readonly selected: BallClass;
   readonly heavyUnlocked: boolean;
@@ -25,6 +25,15 @@ export interface HudView extends Pick<RunView, 'runPhase' | 'tier' | 'mapId' | '
   readonly bombState: BombState;
   readonly bomb: { readonly cooldown: number; readonly cooldownTotal: number };
   nextPrice(cls: BallClass): number | null;
+}
+
+/**
+ * The HUD progress text with line breaks allowed only after the " - " separators
+ * ("37% · Level 14 -" / "Skull - Tier 1"), so a wrapped name never splits a word
+ * group or starts a line with a dash. Allocates: call only when the text changed.
+ */
+export function wrapFriendly(text: string): string {
+  return text.replace(/ /g, '\u00a0').replace(/\u00a0-\u00a0/g, '\u00a0- ');
 }
 
 /** Position of the progress bar marker (the collapse point, 90%), in %. */
@@ -62,7 +71,7 @@ interface Chip {
 }
 
 /**
- * HTML HUD over the canvas during a run: top bar (wallet, progress with the
+ * HTML HUD over the canvas during a run: top bar (coins, progress with the ×3/×5 auto speed badge with the
  * 90% marker, pause), bottom bar (living-ball chips, Summon, Bomb), the hint
  * above Summon, "Last bomb!", and the win / fail banner. Positioned from the computed layout; updated every frame but only
  * touches the DOM when a shown value changes.
@@ -75,6 +84,7 @@ export class Hud {
   private readonly progress: HTMLElement;
   private readonly progressFill: HTMLElement;
   private readonly progressText: HTMLElement;
+  private readonly speedBadge: HTMLElement;
   private readonly pause: HTMLButtonElement;
   private readonly chips: Chip[];
   private readonly hint: HTMLElement;
@@ -94,6 +104,9 @@ export class Hud {
   private layoutRef: GameLayout | null = null;
 
   private lastCoins = -1;
+  private lastSpeed = -1;
+  /** The progress text needs two lines at the current width (re-measured on text or layout change). */
+  private progressTwoLine = false;
   private lastProgress = '';
   private lastPct = -1;
   private lastBonus = -1;
@@ -126,8 +139,12 @@ export class Hud {
     this.coinsText = el('span', 'coins-text', this.coins, '0');
 
     this.progress = el('div', 'progress', root);
-    this.progressText = el('div', 'progress-text', this.progress);
+    const row = el('div', 'progress-row', this.progress);
+    this.progressText = el('div', 'progress-text', row);
     this.progressText.id = 'progress-text';
+    this.speedBadge = el('span', 'speed-badge', row);
+    this.speedBadge.id = 'speed-badge';
+    this.speedBadge.hidden = true;
     const track = el('div', 'progress-track', this.progress);
     this.progressFill = el('div', 'progress-fill', track);
     const mark = el('div', 'progress-mark', track);
@@ -212,6 +229,21 @@ export class Hud {
     place(this.banner, { x: p.x, y: p.y + p.h / 2 - 60, w: p.w, h: 120 });
     this.layoutRef = l;
     this.lastMessage = '';
+    this.fitProgressText();
+  }
+
+  /**
+   * One line when "37% · Level 1 - Gift - Tier 1" fits the progress area, else
+   * two smaller lines (phase 2d §5: must fit at 360 px). Measures the DOM, so it
+   * only runs when the text, the badge or the layout changed.
+   */
+  private fitProgressText(): void {
+    const t = this.progressText;
+    if (this.progressTwoLine) t.classList.remove('two-line');
+    const two = t.scrollWidth > t.clientWidth + 1;
+    this.progressTwoLine = two;
+    if (two) t.classList.add('two-line');
+    this.progress.classList.toggle('two-line', two);
   }
 
   /** Where the message for the given button goes. */
@@ -223,7 +255,7 @@ export class Hud {
 
   /** Per frame during a run. `hint` is the text above Summon ('' = none, see hints.ts). */
   update(game: HudView, camera: Camera, messages: TapMessages, hint: string): void {
-    const coins = Math.floor(game.wallet);
+    const coins = Math.floor(game.coins);
     if (coins !== this.lastCoins) {
       this.lastCoins = coins;
       setText(this.coinsText, formatNumber(coins));
@@ -237,9 +269,20 @@ export class Hud {
       const text = progressLabel(game.tier, game.mapId, game.progress);
       if (text !== this.lastProgress) {
         this.lastProgress = text;
-        setText(this.progressText, text);
+        setText(this.progressText, wrapFriendly(text));
+        this.fitProgressText();
       }
       this.progressFill.style.transform = `scaleX(${pct / 100})`;
+    }
+
+    // Auto speed-up badge "×3" / "×5" beside the progress text (phase 2d §4).
+    const speed = game.autoSpeed;
+    if (speed !== this.lastSpeed) {
+      this.lastSpeed = speed;
+      const on = speed > 1;
+      show(this.speedBadge, on);
+      if (on) setText(this.speedBadge, STR.speedBadge(speed));
+      this.fitProgressText();
     }
 
     for (const chip of this.chips) {
@@ -256,7 +299,7 @@ export class Hud {
         chip.lastPrice = price;
         setText(chip.price, priceLabel(price));
       }
-      const state = priceState(price, game.wallet);
+      const state = priceState(price, game.coins);
       if (state !== chip.lastState) {
         chip.lastState = state;
         chip.price.dataset.state = state;
@@ -313,7 +356,7 @@ export class Hud {
       this.lastSummonCls = game.selected;
       this.summonDot.classList.toggle('heavy', game.selected === 'heavy');
     }
-    const poor = price !== null && (price < 0 || price > game.wallet);
+    const poor = price !== null && (price < 0 || price > game.coins);
     if (poor !== this.lastPoor) {
       this.lastPoor = poor;
       this.summon.classList.toggle('poor', poor);
@@ -385,6 +428,8 @@ export class Hud {
   /** Forget cached values so the next update rewrites everything (after reset or load). */
   invalidate(): void {
     this.lastCoins = -1;
+    this.lastSpeed = -1;
+    this.lastProgress = '';
     this.lastPct = -1;
     this.lastTier = -1;
     this.lastMapId = '';

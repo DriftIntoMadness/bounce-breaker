@@ -11,9 +11,10 @@ describe('per-run ball prices (phase 2c criterion 7)', () => {
     }
   });
 
-  it('golden: 3, 4, 5, 6, 8 with no discount; 2 with Cheaper Balls 2', () => {
-    expect([0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1))).toEqual([3, 4, 5, 6, 8]);
-    expect(ballPrice(CLS_BASIC, 0, 0.9 ** 2)).toBe(2);
+  it('basic price = round(base × growth^bought × discount), min 1', () => {
+    const want = (k: number, m: number) => Math.max(1, Math.round(BASIC_BALL_BASE * BASIC_BALL_GROWTH ** k * m));
+    expect([0, 1, 2, 3, 4].map((k) => ballPrice(CLS_BASIC, k, 1))).toEqual([0, 1, 2, 3, 4].map((k) => want(k, 1)));
+    expect(ballPrice(CLS_BASIC, 0, 0.9 ** 2)).toBe(want(0, 0.9 ** 2));
   });
 
   it('heavy price = round(30 × 1.35^bought × discount)', () => {

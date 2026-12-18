@@ -11,12 +11,13 @@ import {
 
 /**
  * Tiers and maps (docs/specs/phase2c-runs-economy.md section 3). Tier 0 is the
- * tutorial; tier T ≥ 1 plays MAPS[((T − 1) div 2) mod 16], so maps loop.
+ * tutorial; tier T ≥ 1 plays MAPS[((T − 1) div TIERS_PER_MAP) mod 16], so maps loop.
+ * Display: "Level L - <map> - Tier t" with L = levelNumber(T), t = tierInLevel(T).
  */
 
 /**
  * Total HP of every map at tier T ≥ 1: TIER_HP_BASE × GROWTH^(min(T, 30) − 1)
- * × LATE_GROWTH^max(0, T − 30) × (MAP_FINAL_TIER_HP_MULT on even tiers).
+ * × LATE_GROWTH^max(0, T − 30) × (MAP_FINAL_TIER_HP_MULT on each map's last tier, T % TIERS_PER_MAP == 0).
  * Tier 0 has no budget (pixels keep their base HP): returns 0.
  */
 export function budget(tier: number): number {
@@ -45,4 +46,16 @@ export function mapIdForTier(tier: number, has: (id: string) => boolean = () => 
     if (has(id)) return id;
   }
   return MAPS[0]!;
+}
+
+/** Display level of tier T: floor((T − 1) / TIERS_PER_MAP) + 1, keeps counting after the maps loop; 0 for the tutorial. */
+export function levelNumber(tier: number): number {
+  if (tier < 1) return 0;
+  return Math.floor((tier - 1) / TIERS_PER_MAP) + 1;
+}
+
+/** Tier within its level, 1..TIERS_PER_MAP; 0 for the tutorial. */
+export function tierInLevel(tier: number): number {
+  if (tier < 1) return 0;
+  return ((tier - 1) % TIERS_PER_MAP) + 1;
 }

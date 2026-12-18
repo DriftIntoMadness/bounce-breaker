@@ -8,11 +8,13 @@ Changed 2026-12-17 after the owner's phase 2 playtest (phase 2b): each level sta
 
 Changed 2026-12-17 after the owner's phase 2b playtest (phase 2c): progress was too steep and too slow and nothing could fail. The game is now a series of **runs**: every run starts at 0 coins, balls wear out with every bounce, a run fails when you are out of balls and coins, and all coins earned go to a bank that pays for the permanent skill tree between runs. One global tier number climbs through 16 maps (2 tiers each), then the maps loop.
 
+Changed 2026-12-18 after the owner's run-loop playtest (phase 2d, `docs/specs/phase2d-feedback.md`): **one coin balance** that is never reset (it pays for balls and the tree; money you don't spend stays), the tutorial ball wears out fast to teach wear, "+X" coin pop-ups on broken pixels, auto speed-up ×3 after 60 s and ×5 after 120 s of a run, 3 tiers per map named "Level L - Map - Tier t", Bomb recharge 20 s → 5 s, and a full economy retune (below).
+
 ## Core idea
 
-A pixel-art picture is a grid of square "pixels" (cells) inside a frame. One empty cell near the middle is the start cell. **The Summon button buys a ball** with run coins. The ball shoots out of the start cell toward the part of the picture with the most pixels left and bounces: straight lines, constant speed, mirror bounces off the frame and off pixels. Each hit damages a pixel; broken pixels pay coins and open space, so the balls carve the picture apart from the middle outward. **Every bounce wears the ball down; after 60 bounces (more with upgrades) it breaks.** The camera starts zoomed in on the start cell and zooms out as the hole grows; you can pinch out to see the whole picture.
+A pixel-art picture is a grid of square "pixels" (cells) inside a frame. One empty cell near the middle is the start cell. **The Summon button buys a ball** with coins. The ball shoots out of the start cell toward the part of the picture with the most pixels left and bounces: straight lines, constant speed, mirror bounces off the frame and off pixels. Each hit damages a pixel; broken pixels pay coins and open space, so the balls carve the picture apart from the middle outward. **Every bounce wears the ball down; after 60 bounces (more with upgrades) it breaks.** The camera starts zoomed in on the start cell and zooms out as the hole grows; you can pinch out to see the whole picture.
 
-The loop is a series of **runs**. A run = one attempt at the current tier: 0 coins, one free ball, full picture. Balls earn the coins that buy more balls (each costs more than the last within the run). Break 90% of the picture and the rest crumbles: you win and the next tier unlocks. Run out of balls with too few coins for the next one and the run fails. Win or lose, every coin earned in the run goes to your **bank**, and between runs you spend the bank on the permanent **skill tree** (Power, Toughness, Coin Value, Cheaper Balls, Bomb, Heavy, …), so the next run's balls are stronger. The first ~25 tiers are almost always won in one run; it gets harder toward tier 30, and after 30 each tier needs a few runs and upgrades.
+The loop is a series of **runs**. A run = one attempt at the current tier: one free ball, full picture, ball prices back to the start of their curve. You have **one coin balance** that carries over between runs: balls earn coins, coins buy more balls (each costs more than the last within the run) and, between runs, upgrades on the permanent **skill tree** (Power, Toughness, Coin Value, Cheaper Balls, Bomb, Heavy, …). Every coin you don't spend stays. Break 90% of the picture and the rest crumbles: you win and the next tier unlocks. Run out of balls with too few coins for the next one and the run fails. After 60 s of a run everything plays 3× faster, after 120 s 5× faster, so no run drags. Measured with the sim bot (phase 2d tuning): tiers 1–26 are won in one run, the first failures come at tiers 26–30, and after 30 each tier needs many runs and upgrades (see Pacing targets for the gap to the owner's wish of first failures at 12–13).
 
 ## Physics ("literal corner physics")
 
@@ -46,11 +48,11 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 
 ## Tiers and maps
 
-- **Tier** is one global number: tier 0 = the heart tutorial (`p0`), then tiers 1, 2, 3, … Each map owns 2 consecutive tiers: Gift = tiers 1–2, Flower 3–4, Panda 5–6, Car 7–8, Picture 9–10, Snowglobe 11–12, Monitor 13–14, Strawberry 15–16, Duck 17–18, Dinosaur 19–20, Sunflower 21–22, Burger & fries 23–24, Mouth 25–26, Skull 27–28, Penguin 29–30, Guitar 31–32. After tier 32 the maps loop (tier 33 = Gift again) with ever higher HP. The potion is no longer played.
+- **Tier** is one global number: tier 0 = the heart tutorial (`p0`), then tiers 1, 2, 3, … Each map owns 3 consecutive tiers and is one **Level**: Level 1 = Gift (tiers 1–3), Level 2 = Flower (4–6), then Panda, Car, Picture, Snowglobe, Monitor, Strawberry, Duck, Dinosaur, Sunflower, Burger & fries, Mouth, Skull, Penguin, Guitar (Level 16 = tiers 46–48). Shown as "Level 1 - Gift - Tier 2" (tutorial: "Tutorial"). After tier 48 the maps loop and the Level number keeps counting (Level 17 - Gift - Tier 1) with ever higher HP. The potion is no longer played.
 - You always play your highest unlocked tier; there is no map choice (a failed run on your tier always pays at least as well as replaying an easier one).
-- **Tier HP**: every map gets the same total HP at the same tier, so difficulty does not depend on how big the art is. Total HP = 900 × 1.37^(T−1) up to tier 30, ×1.33 per tier after 30, and each map's second (even) tier has ×1.2 HP. So every map is an easy tier followed by a tougher one. Each pixel gets a share in proportion to its palette HP. Tier 0 uses plain palette HP. HP is never shown.
-- The tutorial (tier 0) cannot be lost: balls do not wear there. It is cleared in under a minute and pays a big first bonus (bank about 640 coins) for the first tree upgrades.
-- HUD: "37% · Flower · Tier 4" (tutorial: "37% · Tutorial"), with a marker at 90% on the progress bar (the collapse point).
+- **Tier HP**: every map gets the same total HP at the same tier, so difficulty does not depend on how big the art is. Total HP = 200 × 2.0^(T−1) up to tier 12, then ×1.75 per tier, and each map's third tier (T divisible by 3) has ×1.1 HP. Tiers above 1000 are clamped (keeps HP a finite number). Each pixel gets a share in proportion to its palette HP. Tier 0 uses plain palette HP. HP is never shown.
+- The tutorial (tier 0) cannot be lost: its balls wear out after only 12 bounces (the lesson), and when you would be out of balls and coins you get a free ball. It is cleared in about 10 s by the bot (45 s with the free ball only) and pays a big first bonus (about 500 coins left after its balls) for the first tree upgrades.
+- HUD: "37% · Level 2 - Flower - Tier 1" (tutorial: "37% · Tutorial"), with a marker at 90% on the progress bar (the collapse point).
 
 ## Pictures
 
@@ -62,9 +64,9 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 
 ## Balls
 
-- **Buying**: the big **Summon** button buys one ball of the selected class with run coins; holding it repeats (after 0.4 s, every 0.15 s). The ball spawns at the centre of the start cell. Every run starts with 1 free basic ball (more with Extra Ball).
+- **Buying**: the big **Summon** button buys one ball of the selected class with coins; holding it repeats (after 0.4 s, every 0.15 s). The ball spawns at the centre of the start cell. Every run starts with 1 free basic ball (more with Extra Ball).
 - **Summon direction**: toward where most of the unbroken picture is. The area around the start cell is split into 16 direction sectors; summons cycle through the (up to 3) fullest sectors, each with a small golden-ratio offset, then the 10° clamp. Deterministic, no randomness.
-- **Price** (per run): the k-th paid basic ball of a run costs 3 × 1.28^(k−1) coins (× Cheaper Balls discount); Heavy has its own curve. Prices reset every run.
+- **Price** (per run): the k-th paid basic ball of a run costs 3 × 1.35^(k−1) coins (× Cheaper Balls discount); Heavy: 30 × 1.35^k. Prices reset every run, the coins do not.
 - **Wear (ball HP)**: every bounce costs 1 ball HP: off the frame or off pixels (a contact counts once however many cells it hits; a Heavy plowing through a pixel also counts). Ball HP = 60 bounces, +5% per Toughness level (max 90). At 0 the ball breaks (shrinking ring, crack sound). Balls look more worn in 4 stages (darker, then a red rim at 25% or less). Why every bounce: it is the simplest rule to see, and a ball bouncing in empty space would otherwise keep a lost run alive forever.
 - **Can't afford**: Summon shows "Need <price>" above the button.
 - **Maximum**: 300 living balls, for performance on phones.
@@ -75,7 +77,7 @@ When the balls must be placed again (a run in progress is loaded), every ball mo
 | Class | Idea | Phase |
 |---|---|---|
 | Basic | White ball. Power damage, normal speed. | 2 (first build) |
-| Heavy | Bigger, darker, 25% slower, 2× damage. **Plows through**: if its hit breaks the pixel, it keeps going straight instead of bouncing. Carves long straight tunnels. | 2 (first build) |
+| Heavy | Bigger, darker, 25% slower, 1.5× damage. **Plows through**: if its hit breaks the pixel, it keeps going straight instead of bouncing. Carves long straight tunnels. | 2 (first build) |
 | Explosive | Every hit also deals 50% damage to the 8 neighbouring pixels. (The owner's "explosive dot" became the Bomb skill below instead; this ball class may never be needed.) | later, maybe |
 | Bouncy | Small and fast (1.6× speed). Each frame bounce stores +1 damage charge (up to 10); the next pixel hit spends all charges. Rewards open, late-picture space. | later |
 | Splitter | 10% chance on a break to spawn a mini-ball that lives 5 seconds (does not count toward the max). Chain reactions. | later |
@@ -88,14 +90,14 @@ Why Heavy first: one small rule (skip the bounce when the hit breaks the pixel),
 
 - Unlocked on the tree (Bomb node, after Power 1). A **Bomb** button appears next to Summon. It is not a ball: it costs nothing per use, never wears out and does not count toward the 300 maximum.
 - Tap it when ready: one orange explosive dot flies from the start cell in the Summon direction. It bounces off the frame like a ball, and on its first contact with any pixel it explodes: every pixel whose centre is within the blast radius (1.6 cells at first) takes bomb damage (basic damage × 5, more with Blast Power), coins as normal. The dot is then gone for good.
-- The button then recharges: 25 s of game time at first (shown as a fill bar and seconds left). One bomb at a time. A bomb that touches no pixel within 8 s fizzles and the recharge starts.
-- Upgrades: Blast Power (+25% bomb damage), Blast Radius (+0.4 cells, up to 3.6), Recharge (×0.9 cooldown).
+- The button then recharges: 20 s of game time at first, down to 5 s at Recharge max (linear), (shown as a fill bar and seconds left). One bomb at a time. A bomb that touches no pixel within 8 s fizzles and the recharge starts.
+- Upgrades: Blast Power (+25% bomb damage), Blast Radius (+0.4 cells, up to 3.6), Recharge (20 s → 5 s over its 8 levels).
 - The Bomb is ready at the start of every run. It is also a last chance: if you run out of balls and coins while the Bomb is ready, you get 5 seconds to launch it ("Last bomb!"); its coins may buy another ball.
-- Why: an active "press it when ready" moment between summons, a big visible chunk blown out of the picture (a wow every 25 s), and something to come back to on a short session. It is usually one of the first purchases after the tutorial.
+- Why: an active "press it when ready" moment between summons, a big visible chunk blown out of the picture (a wow every 20 s, every 5 s late), and something to come back to on a short session. It is usually one of the first purchases after the tutorial.
 
 ## Skill tree
 
-All upgrades live on one permanent tree, paid from the **bank**. It is open only **between runs** (from the run summary's Upgrade button); its Play button starts the next run.
+All upgrades live on one permanent tree, paid from your **coins**. It is open only **between runs** (from the run summary's Upgrade button); its Play button starts the next run.
 
 - **Nodes**: each node has a level (0 = not bought), a maximum level (1 for unlocks), a base cost and a growth. The cost of the next level = base × growth^(current level), rounded.
 - **Prerequisites**: a node can be bought once its parent node has the required level. Locked nodes are visible but greyed out, with the requirement shown.
@@ -107,20 +109,20 @@ Starting values (phase 2c spec; tuned in `src/config/balance.ts`):
 | Node | Effect per level | Base cost | Growth | Max level | Needs |
 |---|---|---|---|---|---|
 | Ball (root) | – | owned | – | – | – |
-| Power | damage ×1.18 | 200 | 1.5 | 200 | Ball |
-| Toughness | ball HP +5% (+3 bounces) | 100 | 2.4 | 10 | Ball |
-| Speed | ball speed +10% | 125 | 2.1 | 10 | Ball |
+| Power | damage ×1.18 | 200 | 1.35 | 200 | Ball |
+| Toughness | ball HP +5% (+3 bounces) | 100 | 3.5 | 10 | Ball |
+| Speed | ball speed +10% | 125 | 3.2 | 10 | Ball |
 | Coin Value | coins ×1.08 | 150 | 1.8 | 200 | Ball |
 | Cheaper Balls | ball prices ×0.9 | 200 | 2.5 | 15 | Coin Value 1 |
-| Extra Ball | +1 free ball per run | 750 | 4 | 4 | Cheaper Balls 1 |
+| Extra Ball | +1 free ball per run | 750 | 8 | 4 | Cheaper Balls 1 |
 | Bomb | unlocks the Bomb | 300 | – | 1 | Power 1 |
 | Blast Power | bomb damage +25% | 400 | 2.2 | 20 | Bomb |
-| Blast Radius | blast radius +0.4 cells | 1,500 | 2.6 | 5 | Blast Power 1 |
-| Recharge | bomb recharge ×0.9 | 1,000 | 2.8 | 8 | Bomb |
-| Heavy Balls | unlocks the Heavy class | 6,000 | – | 1 | Power 5 |
-| Heavy Impact | Heavy damage +10% | 3,000 | 1.6 | 100 | Heavy Balls |
+| Blast Radius | blast radius +0.4 cells | 1,500 | 5 | 5 | Blast Power 1 |
+| Recharge | bomb recharge 20 s → 5 s (linear) | 1,000 | 4 | 8 | Bomb |
+| Heavy Balls | unlocks the Heavy class | 800 | – | 1 | Power 3 |
+| Heavy Impact | Heavy damage +10% | 3,000 | 1.6 | 20 | Heavy Balls |
 
-Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.5) keep the next upgrade close after almost every run. Toughness, Speed and the discounts are capped so balls never live long enough to make runs drag.
+Why multiplicative Power and Coin Value: tier HP grows exponentially, so the upgrades that carry you must too; many small, cheap steps (+18% damage for a cost ×1.35) keep the next upgrade close after almost every run. Toughness, Speed, Extra Ball, Blast Radius, Recharge and Heavy Impact are capped and get steep (growth 3.2–8) so their boosts are spread over tiers 1–30; when they run out around tier 30, the tree's growth drops below the tier HP growth and the walls begin. Heavy Balls comes early (about tier 3–4) so tiers 4–6 have no pre-Heavy hump.
 
 Full intended tree for later phases (names are placeholders for the writer):
 
@@ -131,18 +133,19 @@ Full intended tree for later phases (names are placeholders for the writer):
 
 Rule for future classes: every class gets one unlock node and 1–3 nodes that make only that class stronger, and the unlock is placed deep enough that it arrives roughly every 10–20 minutes of play.
 
-## Coins, bank and runs
+## Coins and runs
 
-- A hit removes min(damage, HP left) from the pixel. You get 1 coin per HP removed (no coins for overkill), plus a break bonus equal to the pixel's max HP when it breaks. Everything is multiplied by the Coin Value multiplier. Bomb and collapse damage pay the same way.
-- **Two pots**: the **wallet** (run coins) starts every run at 0 and pays for balls. Every coin earned also counts toward the run's **earnings**, and at the end of the run (win or fail) all earnings go to the **bank**. Spending on balls never reduces what you bank. The bank pays only for the tree.
+- A hit removes min(damage, HP left) from the pixel. You get 1 coin per HP removed (no coins for overkill), plus a break bonus equal to the pixel's max HP when it breaks. Everything is multiplied by the Coin Value multiplier. Bomb and collapse damage pay the same way. Each pixel broken by a ball or the Bomb shows a gold "+X" pop-up with the coins it paid in total.
+- **One balance** (phase 2d): `coins` is saved and never reset by a run start, a win or a fail (only Reset progress). Coins earned go in at once; balls and tree nodes are paid from it. Money you don't spend stays.
 - **Win**: when the last pixel breaks, a clear bonus of 0.5 × the tier's total HP × Coin Value is paid (tutorial: 4.5 ×), the banner "Tier T cleared!" shows for 2.5 s, then the run summary; the next tier unlocks.
-- **Fail**: the run fails when no ball is alive, no free ball is left, the wallet cannot pay for the next ball, and no bomb is flying (if the Bomb is ready you first get 5 s to launch it). Never during collapse or a clear banner. Banner "Out of balls!" for 1.5 s, then the run summary. The tier stays.
-- **End run**: in the pause menu (with a confirmation), ends the run as a fail; earnings are banked.
-- **Run summary**: map and tier, "Broken a / b (p%)", your best % on this tier (on a fail), coins earned, bank, and two buttons: Upgrade (tree) and Next tier / Try again.
+- **Fail**: the run fails when no ball is alive, no free ball is left, your coins cannot pay for the next ball, and no bomb is flying (if the Bomb is ready you first get 5 s to launch it). Never during collapse or a clear banner. Banner "Out of balls!" for 1.5 s, then the run summary. The tier stays. The tutorial cannot fail (free ball instead).
+- **Auto speed-up**: 60 real seconds after the run's first ball the game runs 3× faster, after 120 s 5× (HUD badge "×3"/"×5"); back to 1× at the next run.
+- **End run**: in the pause menu (with a confirmation), ends the run as a fail; coins are kept.
+- **Run summary**: "Level L - Map - Tier t", "Broken a / b (p%)", your best % on this tier (on a fail), coins earned this run, coins, and two buttons: Upgrade (tree) and Next tier / Try again.
 - Collapse: once 10% or fewer of a picture's pixels are left, every remaining pixel loses 25% of its max HP per second (paying coins as normal) and blinks. So breaking 90% always wins. This is not a physics change.
 - Costs grow exponentially. Numbers show with short suffixes once they get big (12.3K, 4.56M, 7.89B, 1.23T, then 1.23e15).
 - No offline earnings: the game simply stops while closed and continues where it was (a run in progress is saved).
-- Temporary "+100T (test)" button at the top adds 100 trillion coins to the bank (removed before release).
+- Temporary "+100T (test)" button at the top adds 100 trillion coins (removed before release).
 
 ## Special pixels (phase 4)
 
@@ -154,22 +157,24 @@ They are marked in an optional `specials` layer of the picture data (format in t
 
 ## Pacing targets (`npm run sim` must verify these)
 
-`npm run sim` plays the real game logic headless for seeds 1 to 5 from a fresh save, until 150 game minutes or tier 41. **Run bot**, every 0.5 s of game time: launch the Bomb if ready; then summon while affordable (free balls first, the class with the cheaper next price, at most 10 per tick). **Tree bot**, after every run: buy the cheapest available node until nothing is affordable, then Next tier / Try again. Game time counts runs including banners, plus 4 s per run for the summary and tree. A **lazy** scenario plays the tutorial with only the free ball.
+`npm run sim` plays the real game logic headless for seeds 1 to 5 from a fresh save, until 150 real minutes or tier 41. All times are **real** time: each game step counts 1/autoSpeed (the ×3/×5 speed-up), plus 4 s per run for the summary and tree.
+
+**Run bot** (phase 2d, `src/game/bot.ts`), every 0.5 s of game time, like a sensible player who saves for upgrades: launch the Bomb if ready; then summon (free balls first, the class with the cheaper next price, at most 10 per tick) only while a ball is "worth it": its price ≤ 2 × the coins one ball life earned so far this run (else last run's), or ≤ 5% of the coins at run start. No buying during the collapse or the win banner. Out of balls: buy a not-worth-it ball only from 50% progress and only if it costs ≤ half the coins; otherwise End run and keep the coins. **Tree bot**, after every run: buy the cheapest available node until nothing is affordable, then Next tier / Try again. A **lazy** scenario plays the tutorial tapping Summon only when no ball is alive.
 
 | # | Target |
 |---|---|
-| P1 | Tutorial (tier 0) cleared by the bot within 45 s; lazy tutorial (free ball only) within 2:00 |
+| P1 | Tutorial (tier 0) cleared by the bot within 60 s; lazy tutorial within 90 s |
 | P2 | Gift tier 1 is won on the first try in every seed, in 60–180 s |
-| P3 | Tiers 1–20: at most 1.2 runs per tier on average; every run 20–240 s |
-| P4 | First failed run between tier 18 and tier 30 |
-| P5 | Tier 30's first run starts between 45 and 90 game minutes; tiers 21–30 average 1.1–2.0 runs per tier |
-| P6 | Tiers 31–40 average at least 2.5 runs per tier, and every seed reaches tier 33 within 150 minutes (hard, but never a wall) |
-| P7 | No run outside the tutorial shorter than 20 s; at least 90% of all runs at most 300 s |
+| P3 | Tiers 1–10: at most 1.2 runs per tier on average; every run 20–240 s |
+| P4 | First failed run between tier 11 and tier 14 (owner: "real failures around 12–13") |
+| P5 | Tier 30's first run starts between 45 and 75 real minutes; tiers 13–30 average 1.2–2.0 runs per tier (steady, not exponential) |
+| P6 | Tiers 31–40 average at least 2.5 runs per tier, and every seed reaches tier 33 within 150 minutes |
+| P7 | No run outside the tutorial shorter than 20 s; at least 85% of runs 30–180 s and 95% at most 300 s |
 | P8 | At least 75% of failed runs are followed by at least one tree purchase; never 4 failed runs in a row without one |
 
-Prototype check (designer's simplified model, 2026-12-17, with the phase 2c numbers; no Heavy): tutorial 8–10 s, lazy 71–101 s; Gift tier 1 won first try (118–160 s); tiers 1–20 1.0 runs per tier, 21–30 1.1–1.4, 31–40 about 3–5; tier 30 at 54–60 min; first fail at tier 26–30; median run about 85 s; 11 of 13 failed runs followed by a purchase. To be confirmed with the real sim after the build.
+Real sim (2026-12-18, phase 2d tuning): tutorial 0:08–0:11, lazy 0:44; tier 1 won first try in 66–72 s; tiers 1–26 one run each (runs 63–150 s); first fail at tier 27 in every seed; tier 30 at 64–66 min; tiers 13–30 1.6 runs per tier (all of it from tiers 26–30); tiers 31–40 11–15 runs per tier, tier 33 at 109–118 min; runs min 63 / median 78 / max 305 s, 90% in 30–180 s; 100% of runs reach ×3, 13% reach ×5; balls take about a third of all coins earned. P1, P2, P3, P5, P6, P7 pass; **P4 fails (first fail 27, not 11–14) and P8 fails (about 40% of failed runs are followed by a purchase)**.
 
-Real sim (2026-12-17, after retune): tutorial 0:07, lazy 0:40; tier 1 won first try in 82 s; tiers 1–20 1.00 runs per tier (runs 33–92 s); first fail at tier 26; tiers 21–30 1.70 runs per tier; tier 30 at 55 min; tiers 31–40 4.8 runs per tier, tier 33 at 100 min; median run 71 s; 21 of 27 failed runs followed by a purchase. All P1–P8 pass.
+Why P4 cannot be met by numbers alone: with one balance, ball prices reset every run while income grows with tier HP, so a player can afford about 2 more balls per tier on top of the tree; together with cheap Power this keeps the player far ahead in the middle tiers, and difficulty shows up as longer runs (squeezed by the speed-up) instead of failures until the capped nodes run out near tier 27–30, after which failures escalate within a few tiers. Proposed logic levers (lead's call): ball prices that scale with the tier (e.g. × budget(T) / budget(1)), and/or a clear "boss" tier every few tiers.
 
 A 5-minute bus session should contain: 2–4 runs, each one a picture blowing apart (bomb blasts, the 90% collapse), at least one tree upgrade, and either a new tier or a near miss ("Best: 88%") with the upgrade that fixes it already affordable.
 

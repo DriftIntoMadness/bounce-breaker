@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { BREAK_BONUS_MULT, COINS_PER_DAMAGE, MAX_BALLS, STEP_HZ, TUTORIAL_CLEAR_BONUS_FRACTION } from '../config/balance';
+import {
+  BOMB_COOLDOWN_MIN_S,
+  BOMB_COOLDOWN_S,
+  BREAK_BONUS_MULT,
+  COINS_PER_DAMAGE,
+  MAX_BALLS,
+  STEP_HZ,
+  TREE_NODES,
+  TUTORIAL_CLEAR_BONUS_FRACTION,
+} from '../config/balance';
 import { Bomb, explode, type BombSink } from './bomb';
 import { makeDirection, summonDirection, type Direction } from './direction';
 import { Game } from './game';
 import { loadPicture } from './picture';
 import { makeGame, makePictureDef } from './testing';
-import { NODE_BLAST_POWER, NODE_BLAST_RADIUS, NODE_BOMB_UNLOCK, NODE_POWER, NODE_RECHARGE } from './tree';
+import { bombCooldown, NODE_BLAST_POWER, NODE_BLAST_RADIUS, NODE_BOMB_UNLOCK, NODE_POWER, NODE_RECHARGE } from './tree';
 
 const dir = (sx: number, sy: number, angleDeg: number): Direction => ({ sx, sy, angleDeg });
 
@@ -40,14 +49,25 @@ describe('bomb derived stats (criterion 27)', () => {
     g.refreshDerived();
     expect(g.derived.bombDamage).toBeCloseTo(1.18 * 5, 12);
     expect(g.derived.bombRadius).toBe(1.6);
-    expect(g.derived.bombCooldown).toBe(25);
+    expect(g.derived.bombCooldown).toBe(BOMB_COOLDOWN_S);
     g.tree[NODE_BLAST_POWER] = 2;
     g.tree[NODE_BLAST_RADIUS] = 3;
     g.tree[NODE_RECHARGE] = 2;
     g.refreshDerived();
     expect(g.derived.bombDamage).toBeCloseTo(1.18 * 5 * 1.5, 12);
     expect(g.derived.bombRadius).toBe(2.8);
-    expect(g.derived.bombCooldown).toBe(20.25);
+    expect(g.derived.bombCooldown).toBeCloseTo(BOMB_COOLDOWN_S - ((BOMB_COOLDOWN_S - BOMB_COOLDOWN_MIN_S) * 2) / TREE_NODES[NODE_RECHARGE]!.max, 9);
+  });
+
+  it('Recharge: linear from BOMB_COOLDOWN_S at level 0 to exactly BOMB_COOLDOWN_MIN_S at max (phase 2d)', () => {
+    const max = TREE_NODES[NODE_RECHARGE]!.max;
+    expect(bombCooldown(0)).toBe(BOMB_COOLDOWN_S);
+    expect(bombCooldown(max)).toBe(BOMB_COOLDOWN_MIN_S);
+    expect(bombCooldown(max + 5)).toBe(BOMB_COOLDOWN_MIN_S);
+    for (let l = 1; l <= max; l++) {
+      expect(bombCooldown(l)).toBeLessThan(bombCooldown(l - 1));
+      expect(bombCooldown(l - 1) - bombCooldown(l)).toBeCloseTo((BOMB_COOLDOWN_S - BOMB_COOLDOWN_MIN_S) / max, 9);
+    }
   });
 });
 
@@ -77,13 +97,13 @@ describe('bomb launch and states (criteria 24, 25, 28)', () => {
     expect(g.events.explosions).toBe(1);
     expect(g.bombState).toBe('cooling');
     expect(g.launchBomb()).toBe('cooling');
-    // 25 s game time (± 1 step) until ready.
+    // BOMB_COOLDOWN_S game time (± 1 step) until ready.
     let steps = 0;
     while (g.bombState === 'cooling' && steps < 10000) {
       g.step();
       steps++;
     }
-    expect(Math.abs(steps - 25 * STEP_HZ)).toBeLessThanOrEqual(1);
+    expect(Math.abs(steps - BOMB_COOLDOWN_S * STEP_HZ)).toBeLessThanOrEqual(1);
     expect(g.bombState).toBe('ready');
   });
 
@@ -129,7 +149,7 @@ describe('explosion (criterion 26)', () => {
     expect(n).toBeGreaterThan(0);
     expect(g.bomb.lastExplosionCells).toBe(n);
     expect(g.coins).toBeCloseTo(n * dmg * COINS_PER_DAMAGE * g.derived.coinMult, 9);
-    expect(g.bomb.cooldown).toBeGreaterThan(24.9);
+    expect(g.bomb.cooldown).toBeGreaterThan(BOMB_COOLDOWN_S - 0.1);
   });
 
   it('breaking cells pays removed HP + break bonus; an explosion that breaks the last pixel clears the picture', () => {
@@ -201,7 +221,7 @@ describe('explosion (criterion 26)', () => {
     expect(flipsY).toBeGreaterThan(3);
     expect(g.bomb.fizzled).toBe(1);
     expect(Math.abs(steps - 8 * STEP_HZ)).toBeLessThanOrEqual(1);
-    expect(g.bomb.cooldown).toBeGreaterThan(24.9);
+    expect(g.bomb.cooldown).toBeGreaterThan(BOMB_COOLDOWN_S - 0.1);
   });
 
   it('a bomb in flight when a new run starts is removed; the Bomb is ready at every run start', () => {

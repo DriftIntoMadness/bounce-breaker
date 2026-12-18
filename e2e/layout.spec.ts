@@ -170,7 +170,7 @@ for (const [w, h] of [
     // Reachable on the summary (above the dim) and in the tree footer next to Play (never over Play).
     await endRun(page);
     await page.locator('#btn-test-coins').tap();
-    await until(page, 'g.bank >= 1e14', 3000);
+    await until(page, 'g.coins >= 1e14', 3000);
     await page.locator('#btn-summary-upgrade').tap();
     const fb = (await page.locator('.tree-foot').boundingBox())!;
     const pb = (await page.locator('#tree-play').boundingBox())!;
@@ -181,9 +181,9 @@ for (const [w, h] of [
     expect(tb2.x + tb2.width).toBeLessThanOrEqual(w);
     expect(pb.width).toBeGreaterThanOrEqual(200);
     expect(pb.height).toBeGreaterThanOrEqual(56);
-    const b0 = (await game(page)).bank;
+    const b0 = (await game(page)).coins;
     await page.locator('#btn-test-coins').tap();
-    await until(page, `g.bank > ${b0}`, 3000);
+    await until(page, `g.coins > ${b0}`, 3000);
     await page.screenshot({ path: `${SHOTS}/test-button-tree-${w}x${h}.png` });
   });
 }

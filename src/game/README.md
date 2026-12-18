@@ -1,6 +1,6 @@
-# src/game – headless game logic (phase 2, 2b, 2c runs)
+# src/game – headless game logic (phase 2, 2b, 2c runs, 2d feedback)
 
-No DOM, no canvas, no real time. Everything runs in fixed steps of 1/120 game second and is unit-tested. All numbers come from `src/config/balance.ts`. Coordinates are grid units: x right, y down, cell (c, r) spans [c, c+1] × [r, r+1], the frame is everything outside the grid. Full API contract: `docs/specs/phase2c-api.md`.
+No DOM, no canvas, no real time. Everything runs in fixed steps of 1/120 game second and is unit-tested. All numbers come from `src/config/balance.ts`. Coordinates are grid units: x right, y down, cell (c, r) spans [c, c+1] × [r, r+1], the frame is everything outside the grid. Full API contract: `docs/specs/phase2c-api.md`, with the phase 2d changes in `docs/specs/phase2d-feedback.md` (summarised in "Phase 2d" below).
 
 ## Setup
 
@@ -10,16 +10,25 @@ import { Game } from './game/game';
 
 const game = new Game(loadLevelPictures());      // fresh first-launch state: tier 0 tutorial run in progress
 // new Game(loadPicture(def)) = a one-picture game (tests): that picture is used for every tier
-// each frame: for (let i = 0; i < clock.advance(dt, speed); i++) game.step();   (skip while paused)
+// each frame: for (let i = 0; i < clock.advance(dt, speed * game.autoSpeed); i++) game.step();   (skip while paused)
 ```
+
+## Phase 2d
+
+- **One balance**: `coins` (saved; never reset by a run start, win or fail; only `reset()`). Summon and `buyNode` pay from it; every coin earned goes in at once (`run.earned` still counts the run for the summary; the clear bonus goes in at the win). `bank` / `wallet` are deprecated getter/setter aliases of `coins`; `addCoins(n)` (alias `addBank`), `setCoins(n)` (alias `setBank`; `?bank=N` and `?coins=N`). `lastRun.bankAfter` = coins after the run. Ball prices still reset every run.
+- **Tutorial wear**: tier 0 balls wear with `TUTORIAL_BALL_HP` (`newBallHp` = HP of a new ball on the current tier). Tier 0 cannot be lost: when the fail condition would trigger it sets `run.freeLeft = 1` instead (Summon FREE, `summonPulse`).
+- **Coin pop-ups**: `coinFx { head, x, y, amount, time }`, ring buffer of `COIN_FX_CAPACITY` (128), slot `k % 128`. Written when a ball or the bomb breaks a pixel (not the collapse): cell centre (grid units), `amount` = `pixelCoins(maxHp, coinMult)` = maxHp × (COINS_PER_DAMAGE + BREAK_BONUS_MULT) × coinMult, which equals every coin credited for that pixel over all its hits (coinMult is fixed within a run), `time` = game time.
+- **Auto speed-up**: `run.launched` (first ball of the run summoned), `run.realSince` (+= STEP_S / autoSpeed per step while playing, after the first ball). `autoSpeed` = 1, then 3 at 60 s, 5 at 120 s (`AUTO_SPEEDS`); always 1 outside `'playing'`; reset by `startRun()`. The game never changes its step size: the UI runs its clock at `debugSpeed × autoSpeed`. Saved in the run (`launched`, `realSince`).
+- **Levels**: `TIERS_PER_MAP = 3`; `levelNumber` (floor((T − 1) / 3) + 1, keeps counting after the maps loop; 0 on tier 0) and `tierInLevel` (1..3; 0 on tier 0), also as functions in `tiers.ts`. `MAP_FINAL_TIER_HP_MULT` on T % 3 == 0.
+- **Bomb**: `BOMB_COOLDOWN_S` 20 s at Recharge 0, linear down to exactly `BOMB_COOLDOWN_MIN_S` (5 s) at Recharge max (`bombCooldown(level)` in tree.ts).
 
 ## Runs (phase 2c)
 
-- `runPhase`: `'playing' | 'won-banner' | 'fail-banner' | 'summary'`. Transitions happen inside `step()`: last pixel → `won-banner` (2.5 s) → `summary`; out of balls → `fail-banner` (1.5 s) → `summary`. The bank is credited when the summary starts (`events.runEnds`++, save then).
+- `runPhase`: `'playing' | 'won-banner' | 'fail-banner' | 'summary'`. Transitions happen inside `step()`: last pixel → `won-banner` (2.5 s) → `summary`; out of balls → `fail-banner` (1.5 s) → `summary`. The summary starts with `events.runEnds`++ (save then); coins were already credited.
 - `startRun()` (from the summary: Next tier / Try again; a fresh run on `tier`), `endRunNow()` (pause menu "End run": fail at once, no banner; no-op on tier 0).
-- `tier` (0 = tutorial, no wear), `mapId` ('p0' on tier 0), `mapIndex` (−1 on tier 0), `budget` (total HP of the tier), `bank` (tree currency), `wallet` (run coins; `coins` is an alias getter/setter), `bestProgress` (0–100 on the current tier).
-- `run` `{ earned, clearBonus, freeLeft, boughtBasic, boughtHeavy, won, endProgress, lastBombGrace (s or null), summonPulse }`.
-- Fail check, each step while playing and not collapsing: no living balls, no free balls, wallet < cheapest next price, no bomb in flight. Bomb ready → 5 s grace (`run.lastBombGrace`), launching cancels it; Bomb locked/recharging → fail at once. A ball affordable with no living balls → `run.summonPulse`, no fail. A clear on the same step wins.
+- `tier` (0 = tutorial), `mapId` ('p0' on tier 0), `mapIndex` (−1 on tier 0), `levelNumber`, `tierInLevel`, `budget` (total HP of the tier), `coins` (the one balance), `bestProgress` (0–100 on the current tier).
+- `run` `{ earned, clearBonus, freeLeft, boughtBasic, boughtHeavy, won, endProgress, lastBombGrace (s or null), summonPulse, launched, realSince }`.
+- Fail check, each step while playing and not collapsing: no living balls, no free balls, coins < cheapest next price, no bomb in flight. Bomb ready → 5 s grace (`run.lastBombGrace`), launching cancels it; Bomb locked/recharging → fail at once. A ball affordable with no living balls → `run.summonPulse`, no fail. A clear on the same step wins.
 - Tiers and maps: `tiers.ts` `budget(T)`, `mapIndexForTier(T)`, `mapIdForTier(T, has)` (missing maps skipped; none → Gift). Pixel max HP = base HP × budget(T) / picture total base HP (tier 0: base HP).
 
 ## Game (`game.ts`)
@@ -28,18 +37,19 @@ Input
 - `summon(): 'bought' | 'too-poor' | 'max' | 'locked'` – counts `stats.taps`, buys one ball of `selected` (free basic balls first, then per-run prices), launched toward the fullest direction sector (`lastSummonAngleDeg`). `'locked'` also on the summary. `nextPrice(cls)`: 0 = FREE, −1 at 300 living balls, `null` if locked. `buyBall(cls)` = the same without counting a tap.
 - `launchBomb()`, `bombState`, `bomb` – as in phase 2b; the Bomb is ready at every run start.
 - `select('basic' | 'heavy')`.
-- `buyNode(id): boolean` – only on the summary, paid from the bank; effects apply to the next run. Node ids: `power, toughness, speed, coinValue, bulk, extraBall, bombUnlock, blastPower, blastRadius, recharge, heavyUnlock, heavyImpact`.
+- `buyNode(id): boolean` – only on the summary, paid from coins; effects apply to the next run. Node ids: `power, toughness, speed, coinValue, bulk, extraBall, bombUnlock, blastPower, blastRadius, recharge, heavyUnlock, heavyImpact`.
 - `markHint('wear' | '90')`, `hintWearDone`, `hint90Done` (saved); `hintDone` = "Tap Summon!" done for this run.
-- `addBank(n)` – test button, any phase.
+- `addCoins(n)` (alias `addBank`) – test button, any phase.
 - `reset()` – fresh state (Reset progress; keeps `settings`).
-- Debug: `setTier(n)` (`?tier=N`, fresh run there), `setBank(n)` (`?bank=N`), `coins = n` (`?coins=N`, wallet), `setBallCounts(basic, heavy)` (`?balls=N`, full ball HP, regrouped), `setWear(false)` (`?wear=0`).
+- Debug: `setTier(n)` (`?tier=N`, fresh run there), `setCoins(n)` (`?bank=N` / `?coins=N`), `setBallCounts(basic, heavy)` (`?balls=N`, full ball HP, regrouped), `setWear(false)` (`?wear=0`).
 
 State to show
-- `ballsAlive {basic, heavy}`, `owned[0|1]`, `totalBalls` (living balls), `balls.hp[i]` (ball HP left), `derived.ballHp`.
+- `ballsAlive {basic, heavy}`, `owned[0|1]`, `totalBalls` (living balls), `balls.hp[i]` (ball HP left), `newBallHp` (tier 0: TUTORIAL_BALL_HP, else `derived.ballHp`).
 - `ballBreakFx { head, x, y, cls, time }` – ring buffer of 64 ball breaks (slot `k % 64` for k in the last 64 heads).
 - `pixelsTotal`, `pixelsLeft`, `progress`, `collapsing`, `bannerVisible`, `bannerBonus` (= `run.clearBonus`), `bannerTier`.
 - `derived` `{ power, damage, damageBasic, damageHeavy, ballHp, freeBalls, speedBasic, speedHeavy, coinMult, priceMult, heavyUnlocked, bombUnlocked, bombDamage, bombRadius, bombCooldown }` (floats, never floored).
-- tree: `nodeLevel`, `nodeCost` (−1 = maxed), `nodeState` and `anyNodeAffordable()` against the bank.
+- `coinFx` (see Phase 2d), `autoSpeed`.
+- tree: `nodeLevel`, `nodeCost` (−1 = maxed), `nodeState` and `anyNodeAffordable()` against coins.
 - `stats` (saved: + `ballsBroken`, `runs`, `runsFailed`), `events` `{ purchases, clears, rebuilds, rescues, hits, heavyHits, breaks, explosions, ballsBroken, runEnds }`. `rebuilds` goes up at every run start (camera intro, save).
 
 Rendering data (allocation-free reads)
@@ -48,7 +58,7 @@ Rendering data (allocation-free reads)
 
 ## Other modules
 
-- `save.ts`: save v3 (bank, tier, best, tree, run in progress or null, hints, stats, settings). A run saved during its banner is saved as finished. v1/v2 migrate to v3: tree kept (clamped), bank 0, tier 0, no run. `saveToJson(game, Date.now())`; `await loadGame(store, game)` never throws. A loaded save with no run lands on the summary (tier ≥ 1) or a fresh tutorial run (tier 0).
+- `save.ts`: save v4 (coins, tier, best, tree, run in progress or null incl. `launched`/`realSince`, hints, stats, settings). A run saved during its banner is saved as finished. v1/v2 migrate to v3: tree kept (clamped), bank 0, tier 0, no run. v3 → v4: coins = bank + wallet of a saved mid-run; tier T ≥ 1 → map m = ceil(T / 2) → tier (m − 1) × 3 + 1; run, best and lastRun dropped (opens on the summary/tree of the new tier); tree (clamped), hints, stats, settings kept. `saveToJson(game, Date.now())`; `await loadGame(store, game)` never throws. A loaded save with no run lands on the summary (tier ≥ 1) or a fresh tutorial run (tier 0).
 - `tiers.ts`: budget and map lookup. `levels.ts`: `loadLevelPictures()`.
-- `bot.ts`: `runBotTurn` (every 0.5 game s: Bomb if ready, then ≤ 10 summons, cheaper class first), `treeBot` / `cheapestNode` (cheapest affordable node until none), `botTurn` (both: on the summary buys and starts the next run). Same policy as `npm run sim`.
-- `bomb.ts`, `autosave.ts`, `format.ts`, `direction.ts`, `physics.ts` (now with ball wear: 1 per blocked sub-step, `ClassStats.wear`), `economy.ts` (`ballPrice(cls, boughtThisRun, priceMult)`), `tree.ts`, `board.ts`, `balls.ts`: internals.
+- `bot.ts`: `runBotTurn` (every 0.5 game s: Bomb if ready, then ≤ 10 summons while coins allow, cheaper class first), `treeBot` / `cheapestNode` (cheapest affordable node from coins until none), `botTurn` (both: on the summary buys and starts the next run). Same policy as `npm run sim`.
+- `bomb.ts`, `autosave.ts`, `format.ts`, `direction.ts`, `physics.ts` (now with ball wear: 1 per blocked sub-step, `ClassStats.wear`), `economy.ts` (`ballPrice(cls, boughtThisRun, priceMult)`, `pixelCoins(maxHp, coinMult)`), `tree.ts`, `board.ts`, `balls.ts`: internals.

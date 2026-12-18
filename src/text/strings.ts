@@ -52,29 +52,39 @@ export const STR = {
   /** Display name of a map by picture id (falls back to the id). */
   mapName: (id: string): string => MAP_NAMES[id] ?? id,
   tutorial: 'Tutorial',
-  tierLabel: (tier: number): string => `Tier ${tier}`,
+  /** Level name (phase 2d): "Level 1 - Gift - Tier 1"; level 0 (tier 0) is "Tutorial". */
+  levelName: (level: number, mapName: string, tierInLevel: number): string =>
+    level === 0 ? 'Tutorial' : `Level ${level} - ${mapName} - Tier ${tierInLevel}`,
+  /** Short form without the map name: "Level 1 - Tier 2" (tier 0: "Tutorial"). */
+  levelShort: (level: number, tierInLevel: number): string => (level === 0 ? 'Tutorial' : `Level ${level} - Tier ${tierInLevel}`),
 
-  /** HUD progress text: "37% · Flower · Tier 4"; tier 0: "37% · Tutorial". */
-  progress: (percent: number, mapName: string, tier: number): string =>
-    tier === 0 ? `${percent}% · Tutorial` : `${percent}% · ${mapName} · Tier ${tier}`,
+  /** HUD progress text: "37% · Level 1 - Gift - Tier 1"; tutorial: "37% · Tutorial". */
+  progress: (percent: number, levelName: string): string => `${percent}% · ${levelName}`,
+  /** Coin pop-up over a broken pixel: "+12". */
+  coinPop: (coins: string): string => `+${coins}`,
+  /** HUD badge while the auto speed-up is active: "×3". */
+  speedBadge: (speed: number): string => `×${speed}`,
 
   // ---------- run end: banners and summary
-  tierCleared: (tier: number): string => (tier === 0 ? 'Tutorial cleared!' : `Tier ${tier} cleared!`),
+  /** Banner and summary title; takes the short level name ("Level 1 - Tier 2" or "Tutorial"). */
+  tierCleared: (levelShort: string): string => `${levelShort} cleared!`,
   outOfBallsBanner: 'Out of balls!',
   outOfBallsTitle: 'Out of balls',
   clearBonus: (bonus: string): string => `+${bonus}`,
-  summaryMap: (mapName: string, tier: number): string =>
-    tier === 0 ? `${mapName} · Tutorial` : `${mapName} · Tier ${tier}`,
+  /** Summary line under the title: the full level name ("Level 1 - Gift - Tier 1"); tutorial: "Heart · Tutorial". */
+  summaryMap: (levelName: string, mapName: string, tutorial: boolean): string => (tutorial ? `${mapName} · Tutorial` : levelName),
   summaryBroken: (broken: string, total: string, percent: number): string => `Broken ${broken} / ${total} (${percent}%)`,
   summaryBest: (percent: number): string => `Best: ${percent}%`,
   summaryEarned: (coins: string): string => `Coins earned +${coins}`,
   summaryBonus: (coins: string): string => `incl. clear bonus +${coins}`,
-  bank: (coins: string): string => `Bank ${coins}`,
-  skillsStay: 'Your skills stay.',
+  /** Coin balance line (summary and skill tree header). */
+  coinsLine: (coins: string): string => `Coins ${coins}`,
+  skillsStay: 'Your skills and coins stay.',
   upgrade: 'Upgrade',
   nextTier: 'Next tier',
   tryAgain: 'Try again',
-  playTier: (tier: number): string => (tier === 0 ? 'Play Tutorial' : `Play Tier ${tier}`),
+  /** Tree Play button; takes the short level name: "Play Level 1 - Tier 2" / "Play Tutorial". */
+  playTier: (levelShort: string): string => `Play ${levelShort}`,
 
   pauseLabel: 'Pause',
   treeLabel: 'Skill tree',
@@ -84,12 +94,12 @@ export const STR = {
   settings: 'Settings',
   back: 'Back',
   endRun: 'End run',
-  confirmEndRun: 'End this run? Your coins go to your bank.',
+  confirmEndRun: 'End this run? You keep your coins.',
   resetProgress: 'Reset progress',
   confirmReset: 'Delete ALL progress, including your skills? This cannot be undone.',
   cancel: 'Cancel',
   delete: 'Delete',
-  buildLine: (buildTime: string): string => `phase 2c · build ${buildTime} UTC`,
+  buildLine: (buildTime: string): string => `phase 2d · build ${buildTime} UTC`,
 
   treeTitle: 'Skill tree',
   close: 'Close',

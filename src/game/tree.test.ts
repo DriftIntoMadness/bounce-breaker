@@ -56,11 +56,12 @@ describe('skill tree', () => {
     expect(nodeState(lv, NODE_BULK, 1e9)).toBe('locked');
   });
 
-  it('unlocks children at the required parent level (Heavy Balls needs Power 5, Extra Ball needs Cheaper Balls 1)', () => {
+  it('unlocks children at the required parent level (Heavy Balls needs its Power level, Extra Ball needs Cheaper Balls 1)', () => {
     const lv = freshTreeLevels();
-    lv[NODE_POWER] = 4;
+    const need = nodeDef(NODE_HEAVY_UNLOCK).parentLevel;
+    lv[NODE_POWER] = need - 1;
     expect(isNodeUnlocked(lv, NODE_HEAVY_UNLOCK)).toBe(false);
-    lv[NODE_POWER] = 5;
+    lv[NODE_POWER] = need;
     expect(isNodeUnlocked(lv, NODE_HEAVY_UNLOCK)).toBe(true);
     expect(isNodeUnlocked(lv, NODE_EXTRA_BALL)).toBe(false);
     lv[NODE_BULK] = 1;

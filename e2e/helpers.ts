@@ -49,10 +49,17 @@ export interface GameApi {
   paused: boolean;
   screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'summary';
   runState: RunState;
-  /** Alias of wallet. */
+  /** The one persistent coin balance (phase 2d). */
   coins: number;
+  /** Deprecated aliases of coins. */
   wallet: number;
   bank: number;
+  /** Auto speed-up: 1, 3 or 5 (phase 2d §4). */
+  autoSpeed: number;
+  levelNumber: number;
+  tierInLevel: number;
+  coinFxHead: number;
+  coinPops: { count: number; spawned: number; skipped: number };
   best: number;
   balls: number;
   ballsByClass: { basic: number; heavy: number };
@@ -263,13 +270,13 @@ export async function openTree(page: Page, query: string): Promise<void> {
 /** Tree node button. */
 export const node = (page: Page, id: string) => page.locator(`button.node[data-node="${id}"]`);
 
-/** In the tree: taps a node, then Buy; returns the bank paid. */
+/** In the tree: taps a node, then Buy; returns the coins paid. */
 export async function buy(page: Page, id: string): Promise<number> {
   await node(page, id).tap();
-  const before = (await game(page)).bank;
+  const before = (await game(page)).coins;
   await page.locator('#tree-buy').tap();
   await frames(page, 1);
-  return before - (await game(page)).bank;
+  return before - (await game(page)).coins;
 }
 
 /** In the tree: buys `id` until it reaches `level` (or Buy is disabled). */
@@ -281,7 +288,7 @@ export async function buyTo(page: Page, id: string, level: number): Promise<void
   }
 }
 
-/** Tree "Play Tier T": starts the next run. */
+/** Tree "Play Level L - Tier T": starts the next run. */
 export async function play(page: Page): Promise<void> {
   await page.locator('#tree-play').tap();
   await until(page, 'g.runState === "playing"', 5000);
@@ -332,7 +339,7 @@ export async function measure(page: Page, ms: number): Promise<{ fps: number; fr
 
 /**
  * A fresh run on tier 1 with Heavy unlocked (Power to its Heavy prerequisite, then Heavy Balls), via
- * the tree between runs. `extra` is added to the query (e.g. `&bomb=1`); the bank comes from `bank=`.
+ * the tree between runs. `extra` is added to the query (e.g. `&bomb=1`); the coins come from `bank=`.
  */
 export async function runWithHeavy(page: Page, extra = '', save = false): Promise<void> {
   await openTree(page, `?seed=1${save ? '' : '&nosave=1'}&tier=1&bank=1e12${extra}`);

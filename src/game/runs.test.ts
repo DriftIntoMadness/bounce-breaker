@@ -10,6 +10,9 @@ import {
   TIER_HP_GROWTH,
   TIER_HP_LATE_FROM,
   TIER_HP_LATE_GROWTH,
+  TIERS_PER_MAP,
+  TUTORIAL_BALL_HP,
+  TUTORIAL_WEAR,
 } from '../config/balance';
 import { botTurn, cheapestNode, makeBotAction, runBotTurn, treeBot } from './bot';
 import { CLS_BASIC, CLS_HEAVY } from './economy';
@@ -17,7 +20,7 @@ import { BREAK_FX_CAPACITY, Game } from './game';
 import { loadLevelPictures } from './levels';
 import { loadPicture } from './picture';
 import { makeGame, makePictureDef } from './testing';
-import { budget, mapIdForTier, mapIndexForTier } from './tiers';
+import { budget, levelNumber, mapIdForTier, mapIndexForTier, tierInLevel } from './tiers';
 import { NODE_BOMB_UNLOCK, NODE_COUNT, NODE_POWER, NODE_ROOT, nextNodeCost, nodeIndex, nodeState } from './tree';
 
 const all = loadLevelPictures();
@@ -104,24 +107,42 @@ describe('ball wear (criteria 4, 5)', () => {
     expect(g.balls.hp[0]).toBe(57);
   });
 
-  it('on tier 0 a ball bouncing 1,000 times keeps its full HP', () => {
+  it('on tier 0 (phase 2d) a ball starts with TUTORIAL_BALL_HP and breaks after that many bounces; ?wear=0 still stops it', () => {
+    expect(TUTORIAL_WEAR).toBe(true);
     const g = blockGame(0, 1e6);
     expect(g.tier).toBe(0);
     g.summon();
-    const hp = g.balls.hp[0]!;
-    let flips = 0;
-    let sx = g.balls.sx[0]!;
-    let sy = g.balls.sy[0]!;
-    while (flips < 1000 && g.steps < 120 * 3000) {
+    expect(g.balls.hp[0]).toBe(TUTORIAL_BALL_HP);
+    expect(g.newBallHp).toBe(TUTORIAL_BALL_HP);
+    let n = 0;
+    while (g.balls.count > 0 && n < 120 * 600) {
       g.step();
-      if (g.balls.sx[0] !== sx) flips++;
-      if (g.balls.sy[0] !== sy) flips++;
-      sx = g.balls.sx[0]!;
-      sy = g.balls.sy[0]!;
+      n++;
     }
-    expect(flips).toBeGreaterThanOrEqual(1000);
-    expect(g.balls.count).toBe(1);
-    expect(g.balls.hp[0]).toBe(hp);
+    expect(g.balls.count).toBe(0);
+    expect(g.stats.ballsBroken).toBe(1);
+    const h = blockGame(0, 1e6);
+    h.setWear(false);
+    h.summon();
+    stepN(h, 120 * 60);
+    expect(h.balls.hp[0]).toBe(TUTORIAL_BALL_HP);
+  });
+
+  it('the tutorial cannot be lost: out of balls on tier 0 grants one free ball (Summon FREE)', () => {
+    const g = blockGame(0, 1e6);
+    g.run.freeLeft = 0;
+    g.coins = 0;
+    expect(g.nextPrice('basic')).toBeGreaterThan(0);
+    g.step();
+    expect(g.runPhase).toBe('playing');
+    expect(g.run.freeLeft).toBe(1);
+    expect(g.nextPrice('basic')).toBe(0);
+    expect(g.run.summonPulse).toBe(true);
+    expect(g.summon()).toBe('bought');
+    expect(g.coins).toBe(0);
+    stepN(g, 120 * 120);
+    expect(g.runPhase).toBe('playing');
+    expect(g.stats.runsFailed).toBe(0);
   });
 
   it('?wear=0 stops wear on any tier', () => {
@@ -162,7 +183,7 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     return g;
   }
 
-  it('Bomb locked: fails in that step, banner 1.5 s, then summary with bank + earned, tier unchanged', () => {
+  it('Bomb locked: fails in that step, banner 1.5 s, then summary with coins untouched, tier unchanged', () => {
     const g = outOfBalls('locked');
     g.step();
     expect(g.runPhase).toBe('fail-banner');
@@ -174,7 +195,8 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     }
     expect(Math.abs(n - OUT_OF_BALLS_BANNER_S * STEP_HZ)).toBeLessThanOrEqual(1);
     expect(g.runPhase).toBe('summary');
-    expect(g.bank).toBe(123);
+    expect(g.coins).toBe(1); // phase 2d: no banking step; earned coins were credited as they came
+    expect(g.lastRun).toMatchObject({ earned: 123, bankAfter: 1 });
     expect(g.tier).toBe(1);
     expect(g.stats.runsFailed).toBe(1);
     expect(g.events.runEnds).toBe(1);
@@ -261,15 +283,15 @@ describe('fail ("Out of balls") (criteria 10–14)', () => {
     expect(g.tier).toBe(2);
   });
 
-  it('End run: fail at once (no banner), bank + earned, best progress updated; no-op on tier 0 and in the summary', () => {
+  it('End run: fail at once (no banner), coins kept, best progress updated; no-op on tier 0 and in the summary', () => {
     const g = blockGame(3);
-    g.run.earned = 50;
     for (let i = 0; i < 20; i++) g.hitCell(g.board.hp.findIndex((v) => v > 0), 1e12);
     const p = g.progress;
-    const earned = g.run.earned;
+    const coins = g.coins;
+    expect(coins).toBeCloseTo(g.run.earned, 6);
     g.endRunNow();
     expect(g.runPhase).toBe('summary');
-    expect(g.bank).toBeCloseTo(earned, 6);
+    expect(g.coins).toBe(coins);
     expect(g.bestProgress).toBeCloseTo(p, 9);
     expect(g.tier).toBe(3);
     g.endRunNow();
@@ -311,13 +333,14 @@ describe('budget(T) and tier HP (criteria 22, 23)', () => {
   const L = TIER_HP_LATE_FROM;
   const base = TIER_HP_BASE * TIER_HP_GROWTH ** (L - 1);
   const fin = MAP_FINAL_TIER_HP_MULT;
+  const f = (t: number): number => (t % TIERS_PER_MAP === 0 ? fin : 1);
   it.each([
-    [1, TIER_HP_BASE],
-    [2, TIER_HP_BASE * TIER_HP_GROWTH * fin],
-    [3, TIER_HP_BASE * TIER_HP_GROWTH ** 2],
-    [L, base * (L % 2 === 0 ? fin : 1)],
-    [L + 1, base * TIER_HP_LATE_GROWTH * ((L + 1) % 2 === 0 ? fin : 1)],
-    [L + 2, base * TIER_HP_LATE_GROWTH ** 2 * ((L + 2) % 2 === 0 ? fin : 1)],
+    [1, TIER_HP_BASE * f(1)],
+    [2, TIER_HP_BASE * TIER_HP_GROWTH * f(2)],
+    [3, TIER_HP_BASE * TIER_HP_GROWTH ** 2 * f(3)],
+    [L, base * f(L)],
+    [L + 1, base * TIER_HP_LATE_GROWTH * f(L + 1)],
+    [L + 2, base * TIER_HP_LATE_GROWTH ** 2 * f(L + 2)],
   ])('budget(%i) = %f', (t, want) => {
     expect(Math.abs(budget(t) / want - 1)).toBeLessThan(1e-4);
   });
@@ -350,28 +373,56 @@ describe('maps for tiers (criterion 24)', () => {
     expect(all.map((p) => p.id)).toEqual(['p0', ...MAPS]);
   });
 
-  it('tiers 1, 2, 3, 32, 33, 34 → Gift, Gift, Flower, Guitar, Gift, Gift', () => {
-    expect([1, 2, 3, 32, 33, 34].map((t) => mapIdForTier(t))).toEqual(['p1', 'p1', 'flower', 'guitar', 'p1', 'p1']);
+  const N = TIERS_PER_MAP;
+  const M = MAPS.length;
+  it('tiers map to MAPS[((T − 1) div TIERS_PER_MAP) mod 16]: first map, second map, last map, then loop', () => {
+    const tiers = [1, N, N + 1, N * M, N * M + 1, N * M + N];
+    expect(tiers.map((t) => mapIdForTier(t))).toEqual([MAPS[0], MAPS[0], MAPS[1], MAPS[M - 1], MAPS[0], MAPS[0]]);
     expect(mapIndexForTier(0)).toBe(-1);
-    expect(mapIndexForTier(33)).toBe(0);
+    expect(mapIndexForTier(N * M + 1)).toBe(0);
     expect(mapIdForTier(0)).toBe('p0');
   });
 
+  it('levelNumber / tierInLevel: "Level L - Tier t", counting on after the maps loop; tutorial 0', () => {
+    expect(levelNumber(0)).toBe(0);
+    expect(tierInLevel(0)).toBe(0);
+    for (let t = 1; t <= N * M * 2 + 5; t++) {
+      expect(levelNumber(t)).toBe(Math.floor((t - 1) / N) + 1);
+      expect(tierInLevel(t)).toBe(((t - 1) % N) + 1);
+      expect((levelNumber(t) - 1) * N + tierInLevel(t)).toBe(t);
+    }
+    expect(levelNumber(N * M + 1)).toBe(M + 1);
+    expect(tierInLevel(N * M + 1)).toBe(1);
+    const g = new Game(all);
+    expect(g.levelNumber).toBe(0);
+    expect(g.tierInLevel).toBe(0);
+    g.setTier(N + 2);
+    expect(g.levelNumber).toBe(2);
+    expect(g.tierInLevel).toBe(2);
+  });
+
+  it('the map-final HP multiplier applies exactly on T % TIERS_PER_MAP == 0', () => {
+    for (let t = 2; t <= 3 * N; t++) {
+      const plain = budget(t) / (t % N === 0 ? MAP_FINAL_TIER_HP_MULT : 1);
+      expect(plain / (TIER_HP_BASE * TIER_HP_GROWTH ** (t - 1))).toBeCloseTo(1, 9);
+    }
+  });
+
   it('a missing map uses the next existing one; none → Gift; no error', () => {
-    const has = (id: string): boolean => id !== 'flower';
-    expect(mapIdForTier(3, has)).toBe('panda');
-    expect(mapIdForTier(31, (id) => id !== 'guitar')).toBe('p1');
+    const has = (id: string): boolean => id !== MAPS[1];
+    expect(mapIdForTier(N + 1, has)).toBe(MAPS[2]);
+    expect(mapIdForTier(N * (M - 1) + 1, (id) => id !== MAPS[M - 1])).toBe(MAPS[0]);
     expect(mapIdForTier(5, () => false)).toBe('p1');
   });
 
-  it('the game uses the map of its tier and loops after tier 32', () => {
+  it('the game uses the map of its tier and loops after the last map', () => {
     const g = new Game(all);
-    g.setTier(3);
-    expect(g.mapId).toBe('flower');
+    g.setTier(N + 1);
+    expect(g.mapId).toBe(MAPS[1]);
     expect(g.mapIndex).toBe(1);
-    g.setTier(33);
-    expect(g.mapId).toBe('p1');
-    expect(g.budget).toBeCloseTo(budget(33), 3);
+    g.setTier(N * M + 1);
+    expect(g.mapId).toBe(MAPS[0]);
+    expect(g.budget).toBeCloseTo(budget(N * M + 1), 3);
   });
 });
 
@@ -514,7 +565,7 @@ describe('gate fixes', () => {
     expect(g.lastRun).toBeNull();
     g.run.earned = 7;
     g.endRunNow();
-    expect(g.lastRun).toMatchObject({ tier: 3, won: false, earned: 7, bankAfter: 7 });
+    expect(g.lastRun).toMatchObject({ tier: 3, won: false, earned: 7, bankAfter: g.coins });
     g.startRun();
     expect(g.lastRun).toBeNull();
   });

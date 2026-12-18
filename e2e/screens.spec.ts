@@ -50,6 +50,8 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   await expect(page.locator('#btn-sound')).toHaveText('Sound: Off');
   expect((await game(page)).screen).toBe('settings');
   await page.screenshot({ path: `${SHOTS}/settings.png` });
+  // Coins are credited as balls break pixels: compare with the paused value.
+  const pausedCoins = (await game(page)).coins;
 
   // Cancel: back to settings, nothing changed.
   await page.locator('#btn-reset').tap();
@@ -61,7 +63,7 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   const afterCancel = await game(page);
   expect(afterCancel.screen).toBe('settings');
   expect(afterCancel.tree).toEqual(before.tree);
-  expect(afterCancel.bank).toBe(before.bank);
+  expect(afterCancel.coins).toBe(pausedCoins);
 
   // Delete: fresh state of criterion 3, unpaused on the game screen, and written.
   const saves = afterCancel.saves;
@@ -72,8 +74,7 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   expect(g.screen).toBe('game');
   expect(g.runState).toBe('playing');
   expect(g.paused).toBe(false);
-  expect(g.wallet).toBe(0);
-  expect(g.bank).toBe(0);
+  expect(g.coins).toBe(0);
   expect(g.balls).toBe(0);
   expect(g.tier).toBe(0);
   expect(g.mapId).toBe('p0');
@@ -89,15 +90,15 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   await expect(page.locator('#hint')).toBeVisible();
   await expect(page.locator('#chip-heavy')).toBeHidden();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
-  expect(saved.v).toBe(3);
+  expect(saved.v).toBe(4);
   expect(saved.tier).toBe(0);
-  expect(saved.bank).toBe(0);
+  expect(saved.coins).toBe(0);
   expect(saved.settings).toEqual({ sound: false });
 
   // And it stays fresh after a reload.
   await open(page, '?seed=1');
   const r = await game(page);
   expect(r.balls).toBe(0);
-  expect(r.bank).toBe(0);
+  expect(r.coins).toBe(0);
   expect(r.tier).toBe(0);
 });

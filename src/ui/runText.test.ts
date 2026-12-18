@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bannerTitle, playedTierFallback, progressLabel, summaryModel, type PlayedRun } from './runText';
+import { TIERS_PER_MAP } from '../config/balance';
+import { bannerTitle, levelName, levelOf, levelShort, playedTierFallback, progressLabel, summaryModel, tierInLevelOf, type PlayedRun } from './runText';
 import type { RunInfo } from './runView';
 
 function run(over: Partial<RunInfo> = {}): RunInfo {
@@ -19,21 +20,45 @@ function run(over: Partial<RunInfo> = {}): RunInfo {
 
 const played = (over: Partial<PlayedRun> = {}): PlayedRun => ({ tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, ...over });
 
+const N = TIERS_PER_MAP;
+
+describe('level naming (phase 2d §5)', () => {
+  it('level number and tier in level', () => {
+    expect(levelOf(0)).toBe(0);
+    expect(tierInLevelOf(0)).toBe(0);
+    expect(levelOf(1)).toBe(1);
+    expect(tierInLevelOf(1)).toBe(1);
+    expect(levelOf(N)).toBe(1);
+    expect(tierInLevelOf(N)).toBe(N);
+    expect(levelOf(N + 1)).toBe(2);
+    expect(tierInLevelOf(N + 1)).toBe(1);
+    expect(levelOf(16 * N + 1)).toBe(17); // keeps counting after the maps loop
+  });
+  it('"Level 1 - Gift - Tier 1", short "Level 1 - Tier 2", tutorial "Tutorial"', () => {
+    expect(levelName(1, 'p1')).toBe('Level 1 - Gift - Tier 1');
+    expect(levelName(2, 'p1')).toBe('Level 1 - Gift - Tier 2');
+    expect(levelName(0, 'p0')).toBe('Tutorial');
+    expect(levelShort(2)).toBe('Level 1 - Tier 2');
+    expect(levelShort(N + 1)).toBe('Level 2 - Tier 1');
+    expect(levelShort(0)).toBe('Tutorial');
+  });
+});
+
 describe('progressLabel', () => {
-  it('"37% · Flower · Tier 4", tier 0 "37% · Tutorial"', () => {
-    expect(progressLabel(4, 'flower', 37.9)).toBe('37% · Flower · Tier 4');
+  it('"37% · Level 2 - Flower - Tier 1", tier 0 "37% · Tutorial"', () => {
+    expect(progressLabel(N + 1, 'flower', 37.9)).toBe('37% · Level 2 - Flower - Tier 1');
     expect(progressLabel(0, 'p0', 37.2)).toBe('37% · Tutorial');
-    expect(progressLabel(1, 'p1', 0)).toBe('0% · Gift · Tier 1');
-    expect(progressLabel(13, 'monitor', 100)).toBe('100% · Old Monitor · Tier 13');
+    expect(progressLabel(1, 'p1', 0)).toBe('0% · Level 1 - Gift - Tier 1');
+    expect(progressLabel(5 * N, 'monitor', 100)).toBe(`100% · Level 5 - Old Monitor - Tier ${N}`);
   });
   it('an unknown map id falls back to the id', () => {
-    expect(progressLabel(3, 'newmap', 5)).toBe('5% · newmap · Tier 3');
+    expect(progressLabel(3, 'newmap', 5)).toBe(`5% · Level ${levelOf(3)} - newmap - Tier ${tierInLevelOf(3)}`);
   });
 });
 
 describe('bannerTitle', () => {
   it('win, tutorial win, fail, none', () => {
-    expect(bannerTitle('won-banner', 7)).toBe('Tier 7 cleared!');
+    expect(bannerTitle('won-banner', N + 2)).toBe('Level 2 - Tier 2 cleared!');
     expect(bannerTitle('won-banner', 0)).toBe('Tutorial cleared!');
     expect(bannerTitle('fail-banner', 7)).toBe('Out of balls!');
     expect(bannerTitle('playing', 7)).toBe('');
@@ -43,30 +68,30 @@ describe('bannerTitle', () => {
 
 describe('summaryModel', () => {
   it('fail: title, map line, broken, best (incl. this run), coins, bank, Try again', () => {
-    const m = summaryModel({ run: run({ earned: 12345, endProgress: 90.39 }), bank: 45678, bestProgress: 88 }, played());
+    const m = summaryModel({ run: run({ earned: 12345, endProgress: 90.39 }), coins: 45678, bestProgress: 88 }, played());
     expect(m.won).toBe(false);
     expect(m.title).toBe('Out of balls');
-    expect(m.mapLine).toBe('Flower · Tier 4');
+    expect(m.mapLine).toBe(`Level ${levelOf(4)} - Flower - Tier ${tierInLevelOf(4)}`);
     expect(m.broken).toBe('Broken 734 / 812 (90%)');
     expect(m.fill).toBeCloseTo(0.9);
     expect(m.best).toBe('Best: 90%');
     expect(m.earned).toBe('Coins earned +12.3K');
     expect(m.bonus).toBeNull();
-    expect(m.bank).toBe('Bank 45.6K');
+    expect(m.coins).toBe('Coins 45.6K');
     expect(m.next).toBe('Try again');
   });
 
   it('fail keeps an older, better best', () => {
-    const m = summaryModel({ run: run({ endProgress: 40 }), bank: 0, bestProgress: 88.7 }, played());
+    const m = summaryModel({ run: run({ endProgress: 40 }), coins: 0, bestProgress: 88.7 }, played());
     expect(m.best).toBe('Best: 88%');
   });
 
   it('win: cleared title, clear bonus line, no best, Next tier', () => {
     const m = summaryModel(
-      { run: run({ won: true, earned: 9000, clearBonus: 3100, endProgress: 100 }), bank: 100, bestProgress: 0 },
+      { run: run({ won: true, earned: 9000, clearBonus: 3100, endProgress: 100 }), coins: 100, bestProgress: 0 },
       played({ pixelsLeft: 0 }),
     );
-    expect(m.title).toBe('Tier 4 cleared!');
+    expect(m.title).toBe(`${levelShort(4)} cleared!`);
     expect(m.broken).toBe('Broken 812 / 812 (100%)');
     expect(m.best).toBeNull();
     expect(m.bonus).toBe('incl. clear bonus +3100');
@@ -75,7 +100,7 @@ describe('summaryModel', () => {
 
   it('tutorial win', () => {
     const m = summaryModel(
-      { run: run({ won: true, earned: 300, clearBonus: 200, endProgress: 100 }), bank: 300, bestProgress: 0 },
+      { run: run({ won: true, earned: 300, clearBonus: 200, endProgress: 100 }), coins: 300, bestProgress: 0 },
       played({ tier: 0, mapId: 'p0', pixelsLeft: 0 }),
     );
     expect(m.title).toBe('Tutorial cleared!');
@@ -83,7 +108,7 @@ describe('summaryModel', () => {
   });
 
   it('End run before the first summon: zeros, no crash', () => {
-    const m = summaryModel({ run: run(), bank: 0, bestProgress: 0 }, played({ pixelsTotal: 0, pixelsLeft: 0 }));
+    const m = summaryModel({ run: run(), coins: 0, bestProgress: 0 }, played({ pixelsTotal: 0, pixelsLeft: 0 }));
     expect(m.broken).toBe('Broken 0 / 0 (0%)');
     expect(m.earned).toBe('Coins earned +0');
   });

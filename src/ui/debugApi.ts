@@ -5,6 +5,7 @@ import type { Camera, CameraMode } from './camera';
 import type { FrameStats } from './frameStats';
 import type { GameLayout, Rect } from './layout';
 import type { Screen } from './overlays';
+import { levelOf, tierInLevelOf } from './runText';
 import type { RunPhase, RunView } from './runView';
 import type { AudioState, SoundEngine, SoundName } from './sound';
 
@@ -81,10 +82,19 @@ export interface DebugApi {
   paused: boolean;
   screen: Screen;
   runState: RunState;
-  /** Alias of `wallet`. */
+  /** The one persistent coin balance (phase 2d). */
   coins: number;
+  /** Deprecated aliases of `coins`. */
   wallet: number;
   bank: number;
+  /** Auto speed-up of the run: 1, 3 or 5 (phase 2d §4). */
+  autoSpeed: number;
+  /** Level number (tier 0: 0) and tier within the level, 1–3 (phase 2d §5). */
+  levelNumber: number;
+  tierInLevel: number;
+  /** Writes to the game's coin pop-up buffer so far, and the UI's pop-ups (phase 2d §3). */
+  coinFxHead: number;
+  coinPops: { count: number; spawned: number; skipped: number };
   /** Best progress % on the current tier. */
   best: number;
   balls: number;
@@ -180,6 +190,11 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     coins: 0,
     wallet: 0,
     bank: 0,
+    autoSpeed: 1,
+    levelNumber: 0,
+    tierInLevel: 0,
+    coinFxHead: 0,
+    coinPops: { count: 0, spawned: 0, skipped: 0 },
     best: 0,
     balls: 0,
     ballsByClass: { basic: 0, heavy: 0 },
@@ -269,9 +284,13 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   api.gameTime = game.gameTime;
   api.steps = game.steps;
   api.runState = api.screen === 'tree' ? 'tree' : game.runPhase;
-  api.wallet = game.wallet;
-  api.coins = game.wallet;
-  api.bank = game.bank;
+  api.coins = game.coins;
+  api.wallet = game.coins;
+  api.bank = game.coins;
+  api.autoSpeed = game.autoSpeed;
+  api.levelNumber = levelOf(game.tier);
+  api.tierInLevel = tierInLevelOf(game.tier);
+  api.coinFxHead = game.coinFx.head;
   api.best = game.bestProgress;
   api.balls = game.balls.count;
   const alive = game.ballsAlive;
@@ -279,7 +298,7 @@ export function syncDebugApi(api: DebugApi, game: DebugGame, stats: FrameStats, 
   api.ballsByClass.heavy = alive.heavy;
   api.ballsAlive.basic = alive.basic;
   api.ballsAlive.heavy = alive.heavy;
-  api.ballHp = game.derived.ballHp;
+  api.ballHp = game.newBallHp;
   api.budget = game.budget;
   const run = game.run;
   const ar = api.run;

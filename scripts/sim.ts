@@ -1,11 +1,16 @@
 /**
  * npm run sim – balance simulator (docs/specs/phase2c-runs-economy.md section 8,
- * pacing targets P1–P8 in GAME_DESIGN.md). Plays the real game logic headless
- * (src/game/, src/config/balance.ts, all maps) from a fresh save with the run
- * bot (every AUTOPLAY_TAP_INTERVAL_S) and the tree bot (after every run), for
- * seeds 1–5, until 150 game minutes or the first run of tier 41. Game time =
- * fixed steps / 120 + SIM_RUN_OVERHEAD_S per run. Plus the lazy scenario
- * (tutorial, one free summon, nothing else). Exit code 1 if any target fails.
+ * docs/specs/phase2d-feedback.md sections 4 and 8, pacing targets P1–P8 in
+ * GAME_DESIGN.md). Plays the real game logic headless (src/game/,
+ * src/config/balance.ts, all maps) from a fresh save with the run bot (every
+ * AUTOPLAY_TAP_INTERVAL_S game seconds) and the tree bot (after every run),
+ * for seeds 1–5, until 150 real minutes or the first run of tier 41.
+ *
+ * Every reported time is REAL time: each fixed step costs STEP_S / autoSpeed
+ * real seconds (the auto speed-up runs the clock 3× / 5× late in a run), plus
+ * SIM_RUN_OVERHEAD_S per run for the summary and tree. Plus the lazy scenario
+ * (tutorial; the player taps Summon once only when no ball is alive, checked
+ * once per real second). Exit code 1 if any target fails.
  *
  * The game itself has no randomness. The seed drives an Rng (src/core/rng.ts)
  * that varies the bot's timing: the first tick of every run is offset by a
@@ -15,6 +20,7 @@
 import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, SIM_RUN_OVERHEAD_S, STEP_HZ, TREE_NODES } from '../src/config/balance';
 import { makeBotAction, runBotTurn, treeBot } from '../src/game/bot';
 import { Game } from '../src/game/game';
+import { STEP_S } from '../src/game/physics';
 import { loadLevelPictures } from '../src/game/levels';
 import { Rng } from '../src/core/rng';
 
@@ -29,12 +35,18 @@ const JITTER_STEPS = Math.round(0.1 * STEP_HZ);
 interface RunRecord {
   tier: number;
   won: boolean;
-  /** Seconds of play (incl. banner), without the overhead. */
+  /** Real seconds of play (incl. banner), without the overhead. */
   duration: number;
-  /** Sim time (incl. overhead) when the run started. */
+  /** Real sim time (incl. overhead) when the run started. */
   start: number;
+  /** Highest auto speed reached in the run. */
+  maxSpeed: number;
   /** Tree levels bought right after this run. */
   bought: number;
+  /** Coins earned in the run (incl. clear bonus). */
+  earned: number;
+  /** Coins spent on balls in the run. */
+  spent: number;
 }
 
 interface SeedResult {
@@ -63,13 +75,23 @@ function median(xs: number[]): number {
   return a.length % 2 ? a[m]! : (a[m - 1]! + a[m]!) / 2;
 }
 
-/** Lazy scenario: one free summon at t = 0 on the tutorial, then nothing. Seconds until it is cleared. */
+/**
+ * Lazy scenario on the tutorial: the player taps Summon once only when no ball
+ * is alive (free or paid), checking once per real second. Real seconds until
+ * it is cleared.
+ */
 function runLazy(): number | null {
   const g = new Game(pictures);
-  g.summon();
-  for (let step = 0; step < LAZY_LIMIT_S * STEP_HZ; step++) {
+  let real = 0;
+  let nextLook = 0;
+  while (real < LAZY_LIMIT_S) {
+    if (real >= nextLook) {
+      if (g.totalBalls === 0) g.summon();
+      nextLook += 1;
+    }
+    real += STEP_S / g.autoSpeed;
     g.step();
-    if (g.events.clears > 0) return g.gameTime;
+    if (g.events.clears > 0) return real;
   }
   return null;
 }
@@ -79,15 +101,19 @@ function runSeed(seed: number): SeedResult {
   const g = new Game(pictures);
   const action = makeBotAction();
   const runs: RunRecord[] = [];
+  /** Real seconds of play (Σ STEP_S / autoSpeed) so far, without overhead. */
+  let played = 0;
   let overhead = 0;
   let tutorial: number | null = null;
-  let runStartStep = 0;
+  let runStartPlayed = 0;
   let runStartTime = 0;
+  let maxSpeed = 1;
+  let spent = 0;
   const rng = new Rng(seed);
   const jitter = (): number => Math.round((rng.next() * 2 - 1) * JITTER_STEPS);
   let nextTick = Math.floor(rng.next() * TICK_STEPS);
   let clears = 0;
-  const now = (): number => g.steps / STEP_HZ + overhead;
+  const now = (): number => played + overhead;
   while (now() < LIMIT_S) {
     if (g.runPhase === 'summary') {
       const tierPlayed = g.bannerTier;
@@ -95,22 +121,32 @@ function runSeed(seed: number): SeedResult {
       runs.push({
         tier: tierPlayed,
         won: g.run.won,
-        duration: (g.steps - runStartStep) / STEP_HZ,
+        duration: played - runStartPlayed,
         start: runStartTime,
+        maxSpeed,
         bought,
+        earned: g.run.earned + g.run.clearBonus,
+        spent,
       });
+      spent = 0;
       overhead += SIM_RUN_OVERHEAD_S;
       if (g.tier > LAST_TIER) break;
       g.startRun();
-      runStartStep = g.steps;
+      runStartPlayed = played;
       runStartTime = now();
+      maxSpeed = 1;
       nextTick = g.steps + Math.floor(rng.next() * TICK_STEPS);
       continue;
     }
     if (g.steps >= nextTick) {
+      const c0 = g.coins;
       runBotTurn(g, action);
+      spent += c0 - g.coins;
       nextTick += TICK_STEPS + jitter();
     }
+    const sp = g.autoSpeed;
+    if (sp > maxSpeed) maxSpeed = sp;
+    played += STEP_S / sp;
     g.step();
     if (tutorial === null && g.events.clears > clears && g.tier === 0) tutorial = now();
     clears = g.events.clears;
@@ -178,7 +214,7 @@ function main(): void {
     }
     const lines: string[] = [];
     for (const [tier, list] of [...byTier.entries()].sort((a, b) => a[0] - b[0])) {
-      const durs = list.map((x) => `${x.won ? 'W' : 'F'}${Math.round(x.duration)}${x.bought ? '' : '*'}`).join(' ');
+      const durs = list.map((x) => `${x.won ? 'W' : 'F'}${Math.round(x.duration)}${x.maxSpeed > 1 ? `x${x.maxSpeed}` : ''}${x.bought ? '' : '*'}`).join(' ');
       lines.push(`T${String(tier).padStart(2)} start ${fmt(list[0]!.start).padStart(7)}  runs ${list.length}  ${durs}`);
     }
     console.log(lines.join('\n'));
@@ -188,11 +224,16 @@ function main(): void {
     const dAll = out.map((x) => x.duration);
     const f = failStats(r.runs);
     console.log(
-      `first failed tier ${firstFail ? firstFail.tier : '-'} | runs/tier 1–10 ${runsPerTier(r.runs, 1, 10).toFixed(2)}, 11–20 ${runsPerTier(r.runs, 11, 20).toFixed(2)}, 21–30 ${runsPerTier(r.runs, 21, 30).toFixed(2)}, 31–40 ${runsPerTier(r.runs, 31, 40).toFixed(2)}`,
+      `first failed tier ${firstFail ? firstFail.tier : '-'} | runs/tier 1–10 ${runsPerTier(r.runs, 1, 10).toFixed(2)}, 13–20 ${runsPerTier(r.runs, 13, 20).toFixed(2)}, 21–30 ${runsPerTier(r.runs, 21, 30).toFixed(2)}, 31–40 ${runsPerTier(r.runs, 31, 40).toFixed(2)} | sped-up runs ${out.filter((x) => x.maxSpeed > 1).length}/${out.length}`,
     );
     console.log(
       `run s (tiers 1–30) min ${Math.min(...d30).toFixed(0)} med ${median(d30).toFixed(0)} max ${Math.max(...d30).toFixed(0)} | (all) min ${Math.min(...dAll).toFixed(0)} med ${median(dAll).toFixed(0)} max ${Math.max(...dAll).toFixed(0)}`,
     );
+    const sumE = out.reduce((a, x) => a + x.earned, 0);
+    const sumS = out.reduce((a, x) => a + x.spent, 0);
+    const sx3 = out.filter((x) => x.maxSpeed >= 3).length / Math.max(1, out.length);
+    const sx5 = out.filter((x) => x.maxSpeed >= 5).length / Math.max(1, out.length);
+    console.log(`balls ate ${((100 * sumS) / Math.max(1, sumE)).toFixed(0)}% of earnings (tree share ${((100 * (sumE - sumS)) / Math.max(1, sumE)).toFixed(0)}%) | runs reaching x3 ${(sx3 * 100).toFixed(0)}%, x5 ${(sx5 * 100).toFixed(0)}%`);
     console.log(`failed runs ${f.fails}, followed by a purchase ${f.followed}, longest no-purchase fail streak ${f.streak}`);
     console.log(
       'tree: ' +
@@ -206,41 +247,65 @@ function main(): void {
   const checks: Array<[string, boolean, string]> = [];
   const all = (fn: (r: SeedResult) => boolean): boolean => results.every(fn);
   const tut = results.map((r) => r.tutorial ?? Infinity);
-  checks.push(['P1', all((r) => (r.tutorial ?? Infinity) <= 45) && lazy !== null && lazy <= 120, `bot ${tut.map(fmt).join(' ')}; lazy ${fmt(lazy)}`]);
+  // P1 (phase 2d): tutorial ≤ 60 real s for the bot, ≤ 90 real s for a lazy player.
+  checks.push(['P1', all((r) => (r.tutorial ?? Infinity) <= 60) && lazy !== null && lazy <= 90, `bot ${tut.map(fmt).join(' ')}; lazy ${fmt(lazy)}`]);
   const t1 = results.map((r) => r.runs.find((x) => x.tier === 1));
   checks.push([
     'P2',
     t1.every((x) => x !== undefined && x.won && x.duration >= 60 && x.duration <= 180),
     t1.map((x) => (x ? `${x.won ? 'W' : 'F'} ${x.duration.toFixed(0)}s` : '-')).join(', '),
   ]);
+  // P3: no walls before the first teaching failure (tiers 1–10 ≈ one run each, 20–240 s).
   const p3 = results.map((r) => {
-    const rs = r.runs.filter((x) => x.tier >= 1 && x.tier <= 20);
-    return { avg: runsPerTier(r.runs, 1, 20), ok: rs.every((x) => x.duration >= 20 && x.duration <= 240), min: Math.min(...rs.map((x) => x.duration)), max: Math.max(...rs.map((x) => x.duration)) };
+    const rs = r.runs.filter((x) => x.tier >= 1 && x.tier <= 10);
+    return { avg: runsPerTier(r.runs, 1, 10), ok: rs.every((x) => x.duration >= 20 && x.duration <= 240), min: Math.min(...rs.map((x) => x.duration)), max: Math.max(...rs.map((x) => x.duration)) };
   });
   checks.push(['P3', p3.every((x) => x.avg <= 1.2 && x.ok), p3.map((x) => `${x.avg.toFixed(2)} (${x.min.toFixed(0)}–${x.max.toFixed(0)} s)`).join(', ')]);
+  // P4 (phase 2d): first failed run at tier 11–14.
   const ff = results.map((r) => r.runs.find((x) => !x.won && x.tier > 0)?.tier ?? null);
-  checks.push(['P4', ff.every((t) => t !== null && t >= 18 && t <= 30), ff.map((t) => t ?? '-').join(', ')]);
-  const p5 = results.map((r) => ({ t30: firstStart(r.runs, 30), avg: runsPerTier(r.runs, 21, 30) }));
+  checks.push(['P4', ff.every((t) => t !== null && t >= 11 && t <= 14), ff.map((t) => t ?? '-').join(', ')]);
+  // P5 (phase 2d): tiers 13–30 steady (1.2–2.0 runs per tier), tier 30 reached in 45–75 real min.
+  const p5 = results.map((r) => ({ t30: firstStart(r.runs, 30), avg: runsPerTier(r.runs, 13, 30) }));
   checks.push([
     'P5',
-    p5.every((x) => x.t30 !== null && x.t30 >= 45 * 60 && x.t30 <= 90 * 60 && x.avg >= 1.1 && x.avg <= 2.0),
+    p5.every((x) => x.t30 !== null && x.t30 >= 45 * 60 && x.t30 <= 75 * 60 && x.avg >= 1.2 && x.avg <= 2.0),
     p5.map((x) => `T30 ${fmt(x.t30)} / ${x.avg.toFixed(2)}`).join(', '),
   ]);
   const p6 = results.map((r) => ({ avg: runsPerTier(r.runs, 31, 40), t33: firstStart(r.runs, 33) }));
+  // P6: after tier 30, exponential walls (several runs per tier).
   checks.push(['P6', p6.every((x) => x.avg >= 2.5 && x.t33 !== null), p6.map((x) => `${x.avg.toFixed(2)} / T33 ${fmt(x.t33)}`).join(', ')]);
+  // P7 (phase 2d): runs short enough for a bus ride: none under 20 s, ≥ 85% in 30–180 s, ≥ 95% ≤ 300 s (real time).
   const p7 = results.map((r) => {
     const rs = r.runs.filter((x) => x.tier > 0);
+    const n = Math.max(1, rs.length);
     const short = rs.filter((x) => x.duration < 20).length;
-    const le300 = rs.length ? rs.filter((x) => x.duration <= 300).length / rs.length : 0;
-    return { short, le300 };
+    const mid = rs.filter((x) => x.duration >= 30 && x.duration <= 180).length / n;
+    const le300 = rs.filter((x) => x.duration <= 300).length / n;
+    return { short, mid, le300 };
   });
-  checks.push(['P7', p7.every((x) => x.short === 0 && x.le300 >= 0.9), p7.map((x) => `<20s ${x.short}, ≤300s ${(x.le300 * 100).toFixed(0)}%`).join(', ')]);
+  checks.push([
+    'P7',
+    p7.every((x) => x.short === 0 && x.mid >= 0.85 && x.le300 >= 0.95),
+    p7.map((x) => `<20s ${x.short}, 30–180s ${(x.mid * 100).toFixed(0)}%, ≤300s ${(x.le300 * 100).toFixed(0)}%`).join(', '),
+  ]);
   const p8 = results.map((r) => failStats(r.runs));
   checks.push([
     'P8',
     p8.every((x) => (x.fails === 0 || x.followed / x.fails >= 0.75) && x.streak < 4),
     p8.map((x) => `${x.followed}/${x.fails}, streak ${x.streak}`).join('; '),
   ]);
+
+  // ------------------------------------------------------------ summary over all seeds
+  const allOut = results.flatMap((r) => r.runs.filter((x) => x.tier > 0));
+  const durAll = allOut.map((x) => x.duration);
+  const share = (fn: (x: RunRecord) => boolean): string => `${((100 * allOut.filter(fn).length) / Math.max(1, allOut.length)).toFixed(0)}%`;
+  const band = (lo: number, hi: number): string => results.map((r) => runsPerTier(r.runs, lo, hi).toFixed(2)).join(' ');
+  console.log('\n=== summary (all seeds) ===');
+  console.log(`first failed tier ${results.map((r) => r.runs.find((x) => !x.won && x.tier > 0)?.tier ?? '-').join(' ')} | tier 30 reached at ${results.map((r) => fmt(firstStart(r.runs, 30))).join(' ')}`);
+  console.log(`runs/tier 1–12 ${band(1, 12)} | 13–30 ${band(13, 30)} | 31–40 ${band(31, 40)}`);
+  console.log(
+    `run length real s: min ${Math.min(...durAll).toFixed(0)} med ${median(durAll).toFixed(0)} max ${Math.max(...durAll).toFixed(0)} | 30–180 s ${share((x) => x.duration >= 30 && x.duration <= 180)} | reaching x3 ${share((x) => x.maxSpeed >= 3)}, x5 ${share((x) => x.maxSpeed >= 5)}`,
+  );
 
   console.log('\n=== pacing targets ===');
   for (const [id, ok, detail] of checks) console.log(`${id} ${ok ? 'PASS' : 'FAIL'}  ${detail}`);

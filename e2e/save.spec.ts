@@ -35,8 +35,8 @@ async function allHp(page: Page): Promise<number[]> {
   });
 }
 
-test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, earned, free/bought, ball classes and HP, bank, tree, best (2c criterion 26)', async ({ page, context }) => {
-  // Heavy unlocked and saved; then a run with a wallet so heavy and basic balls can be bought.
+test('reload mid-run restores the run (save v4): tier, map, pixel HP, coins, earned, free/bought, ball classes and HP, tree, best (2c criterion 26, 2d §9)', async ({ page, context }) => {
+  // Heavy unlocked and saved; then a run with coins so heavy and basic balls can be bought.
   await runWithHeavy(page, '', true);
   await open(page, '?seed=1&coins=20000');
   await page.locator('#chip-heavy').tap();
@@ -57,7 +57,7 @@ test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, ea
   const ballHp = await page.evaluate(() => (window as unknown as { __game: { ballHpLeft(): number[] } }).__game.ballHpLeft());
   expect(saved.pixelsLeft).toBeLessThan(saved.pixelsTotal);
 
-  // Only the namespaced key, version 3, every field of "Save v3".
+  // Only the namespaced key, version 4, every field of "Save v4" (one coin balance, auto speed-up clock).
   const storage = await page.evaluate(() => {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)!);
@@ -65,11 +65,12 @@ test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, ea
   });
   expect(storage.keys).toEqual([KEY]);
   const d = storage.data;
-  expect(d.v).toBe(3);
-  for (const f of ['savedAt', 'bank', 'tier', 'best', 'tree', 'run', 'selected', 'seenHeavy', 'hintDone', 'hintWearDone', 'hint90Done', 'stats', 'settings']) {
+  expect(d.v).toBe(4);
+  expect(d).not.toHaveProperty('bank');
+  for (const f of ['savedAt', 'coins', 'tier', 'best', 'tree', 'run', 'selected', 'seenHeavy', 'hintDone', 'hintWearDone', 'hint90Done', 'stats', 'settings']) {
     expect(d, f).toHaveProperty(f);
   }
-  for (const f of ['mapId', 'tier', 'hp', 'wallet', 'earned', 'freeLeft', 'boughtBasic', 'boughtHeavy', 'balls', 'bombCooldown']) {
+  for (const f of ['mapId', 'tier', 'hp', 'earned', 'freeLeft', 'boughtBasic', 'boughtHeavy', 'balls', 'bombCooldown', 'launched', 'realSince']) {
     expect(d.run, f).toHaveProperty(f);
   }
   for (const f of ['pixelsBroken', 'coinsEarned', 'picturesCleared', 'ballsBought', 'ballsBroken', 'bombsLaunched', 'runs', 'runsFailed', 'taps', 'playSeconds']) {
@@ -95,8 +96,7 @@ test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, ea
   expect(g.runState).toBe('playing');
   expect(g.tier).toBe(saved.tier);
   expect(g.mapId).toBe(saved.mapId);
-  expect(g.wallet).toBeCloseTo(saved.wallet, 6);
-  expect(g.bank).toBeCloseTo(saved.bank, 6);
+  expect(g.coins).toBeCloseTo(saved.coins, 6);
   expect(g.best).toBe(saved.best);
   expect(g.run.earned).toBeCloseTo(saved.run.earned, 6);
   expect(g.run.freeLeft).toBe(saved.run.freeLeft);
@@ -105,7 +105,8 @@ test('reload mid-run restores the run (save v3): tier, map, pixel HP, wallet, ea
   expect(g.ballsAlive).toEqual(saved.ballsAlive);
   expect(g.selected).toBe('heavy');
   expect(g.tree).toEqual(saved.tree);
-  expect(g.camera.mode).toBe('auto');
+  // Phase 2d §7: every first load starts with the 1 s whole-picture intro, also mid-run.
+  expect(g.camera.mode).toBe('intro');
   expect(await allHp(page2)).toEqual(hp);
   const hp2 = await page2.evaluate(() => (window as unknown as { __game: { ballHpLeft(): number[] } }).__game.ballHpLeft());
   expect([...hp2].sort((a, b) => a - b)).toEqual([...ballHp].sort((a, b) => a - b));
@@ -138,13 +139,13 @@ test('reload on the summary reopens it from the saved last run; reload on the tr
   const map = await page.locator('#summary-map').textContent();
   const earned = await page.locator('#summary-earned').textContent();
   const best = await page.locator('#summary-best').textContent();
-  const bankText = await page.locator('#summary-bank').textContent();
+  const coinsText = await page.locator('#summary-balance').textContent();
   await page.waitForTimeout(1100); // let the run-end save land
 
   await open(page, '?seed=1');
   await until(page, 'g.runState === "summary"', 5000);
   const g = await game(page);
-  expect(g.bank).toBe(g0.bank);
+  expect(g.coins).toBe(g0.coins);
   expect(g.balls).toBe(0);
   expect(g.tier).toBe(1);
   await expect(page.locator('#summary-screen')).toBeVisible();
@@ -152,7 +153,7 @@ test('reload on the summary reopens it from the saved last run; reload on the tr
   await expect(page.locator('#summary-map')).toHaveText(map!);
   await expect(page.locator('#summary-earned')).toHaveText(earned!);
   await expect(page.locator('#summary-best')).toHaveText(best!);
-  await expect(page.locator('#summary-bank')).toHaveText(bankText!);
+  await expect(page.locator('#summary-balance')).toHaveText(coinsText!);
   await expect(page.locator('#summary-broken')).toHaveText(/^Broken \d+ \/ \d+ \(\d+%\)$/);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bounce-breaker:save')!));
   expect(saved.run).toBeNull();

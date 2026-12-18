@@ -4,11 +4,12 @@ import { cellColor } from '../game/cellColor';
 import { CLS_HEAVY } from '../game/economy';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
+import { CoinPops, popAlpha, popRise, type GridView } from './coinPops';
 import type { GameLayout } from './layout';
 import { BALL_BREAK_FX_CAPACITY, type RunView } from './runView';
 
 /** What the renderer reads: the Game plus the phase 2c ball HP and break effects. */
-export type RenderGame = Game & Pick<RunView, 'ballBreakFx'> & { readonly balls: { readonly hp: Float32Array }; readonly derived: { readonly ballHp: number } };
+export type RenderGame = Game & Pick<RunView, 'ballBreakFx' | 'coinFx'> & { readonly balls: { readonly hp: Float32Array }; readonly derived: { readonly ballHp: number } };
 
 export const BG = '#14101f';
 export const FRAME = '#3b3156';
@@ -21,6 +22,13 @@ const HEAVY_RIM = '#c9cfdb';
 const BOMB_COLOR = '#ff8a2a';
 const BOMB_RIM = '#5a1e00';
 const RING_COLOR = '#ffd07a';
+/** Coin pop-up text: gold with a dark outline. */
+const POP_FILL = '#ffd24a';
+const POP_OUTLINE = '#2a1a05';
+const POP_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+/** Pop-up font size: ~1.1 cells, but at least / at most these CSS px (readable at fit zoom, not huge zoomed in). */
+const POP_MIN_CSS = 12;
+const POP_MAX_CSS = 20;
 /** Drawn diameters in cells (spec "Visuals"). */
 const BASIC_DIAMETER = 0.5;
 const HEAVY_DIAMETER = 0.7;
@@ -91,6 +99,11 @@ export class Renderer {
   private readonly sprites: HTMLCanvasElement[] = [];
   private readonly spriteHalf = new Float64Array(BOMB_SPRITE + 1);
   private spriteCell = -1;
+  /** "+X" coin pop-ups (phase 2d §3). */
+  readonly pops: CoinPops;
+  private readonly popView: GridView = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  private popFontPx = -1;
+  private popFont = '';
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -101,6 +114,7 @@ export class Renderer {
     this.boardCanvas = document.createElement('canvas');
     this.boardCtx = this.boardCanvas.getContext('2d')!;
     for (let k = 0; k <= BOMB_SPRITE; k++) this.sprites.push(document.createElement('canvas'));
+    this.pops = new CoinPops(game.coinFx);
     this.useBoard(game.board);
   }
 
@@ -120,6 +134,7 @@ export class Renderer {
     this.flashFlag = new Uint8Array(w * h);
     this.flashCount = 0;
     this.boardVersion = -1;
+    this.pops.clear(this.game.coinFx);
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -258,7 +273,8 @@ export class Renderer {
 
   // ------------------------------------------------------------ frame
 
-  render(alpha: number): void {
+  /** Draws a frame. `nowS`: real time in seconds (coin pop-ups animate in real time). */
+  render(alpha: number, nowS = performance.now() / 1000): void {
     const l = this.layout;
     if (!l) return;
     this.updateBoard();
@@ -310,7 +326,8 @@ export class Renderer {
     const x1 = this.px1;
     const y1 = this.py1;
     const hpLeft = balls.hp;
-    const maxHp = this.game.derived.ballHp;
+    // Max HP of this run's balls (the tutorial has its own low ball HP).
+    const maxHp = this.game.newBallHp;
     for (let i = 0; i < balls.count; i++) {
       const c = (balls.cls[i] === CLS_HEAVY ? WEAR_STAGES : 0) + wearStage(hpLeft[i]!, maxHp);
       const hs = half[c]!;
@@ -340,12 +357,54 @@ export class Renderer {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    // Clear the tool row last, so no ring or sprite ever draws under its buttons.
+    this.drawCoinPops(gx, gy, cell, nowS);
+    // Clear the tool row last, so no ring, sprite or pop-up ever draws under its buttons.
     if (this.th > 0 && this.tw > 0) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = BG;
       ctx.fillRect(this.tx0, this.ty0, this.tw, this.th);
     }
+  }
+
+  /** "+X" pop-ups over broken pixels: gold, outlined, rising ~1 cell and fading (coinPops.ts). */
+  private drawCoinPops(gx: number, gy: number, cell: number, now: number): void {
+    const v = this.popView;
+    v.minX = (this.px0 - gx) / cell;
+    v.minY = (this.py0 - gy) / cell;
+    v.maxX = (this.px1 - gx) / cell;
+    v.maxY = (this.py1 - gy) / cell;
+    const pops = this.pops;
+    const fx = this.game.coinFx;
+    pops.sync(fx, fx.amount.length, v, now);
+    if (pops.count === 0) return;
+    const ctx = this.ctx;
+    const dpr = this.layout!.dpr;
+    const fontPx = Math.round(Math.min(POP_MAX_CSS * dpr, Math.max(POP_MIN_CSS * dpr, cell * 1.1)));
+    if (fontPx !== this.popFontPx) {
+      this.popFontPx = fontPx;
+      this.popFont = `900 ${fontPx}px ${POP_FONT_FAMILY}`;
+    }
+    ctx.font = this.popFont;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2, Math.round(fontPx / 5));
+    ctx.strokeStyle = POP_OUTLINE;
+    ctx.fillStyle = POP_FILL;
+    const rise = Math.max(cell, fontPx);
+    for (let i = 0; i < pops.born.length; i++) {
+      const b = pops.born[i]!;
+      if (b < 0) continue;
+      const age = now - b;
+      const x = Math.round(gx + pops.x[i]! * cell);
+      const y = Math.round(gy + pops.y[i]! * cell - popRise(age) * rise);
+      if (x < this.px0 || x > this.px1 || y < this.py0 || y > this.py1) continue;
+      ctx.globalAlpha = popAlpha(age);
+      const t = pops.text[i]!;
+      ctx.strokeText(t, x, y);
+      ctx.fillText(t, x, y);
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** Ball breaks: a ring in the ball's colour shrinking from its radius to 0 over BALL_BREAK_RING_S. */

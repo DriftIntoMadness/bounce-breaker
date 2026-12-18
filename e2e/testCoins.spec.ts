@@ -1,9 +1,9 @@
 import { expect, frames, game, open, SHOTS, test } from './helpers';
 
 // TEMPORARY: the "+100T (test)" button. Delete this file together with src/ui/testCoins.ts.
-test('@smoke the +100T test button adds 100 trillion to the bank and buys nothing', async ({ page }) => {
+test('@smoke the +100T test button adds 100 trillion to the coins and buys nothing', async ({ page }) => {
   await open(page, '?seed=1&nosave=1');
-  const bank = () => page.evaluate(() => (window as unknown as { __game: { bank: number } }).__game.bank);
+  const bank = () => page.evaluate(() => (window as unknown as { __game: { coins: number } }).__game.coins);
   const before = await bank();
   const balls = (await game(page)).balls;
   await page.locator('#btn-test-coins').tap();

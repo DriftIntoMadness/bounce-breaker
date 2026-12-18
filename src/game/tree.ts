@@ -7,7 +7,7 @@ import {
   BOMB_COOLDOWN_S,
   BOMB_DAMAGE_MULT,
   BOMB_RADIUS_BASE,
-  RECHARGE_PER_LEVEL,
+  BOMB_COOLDOWN_MIN_S,
   BULK_DISCOUNT_PER_LEVEL,
   COIN_VALUE_MULT_PER_LEVEL,
   EXTRA_BALL_PER_LEVEL,
@@ -180,9 +180,15 @@ export function bombRadius(level: number): number {
   return round9(BOMB_RADIUS_BASE + BLAST_RADIUS_PER_LEVEL * level);
 }
 
-/** Bomb cooldown (game seconds) at a Recharge level. */
+/**
+ * Bomb cooldown (game seconds) at a Recharge level: linear from
+ * BOMB_COOLDOWN_S at level 0 to exactly BOMB_COOLDOWN_MIN_S at the Recharge
+ * node's max level (clamped outside 0..max).
+ */
 export function bombCooldown(level: number): number {
-  return round9(BOMB_COOLDOWN_S * RECHARGE_PER_LEVEL ** level);
+  const max = TREE_NODES[NODE_RECHARGE]!.max;
+  const t = max > 0 ? Math.min(1, Math.max(0, level / max)) : 0;
+  return round9(BOMB_COOLDOWN_S - (BOMB_COOLDOWN_S - BOMB_COOLDOWN_MIN_S) * t);
 }
 
 /** Rounds away float noise (1.6 + 3 × 0.4 = 2.8000000000000003 → 2.8). */

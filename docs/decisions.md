@@ -2,6 +2,10 @@
 
 Newest first. Format: date, decision, why, how to undo.
 
+- **2026-12-18 – Phase 2d (owner feedback) details the lead filled in:** the skill tree stays between runs (money now persists, so unspent coins simply carry over); the tutorial can't be lost (a free ball is granted instead of a fail); "+X" pop-ups skip the 90% crumble (hundreds at once); the auto speed-up counts real seconds from the run's first ball and also applies to the tutorial; old saves move to the first tier of the same map under 3 tiers per map, keeping coins = bank + any mid-run wallet.
+  Why: the owner's notes didn't cover these; these are the least surprising choices. Contract: `docs/specs/phase2d-feedback.md`.
+  Undo: change the contract and the matching code in `src/game/game.ts` / `save.ts`.
+
 - **2026-12-17 – Previews deploy when `npm run check` + `npm run e2e:smoke` pass; the full e2e suite runs in the same workflow but no longer blocks deploys.**
   Why: the owner wants a live preview after every engineering piece; work in progress can have failing long tests while the game itself runs fine. Phase gates still require the full suite (docs/TEAM.md).
   Undo: remove `continue-on-error: true` from the "Full e2e" step in `.github/workflows/deploy.yml`.

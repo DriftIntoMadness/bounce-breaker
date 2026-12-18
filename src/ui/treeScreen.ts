@@ -3,11 +3,13 @@ import { formatNumber } from '../game/format';
 import type { NodeState } from '../game/tree';
 import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
+import { levelShort } from './runText';
 import { nodeEffect, type TreeTextView } from './treeText';
 
 /** What the tree screen reads from the game (Game satisfies it). */
 export interface TreeScreenView extends TreeTextView {
-  readonly bank: number;
+  /** The one persistent coin balance (phase 2d). */
+  readonly coins: number;
   readonly tier: number;
   nodeState(id: string): NodeState;
   nodeCost(id: string): number;
@@ -63,7 +65,7 @@ interface NodeView {
 
 /**
  * Full-screen skill tree (HTML), open only between runs; nodes are paid
- * from the bank. The header shows the bank, the bottom a big "Play Tier T"
+ * from the coins. The header shows the coins, the bottom a big "Play Level L - Tier T"
  * button that starts the next run. Nodes
  * show name, level and cost with state classes; tapping one opens the bottom
  * panel with the effect line and the Buy button, which stays open after
@@ -73,7 +75,7 @@ export class TreeScreen {
   readonly root: HTMLElement;
   private readonly bankText: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
-  /** "Play Tier T" (starts the next run). */
+  /** "Play Level L - Tier T" (starts the next run). */
   readonly playBtn: HTMLButtonElement;
   private readonly nodes: NodeView[] = [];
   private readonly panel: HTMLElement;
@@ -103,8 +105,8 @@ export class TreeScreen {
     const header = el('div', 'tree-header', this.root);
     const coins = el('div', 'coins tree-coins', header);
     el('span', 'coin-icon', coins);
-    this.bankText = el('span', 'coins-text', coins, STR.bank('0'));
-    this.bankText.id = 'tree-bank';
+    this.bankText = el('span', 'coins-text', coins, STR.coinsLine('0'));
+    this.bankText.id = 'tree-coins';
     el('div', 'tree-title', header, STR.treeTitle);
     const close = button('icon-btn close-btn', header, '', handlers.onClose);
     this.closeBtn = close;
@@ -174,7 +176,7 @@ export class TreeScreen {
     this.buyBtn.hidden = true;
 
     const foot = el('div', 'tree-foot', this.root);
-    this.playBtn = button('play-btn', foot, STR.playTier(0), handlers.onPlay);
+    this.playBtn = button('play-btn', foot, STR.playTier(levelShort(0)), handlers.onPlay);
     this.playBtn.id = 'tree-play';
   }
 
@@ -211,17 +213,18 @@ export class TreeScreen {
     this.update();
   }
 
-  /** Call every frame while open (the test button can change the bank). */
+  /** Call every frame while open (the test button can change the coins). */
   update(): void {
     const game = this.game;
-    const bank = game.bank;
+    const bank = game.coins;
     if (bank !== this.lastBank) {
       this.lastBank = bank;
-      setText(this.bankText, STR.bank(formatNumber(bank)));
+      setText(this.bankText, STR.coinsLine(formatNumber(bank)));
     }
     if (game.tier !== this.lastTier) {
       this.lastTier = game.tier;
-      setText(this.playBtn, STR.playTier(game.tier));
+      // Only breaks after "Play" when it does not fit one line ("Play" / "Level 12 - Tier 3").
+      setText(this.playBtn, STR.playTier(levelShort(game.tier).replace(/ /g, '\u00a0')));
     }
 
     for (const v of this.nodes) {

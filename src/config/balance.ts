@@ -21,7 +21,7 @@ export const HEAVY_HALF_SIZE = 0.35;
 /** Heavy speed relative to basic. */
 export const HEAVY_SPEED_MULT = 0.75;
 /** Heavy damage = floor(Power × this × (1 + HEAVY_IMPACT_PER_LEVEL × Heavy Impact level)). */
-export const HEAVY_DAMAGE_MULT = 2;
+export const HEAVY_DAMAGE_MULT = 1.5;
 
 // ---------------------------------------------------------------- directions
 
@@ -61,7 +61,7 @@ export const BASIC_FREE_BALLS = 1;
 export const EXTRA_BALL_PER_LEVEL = 1;
 /** k-th paid basic ball of a run costs max(1, round(BASE × GROWTH^(k−1) × discount)). */
 export const BASIC_BALL_BASE = 3;
-export const BASIC_BALL_GROWTH = 1.28;
+export const BASIC_BALL_GROWTH = 1.35;
 /** Heavy price per run = max(1, round(BASE × GROWTH^(heavy bought this run) × discount)). */
 export const HEAVY_BALL_BASE = 30;
 export const HEAVY_BALL_GROWTH = 1.35;
@@ -72,8 +72,10 @@ export const HEAVY_BALL_GROWTH = 1.35;
 export const BALL_HP = 60;
 /** Ball HP factor per Toughness level (additive). */
 export const TOUGHNESS_PER_LEVEL = 0.05;
-/** Balls wear on tier 0 (the tutorial). */
-export const TUTORIAL_WEAR = false;
+/** Balls wear on tier 0 (the tutorial), phase 2d: shows the mechanic early. */
+export const TUTORIAL_WEAR = true;
+/** Ball HP (bounces) on tier 0, instead of the Toughness-based HP (phase 2d). */
+export const TUTORIAL_BALL_HP = 12;
 
 // ---------------------------------------------------------------- economy
 
@@ -90,7 +92,7 @@ export const TUTORIAL_CLEAR_BONUS_FRACTION = 4.5;
 
 /** Picture of tier 0 (the heart tutorial). */
 export const TUTORIAL_MAP = 'p0';
-/** Map order (picture ids from src/levels/); map m (1-based) has tiers 2m − 1 and 2m, then they loop. */
+/** Map order (picture ids from src/levels/); map m (1-based) has tiers 3m − 2, 3m − 1 and 3m, then they loop. */
 export const MAPS: readonly string[] = [
   'p1',
   'flower',
@@ -109,20 +111,20 @@ export const MAPS: readonly string[] = [
   'penguin',
   'guitar',
 ];
-/** Highest tier accepted from a save or ?tier=N (keeps every budget(T) finite). */
-export const MAX_TIER = 2000;
-/** Tiers per map. */
-export const TIERS_PER_MAP = 2;
+/** Highest tier accepted from a save or ?tier=N (keeps every budget(T) finite: 1.75^988 fits in a double). */
+export const MAX_TIER = 1000;
+/** Tiers per map (phase 2d: "Level L - <map> - Tier 1/2/3"). */
+export const TIERS_PER_MAP = 3;
 /** Total HP of tier 1. */
-export const TIER_HP_BASE = 900;
+export const TIER_HP_BASE = 200;
 /** HP growth per tier up to TIER_HP_LATE_FROM. */
-export const TIER_HP_GROWTH = 1.37;
+export const TIER_HP_GROWTH = 2.0;
 /** Tier after which the late growth applies. */
-export const TIER_HP_LATE_FROM = 30;
+export const TIER_HP_LATE_FROM = 12;
 /** HP growth per tier after TIER_HP_LATE_FROM. */
-export const TIER_HP_LATE_GROWTH = 1.33;
-/** Extra HP on each map's second (even) tier. */
-export const MAP_FINAL_TIER_HP_MULT = 1.2;
+export const TIER_HP_LATE_GROWTH = 1.75;
+/** Extra HP on each map's last tier (T % TIERS_PER_MAP == 0). */
+export const MAP_FINAL_TIER_HP_MULT = 1.1;
 
 // ---------------------------------------------------------------- runs (phase 2c)
 
@@ -130,8 +132,22 @@ export const MAP_FINAL_TIER_HP_MULT = 1.2;
 export const OUT_OF_BALLS_BANNER_S = 1.5;
 /** Game seconds to launch a ready Bomb when out of balls. */
 export const LAST_BOMB_GRACE_S = 5;
-/** Sim only: seconds added per run for summary and tree. */
+/** Sim only: real seconds added per run for summary and tree. */
 export const SIM_RUN_OVERHEAD_S = 4;
+
+/** Auto speed-up (phase 2d section 4): first threshold, real-time-equivalent seconds since the run's first ball. */
+export const AUTO_SPEED_1_AT_S = 60;
+/** Second threshold, real-time-equivalent seconds. */
+export const AUTO_SPEED_2_AT_S = 120;
+/**
+ * Once a run has lasted `at` real-time-equivalent seconds since its first ball
+ * launch, the game runs `speed`× faster (the UI multiplies its clock by
+ * game.autoSpeed). Ascending by `at`.
+ */
+export const AUTO_SPEEDS: ReadonlyArray<{ readonly at: number; readonly speed: number }> = [
+  { at: AUTO_SPEED_1_AT_S, speed: 3 },
+  { at: AUTO_SPEED_2_AT_S, speed: 5 },
+];
 
 /** Collapse starts when pixels left ≤ ceil(this × total pixels). */
 export const COLLAPSE_THRESHOLD = 0.1;
@@ -188,10 +204,10 @@ export const BLAST_POWER_PER_LEVEL = 0.25;
 export const BOMB_RADIUS_BASE = 1.6;
 /** Radius gained per Blast Radius level. */
 export const BLAST_RADIUS_PER_LEVEL = 0.4;
-/** Game seconds of recharge after an explosion or fizzle. */
-export const BOMB_COOLDOWN_S = 25;
-/** Cooldown multiplier per Recharge level (multiplicative). */
-export const RECHARGE_PER_LEVEL = 0.9;
+/** Game seconds of recharge after an explosion or fizzle (Recharge level 0). */
+export const BOMB_COOLDOWN_S = 20;
+/** Recharge time at the Recharge node's max level; linear in between (phase 2d). */
+export const BOMB_COOLDOWN_MIN_S = 5;
 /** Game seconds a bomb may fly without touching a pixel. */
 export const BOMB_FIZZLE_S = 8;
 /** Game seconds of the explosion ring. */
@@ -258,16 +274,16 @@ export interface TreeNodeDef {
  */
 export const TREE_NODES: readonly TreeNodeDef[] = [
   { id: 'root', base: 0, growth: 1, max: 1, parent: null, parentLevel: 0 },
-  { id: 'power', base: 200, growth: 1.5, max: 200, parent: 'root', parentLevel: 1 },
-  { id: 'toughness', base: 100, growth: 2.4, max: 10, parent: 'root', parentLevel: 1 },
-  { id: 'speed', base: 125, growth: 2.1, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'power', base: 200, growth: 1.35, max: 200, parent: 'root', parentLevel: 1 },
+  { id: 'toughness', base: 100, growth: 3.5, max: 10, parent: 'root', parentLevel: 1 },
+  { id: 'speed', base: 125, growth: 3.2, max: 10, parent: 'root', parentLevel: 1 },
   { id: 'coinValue', base: 150, growth: 1.8, max: 200, parent: 'root', parentLevel: 1 },
   { id: 'bulk', base: 200, growth: 2.5, max: 15, parent: 'coinValue', parentLevel: 1 },
-  { id: 'extraBall', base: 750, growth: 4, max: 4, parent: 'bulk', parentLevel: 1 },
+  { id: 'extraBall', base: 750, growth: 8, max: 4, parent: 'bulk', parentLevel: 1 },
   { id: 'bombUnlock', base: 300, growth: 1, max: 1, parent: 'power', parentLevel: 1 },
   { id: 'blastPower', base: 400, growth: 2.2, max: 20, parent: 'bombUnlock', parentLevel: 1 },
-  { id: 'blastRadius', base: 1500, growth: 2.6, max: 5, parent: 'blastPower', parentLevel: 1 },
-  { id: 'recharge', base: 1000, growth: 2.8, max: 8, parent: 'bombUnlock', parentLevel: 1 },
-  { id: 'heavyUnlock', base: 6000, growth: 1, max: 1, parent: 'power', parentLevel: 5 },
-  { id: 'heavyImpact', base: 3000, growth: 1.6, max: 100, parent: 'heavyUnlock', parentLevel: 1 },
+  { id: 'blastRadius', base: 1500, growth: 5, max: 5, parent: 'blastPower', parentLevel: 1 },
+  { id: 'recharge', base: 1000, growth: 4, max: 8, parent: 'bombUnlock', parentLevel: 1 },
+  { id: 'heavyUnlock', base: 800, growth: 1, max: 1, parent: 'power', parentLevel: 3 },
+  { id: 'heavyImpact', base: 3000, growth: 1.6, max: 20, parent: 'heavyUnlock', parentLevel: 1 },
 ];

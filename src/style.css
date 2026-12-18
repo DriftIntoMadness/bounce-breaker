@@ -116,13 +116,43 @@ body {
   justify-content: center;
   gap: 5px;
 }
+.progress.two-line {
+  gap: 3px;
+}
+/* Progress text and the auto speed-up badge ("×3") side by side. */
+.progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
 .progress-text {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 13px;
   font-weight: 700;
   color: var(--muted);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
+}
+.progress-text.two-line {
+  font-size: 11px;
+  line-height: 12px;
+  white-space: normal;
+  text-wrap: balance;
+  max-height: 24px;
+}
+.speed-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 14px;
+  color: #2a1a05;
+  background: var(--accent);
 }
 .progress-track {
   position: relative;
@@ -528,7 +558,7 @@ button {
   color: var(--coin);
   font-variant-numeric: tabular-nums;
 }
-.summary-bank {
+.summary-balance {
   font-size: 20px;
 }
 .summary-btns {
@@ -792,7 +822,8 @@ button {
   max-width: 320px;
   min-height: 56px;
   border-radius: 14px;
-  font-size: 21px;
+  font-size: 19px;
+  line-height: 1.15;
   font-weight: 900;
   background: var(--accent);
   border: 3px solid #c98a14;

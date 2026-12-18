@@ -34,6 +34,19 @@ export const BALL_BREAK_FX_CAPACITY = BREAK_FX_CAPACITY;
 
 export type HintName = 'wear' | '90';
 
+/**
+ * Pixel coin pop-ups (phase 2d §3): ring buffer written by the game when a
+ * pixel breaks: cell centre (grid units), coins it generated, game time.
+ * Slot of the n-th write is n % capacity; `head` counts all writes.
+ */
+export interface CoinFxView {
+  readonly head: number;
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  readonly amount: Float64Array;
+  readonly time: Float64Array;
+}
+
 export interface RunView {
   readonly runPhase: RunPhase;
   /** Current (highest unlocked) tier; 0 = tutorial. */
@@ -42,8 +55,11 @@ export interface RunView {
   readonly mapId: string;
   /** 0-based index into MAPS (-1 on tier 0). */
   readonly mapIndex: number;
-  readonly bank: number;
-  readonly wallet: number;
+  /** The one persistent coin balance (phase 2d §1). */
+  readonly coins: number;
+  /** Auto speed-up of the current run: 1, 3 or 5 (phase 2d §4). */
+  readonly autoSpeed: number;
+  readonly coinFx: CoinFxView;
   /** Best progress % (0–100) on the current tier. */
   readonly bestProgress: number;
   readonly run: Readonly<RunInfo>;

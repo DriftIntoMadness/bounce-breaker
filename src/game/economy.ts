@@ -71,3 +71,13 @@ export function resolveHit(hpLeft: number, maxHp: number, damage: number, coinMu
   out.coins = coins;
   return out;
 }
+
+/**
+ * Total coins a pixel of `maxHp` generates from full HP to broken: all its
+ * damage coins (maxHp × COINS_PER_DAMAGE) plus the break bonus, × coinMult.
+ * Equals the sum of resolveHit().coins over every hit on it (coinMult is fixed
+ * within a run: the tree is only bought between runs). Used for "+X" pop-ups.
+ */
+export function pixelCoins(maxHp: number, coinMult: number): number {
+  return maxHp * (COINS_PER_DAMAGE + BREAK_BONUS_MULT) * coinMult;
+}

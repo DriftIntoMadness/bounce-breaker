@@ -22,6 +22,7 @@ function unlockHeavy(game: Game): void {
 describe('mirror bounces (criterion 13)', () => {
   it('a vertical wall flips only vx', () => {
     const g = makeGame(28, 36, 14, 18);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, 28 - 0.25 - 0.01, 18, dir(1, -1, 45));
     g.step();
     expect(g.balls.sx[0]).toBe(-1);
@@ -32,6 +33,7 @@ describe('mirror bounces (criterion 13)', () => {
 
   it('a horizontal wall flips only vy', () => {
     const g = makeGame(28, 36, 14, 18);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, 10, 0.26, dir(1, -1, 45));
     g.step();
     expect(g.balls.sx[0]).toBe(1);
@@ -42,6 +44,7 @@ describe('mirror bounces (criterion 13)', () => {
 
   it('a vertical pixel face flips only vx and damages the pixel', () => {
     const g = makeGame(12, 12, 2, 2, [[8, 5]], 100);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, 8 - 0.25 - 0.01, 5.5, dir(1, 1, 30));
     g.step();
     expect(g.balls.sx[0]).toBe(-1);
@@ -52,6 +55,7 @@ describe('mirror bounces (criterion 13)', () => {
 
   it('an exact corner hit flips both and the ball returns along its incoming line', () => {
     const g = makeGame(12, 12, 2, 2, [[5, 5]], 100);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, 4.73, 4.73, dir(1, 1, 45));
     g.step();
     expect(g.balls.sx[0]).toBe(-1);
@@ -66,6 +70,7 @@ describe('mirror bounces (criterion 13)', () => {
 
   it('a heavy ball that breaks the pixel keeps going straight', () => {
     const g = makeGame(12, 12, 2, 2, [[8, 5]], 1);
+    g.setWear(false); // tier 0 wears since phase 2d
     unlockHeavy(g);
     g.balls.add(CLS_HEAVY, 8 - 0.35 - 0.01, 5.5, dir(1, -1, 10));
     g.step();
@@ -77,6 +82,7 @@ describe('mirror bounces (criterion 13)', () => {
 
   it('a heavy ball whose pixel survives bounces normally', () => {
     const g = makeGame(12, 12, 2, 2, [[8, 5]], 100);
+    g.setWear(false); // tier 0 wears since phase 2d
     unlockHeavy(g);
     g.balls.add(CLS_HEAVY, 8 - 0.35 - 0.01, 5.5, dir(1, -1, 10));
     g.step();
@@ -87,6 +93,7 @@ describe('mirror bounces (criterion 13)', () => {
 
   it('a heavy ball always bounces off the frame', () => {
     const g = makeGame(12, 12, 2, 2);
+    g.setWear(false); // tier 0 wears since phase 2d
     unlockHeavy(g);
     g.balls.add(CLS_HEAVY, 12 - 0.35 - 0.01, 6, dir(1, 1, 20));
     g.step();
@@ -112,6 +119,7 @@ describe('stall nudge (criterion 14)', () => {
 
   it('45° → 52° after the 12th bounce → 59° after 12 more, in an empty 28 × 36 frame', () => {
     const g = makeGame(28, 36, 14, 18);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, g.board.startX, g.board.startY, dir(1, -1, 45));
     expect(bouncesUntilNudge(g, 1)).toBe(12);
     expect(g.balls.angle[0]).toBeCloseTo(52, 9);
@@ -121,6 +129,7 @@ describe('stall nudge (criterion 14)', () => {
 
   it('78° wraps to 15°', () => {
     const g = makeGame(28, 36, 14, 18);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, g.board.startX, g.board.startY, dir(-1, 1, 78));
     expect(bouncesUntilNudge(g, 1)).toBe(12);
     expect(g.balls.angle[0]).toBeCloseTo(15, 9);
@@ -128,6 +137,7 @@ describe('stall nudge (criterion 14)', () => {
 
   it('damage resets the counter', () => {
     const g = makeGame(12, 12, 2, 2, [[8, 5]], 1e9);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, 8 - 0.25 - 0.01, 5.5, dir(1, 1, 30));
     g.balls.stall[0] = 11;
     g.step(); // hits the pixel (damage) and bounces
@@ -139,6 +149,7 @@ describe('stall nudge (criterion 14)', () => {
 describe('speed invariant (criterion 11)', () => {
   it('every ball keeps its class speed and |vx|, |vy| only change on a nudge, over 20 game seconds', () => {
     const g = new Game(loadPicture(picture1));
+    g.setWear(false); // tier 0 wears since phase 2d
     unlockHeavy(g);
     g.setBallCounts(40, 10);
     let snap = g.ballsSnapshot();
@@ -163,6 +174,7 @@ describe('speed invariant (criterion 11)', () => {
 describe('no tunnelling (criterion 12)', () => {
   it('300 balls at Speed 15 for 100,000 steps on picture 1 never overlap a solid cell or leave the frame', () => {
     const g = new Game(loadPicture(picture1));
+    g.setWear(false); // tier 0 wears since phase 2d
     unlockHeavy(g);
     g.tree[NODE_SPEED] = 15;
     g.refreshDerived();
@@ -190,6 +202,7 @@ describe('rescue of non-finite balls', () => {
   it('a NaN or infinite position is moved to the start-cell centre, keeping its velocity', () => {
     for (const bad of [NaN, Infinity, -Infinity]) {
       const g = makeGame(28, 36, 14, 18);
+      g.setWear(false); // tier 0 wears since phase 2d
       g.balls.add(CLS_BASIC, 10, 10, dir(-1, 1, 30));
       g.balls.x[0] = bad;
       g.step();
@@ -209,6 +222,7 @@ describe('rescue of non-finite balls', () => {
 
   it('a NaN y is rescued too', () => {
     const g = makeGame(28, 36, 14, 18);
+    g.setWear(false); // tier 0 wears since phase 2d
     g.balls.add(CLS_BASIC, 10, 10, dir(1, 1, 45));
     g.balls.y[0] = NaN;
     g.step();
@@ -227,6 +241,7 @@ describe('rescue of non-finite balls', () => {
       },
     ]) {
       const g = makeGame(28, 36, 14, 18);
+      g.setWear(false); // tier 0 wears since phase 2d
       g.balls.add(CLS_BASIC, 10, 10, dir(-1, 1, 30));
       breakIt(g);
       g.step();
@@ -253,6 +268,7 @@ describe('heavy plow diagonal fallback', () => {
   /** Game with the given pixels (HP each); records the cells hit during every step. */
   function setup(pixels: Array<[number, number, number]>): { g: Game; hitsPerStep: number[][] } {
     const g = makeGame(12, 12, 2, 2, pixels.map(([c, r]) => [c, r]), 1);
+    g.setWear(false); // tier 0 wears since phase 2d
     for (const [c, r, hp] of pixels) g.board.hp[r * 12 + c] = hp;
     unlockHeavy(g);
     const hitsPerStep: number[][] = [];
@@ -351,6 +367,7 @@ describe('heavy plow diagonal fallback', () => {
 
   it('no cell takes damage twice in one sub-step (one heavy ball on picture 1: HP 1–6 break, 9–12 survive)', () => {
     const g = new Game(loadPicture(picture1));
+    g.setWear(false); // tier 0 wears since phase 2d
     unlockHeavy(g);
     g.tree[NODE_SPEED] = 15;
     g.refreshDerived();

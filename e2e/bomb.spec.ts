@@ -2,7 +2,7 @@ import { buy, expect, frames, game, node, open, openTree, play, SHOTS, test, unt
 
 test.describe('360 px wide', () => {
   test.use({ viewport: { width: 360, height: 740 } });
-  test('no Bomb button before the unlock; buying it shows it right of Summon, both ≥ 96 × 64; bank pays the shown costs (criteria 24, 27)', async ({ page }) => {
+  test('no Bomb button before the unlock; buying it shows it right of Summon, both ≥ 96 × 64; coins pay the shown costs (criteria 24, 27)', async ({ page }) => {
     await openTree(page, '?seed=1&nosave=1&tier=1&bank=100000000');
     expect((await game(page)).layout.buttons.bomb).toBeNull();
     await expect(page.locator('#btn-bomb')).toBeHidden();

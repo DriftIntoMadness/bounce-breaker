@@ -13,7 +13,7 @@ export const BOUNCY_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   'bouncy.frog': { name: 'Bug-Eye Frog', flavour: 'Ribbit! Spotted a wall, going in.' },
   'bouncy.watermelon': { name: 'Melon Rind', flavour: 'Stripy outside, juicy dreams inside.' },
   'bouncy.kiwi': { name: 'Kiwi Half', flavour: 'Fuzzy outside, seedy inside.' },
-  'bouncy.clover': { name: 'Fourleaf Charm', flavour: 'Four leaves for four lucky hits.' },
+  'bouncy.clover': { name: 'Four-Leaf Charm', flavour: 'Four leaves for four lucky hits.' },
   'bouncy.turtle': { name: 'Hexshell', flavour: 'Slow and steady, shell first.' },
   'bouncy.playground': { name: 'Recess Rubber', flavour: 'Smells like summer and scraped knees.' },
   // Uncommon
@@ -25,7 +25,7 @@ export const BOUNCY_SKIN_TEXT: Readonly<Record<string, SkinText>> = {
   // Rare
   'bouncy.emerald': { name: 'Emerald Gleam', flavour: 'A glint sweeps past on every turn.' },
   'bouncy.sprout': { name: 'Waving Sprout', flavour: 'Two tiny leaves say hi to every pixel.' },
-  'bouncy.superball': { name: 'Hyper Swirl', flavour: 'Comes back higher than it has any right to.' },
+  'bouncy.superball': { name: 'Star Stripe', flavour: 'Comes back higher than it has any right to.' },
   'bouncy.circuit': { name: 'Blinkboard', flavour: 'Wired for fun. LEDs blink on every hit.' },
   // Epic
   'bouncy.aurora': { name: 'Northern Glow', flavour: 'Green ribbons of light, dancing in the dark.' },

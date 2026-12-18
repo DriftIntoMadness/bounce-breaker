@@ -26,6 +26,34 @@ export const ORBIT_GRID_MAX = 7;
 /** Under this ball diameter (device px) only the body colours and a plain trail are drawn (spec §1 Performance). */
 export const LOD_PX = 6;
 
+/**
+ * Footprint caps (owner, 2026-12-18: "one ball never dominates the screen"). All in ball
+ * diameters. The validator reports anything above them as an error and the renderer clamps
+ * at draw time, so no data can exceed them. A ball plus its effects stays within about
+ * 2.5 diameters across; bigger rarities get impact from colour, shimmer, motion and sparkle,
+ * not from size.
+ */
+export const FOOTPRINT = {
+  /** Trail width at the ball (it always tapers to a point and fades out). */
+  trailWidth: 1,
+  /** Glow reach beyond the ball's rim (`body.glow.radius`). */
+  glowReach: 0.75,
+  /** pulseRing: largest ring diameter (`aura.size`), i.e. radius 1.25 from the centre. */
+  ringSize: 2.5,
+  /** rays: reach from the centre (`aura.size`). */
+  raysReach: 1.25,
+  /** halo: circle radius (`aura.size`). */
+  haloRadius: 1.1,
+  /** flicker: reach outside the rim (`aura.size`). */
+  flickerReach: 0.6,
+  /** Orbit circle radius (`orbit.radius`). */
+  orbitRadius: 1.1,
+  /** Orbit sprite size (`orbit.size`). */
+  orbitSize: 0.35,
+  /** Particle size: bounce, ambient, breakBurst, halo dot (`size` / `dot`). */
+  particleSize: 0.35,
+} as const;
+
 /** Lowest rarity per trail kind. */
 export const TRAIL_MIN_RARITY: Readonly<Record<TrailKind, Rarity>> = {
   plain: 'common',
@@ -81,8 +109,9 @@ export const EFFECT_MIN_RARITY: Readonly<Record<keyof SkinEffects, Rarity>> = {
 export const BODY_MIN_RARITY = { outline: 'uncommon', anim: 'rare', glow: 'epic' } as const satisfies Record<string, Rarity>;
 
 /**
- * Particle stamps: '#' = colour, '.' = empty. Drawn as one pre-rendered
- * stamp per (shape, colour, size); a stamp pixel is at least one device px.
+ * Particle shapes. The game draws them as smooth anti-aliased vector shapes
+ * (src/ui/skins/shapes.ts); these masks are only a rough reference of each
+ * shape ('#' = colour) and the list of valid shape names.
  */
 export const SHAPE_MASKS: Readonly<Record<ParticleShape, readonly string[]>> = {
   square: ['##', '##'],

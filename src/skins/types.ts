@@ -89,7 +89,7 @@ export interface MiniLook {
 
 export interface GlowDef {
   color: Color;
-  /** Glow reach beyond the ball's edge, in diameters (0.1–1.5). */
+  /** Glow reach beyond the ball's edge, in diameters (0.1–0.75: FOOTPRINT.glowReach). */
   radius: number;
   /** Pulses per second (0 or absent: steady). */
   pulse?: number;
@@ -120,7 +120,7 @@ export interface TrailDef {
   kind: TrailKind;
   /** Colours; how many each kind uses is in TRAIL_COLORS (catalog.ts). Use alpha for faint trails. */
   colors: readonly Color[];
-  /** Width in ball diameters (0.15–2; default 0.9). */
+  /** Width at the ball in ball diameters (0.15–1: FOOTPRINT.trailWidth; default 0.9). Always tapers and fades. */
   width?: number;
   /** Length × the game's trail length (0.4–1.8; default 1). */
   length?: number;
@@ -132,7 +132,7 @@ export interface TrailDef {
 
 // --------------------------------------------------------------- effects
 
-/** Particle shapes (small pixel stamps, see SHAPE_MASKS in catalog.ts). */
+/** Particle shapes (small smooth vector shapes, src/ui/skins/shapes.ts). */
 export type ParticleShape = 'square' | 'dot' | 'plus' | 'cross' | 'star' | 'heart' | 'spark' | 'ring' | 'ember' | 'snow' | 'diamond' | 'drop' | 'note' | 'bolt' | 'skull' | 'coin';
 
 /** A burst of particles (bounce, break burst). */
@@ -244,11 +244,11 @@ export type OrbitSprite =
 /** Legendary: 1–3 sprites circling the ball. */
 export interface OrbitDef {
   sprites: readonly OrbitSprite[];
-  /** Circle radius in diameters (0.6–1.8). */
+  /** Circle radius in diameters (0.6–1.1: FOOTPRINT.orbitRadius). */
   radius: number;
   /** Turns per second (−3…3). */
   speed: number;
-  /** Sprite size in diameters (0.15–0.6). */
+  /** Sprite size in diameters (0.15–0.35: FOOTPRINT.orbitSize). */
   size: number;
   /** Vertical squash of the circle (0.3–1; default 1), for a tilted-ring look. */
   tilt?: number;

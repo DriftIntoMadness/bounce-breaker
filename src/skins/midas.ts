@@ -77,7 +77,7 @@ const COIN_STACK: SkinDef = {
     palette: { ...GOLD },
     lod: LOD,
   },
-  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.32)'] },
+  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.18)'], width: 0.6 },
 };
 
 /** 2. Gold ingot: a trapezoid bar on a mid-dark gold ground, bright top face with a stamp bar, darker front face. */
@@ -105,7 +105,7 @@ const BULLION: SkinDef = {
     palette: { ...GOLD, e: GROUND, d: '#5a3404' },
     lod: LOD,
   },
-  trail: { kind: 'plain', colors: ['rgba(224,176,64,0.3)', 'rgba(255,236,190,0.35)'] },
+  trail: { kind: 'plain', colors: ['rgba(224,176,64,0.16)', 'rgba(255,236,190,0.3)'], width: 0.6 },
 };
 
 /** 3. Tarnished gold: rich gold with dark-brown patina blotches and a worn glint. */
@@ -133,7 +133,7 @@ const TARNISHED: SkinDef = {
     palette: { e: '#4a2a00', h: '#d8a838', l: '#c08a22', m: '#a06c14', p: '#664010', w: '#f4ead0' },
     lod: { fill: '#a06c14', rim: '#4a2a00' },
   },
-  trail: { kind: 'plain', colors: ['rgba(170,120,40,0.3)'] },
+  trail: { kind: 'plain', colors: ['rgba(170,120,40,0.18)'], width: 0.6 },
 };
 
 /** 4. Money bag: a gold sack tied with a cord at the neck, a coin stamped on its belly. */
@@ -161,7 +161,7 @@ const MONEY_BAG: SkinDef = {
     palette: { ...GOLD },
     lod: LOD,
   },
-  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.3)'] },
+  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.18)'], width: 0.6 },
 };
 
 /** 5. Lucky die: a gilded die with bevelled edges showing the five face. */
@@ -189,7 +189,7 @@ const LUCKY_DIE: SkinDef = {
     palette: { e: '#3e2000', d: '#7a4e08', m: '#b07410', l: '#cf9420', h: '#e0b040', w: '#fff4d6' },
     lod: LOD,
   },
-  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.3)', 'rgba(255,240,200,0.3)'] },
+  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.16)', 'rgba(255,240,200,0.28)'], width: 0.6 },
 };
 
 /** 6. Pirate doubloon: a dark coin with a small skull stamped high over a big X of crossed bones, bright rim. */
@@ -217,7 +217,7 @@ const DOUBLOON: SkinDef = {
     palette: { ...GOLD, d: '#5e3a06', m: '#9a6410', e: '#3a2000' },
     lod: { fill: '#9a6410', rim: '#3a2000' },
   },
-  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.3)', 'rgba(240,210,140,0.3)'] },
+  trail: { kind: 'plain', colors: ['rgba(207,148,32,0.16)', 'rgba(240,210,140,0.28)'], width: 0.6 },
 };
 
 /** 7. Bronze medal: dull gold-bronze (h 32–36°, darker than the golds) on a small dark-red ribbon, rim, embossed star. */
@@ -245,7 +245,7 @@ const BRONZE_MEDAL: SkinDef = {
     palette: { l: '#b8822c', h: '#d6a040', d: '#7a5018', e: '#3e2a0a', r: '#7a2420', w: '#fff4d6' },
     lod: { fill: '#98661e', rim: '#3e2a0a' },
   },
-  trail: { kind: 'plain', colors: ['rgba(162,112,46,0.34)'] },
+  trail: { kind: 'plain', colors: ['rgba(162,112,46,0.2)'], width: 0.6 },
 };
 
 /** 8. Gold piggy bank: ears, eyes, a rosy snout and a coin slot on top. */
@@ -273,7 +273,7 @@ const PIGGY: SkinDef = {
     palette: { l: '#cf9420', m: '#b07410', d: '#7a4e08', p: '#e8a070', e: '#3a1a08', w: '#fff4d6' },
     lod: LOD,
   },
-  trail: { kind: 'plain', colors: ['rgba(212,148,96,0.32)'] },
+  trail: { kind: 'plain', colors: ['rgba(212,148,96,0.18)'], width: 0.6 },
 };
 
 // ============================================================ uncommons
@@ -304,7 +304,7 @@ const CROWN_JEWEL: SkinDef = {
     lod: LOD,
     outline: '#f4d27a',
   },
-  trail: { kind: 'twoTone', colors: ['rgba(224,176,64,0.4)', 'rgba(190,30,50,0.38)'], width: 0.9 },
+  trail: { kind: 'twoTone', colors: ['rgba(224,176,64,0.2)', 'rgba(200,40,60,0.2)'], width: 0.7 },
 };
 
 /** 10. Lapis band: curved royal stripes of deep lapis blue over gold. */
@@ -333,7 +333,7 @@ const LAPIS_BAND: SkinDef = {
     lod: LOD,
     outline: '#f0cc70',
   },
-  trail: { kind: 'twoTone', colors: ['rgba(224,176,64,0.42)', 'rgba(40,70,160,0.42)'], width: 0.9 },
+  trail: { kind: 'twoTone', colors: ['rgba(224,176,64,0.2)', 'rgba(50,90,190,0.22)'], width: 0.7 },
 };
 
 /** 11. Sun medallion: a gold disc with rays all round, on a mid-dark gold ground. */
@@ -362,7 +362,7 @@ const SUN_MEDALLION: SkinDef = {
     lod: { fill: '#9a6614', rim: '#4a2a00' },
     outline: '#e8c068',
   },
-  trail: { kind: 'tapered', colors: ['rgba(207,148,32,0.42)', 'rgba(255,240,200,0.6)'], width: 1 },
+  trail: { kind: 'tapered', colors: ['rgba(207,148,32,0.2)', 'rgba(255,240,200,0.42)'], width: 0.75 },
 };
 
 /** 12. Golden apple: a polished metal apple (dark gold shading bottom-right, cream specular), stem and green-gold leaf. */
@@ -391,7 +391,7 @@ const GOLDEN_APPLE: SkinDef = {
     lod: { fill: '#946010', rim: '#4a2a00' },
     outline: '#f4d47e',
   },
-  trail: { kind: 'tapered', colors: ['rgba(207,148,32,0.42)', 'rgba(190,200,90,0.55)'], width: 1 },
+  trail: { kind: 'tapered', colors: ['rgba(207,148,32,0.2)', 'rgba(190,200,90,0.4)'], width: 0.75 },
 };
 
 /** 13. Golden key: an ornate skeleton key lying diagonally on a mid-dark gold ground: ring bow with a ruby, shaft, two teeth. */
@@ -420,7 +420,7 @@ const GOLDEN_KEY: SkinDef = {
     lod: LOD,
     outline: '#f4d47e',
   },
-  trail: { kind: 'tapered', colors: ['rgba(207,148,32,0.45)', 'rgba(255,236,190,0.6)'], width: 0.9 },
+  trail: { kind: 'tapered', colors: ['rgba(207,148,32,0.2)', 'rgba(255,236,190,0.42)'], width: 0.75 },
 };
 
 /** 14. Spinning coin: a star with a ruby on the face, a laurel wreath round a sapphire on the back; spins edge-on between. */
@@ -493,9 +493,9 @@ const FLIP_COIN: SkinDef = {
     anim: { frames: [FLIP_TURN, FLIP_EDGE, FLIP_BACK], fps: 8, pingPong: true },
     outline: '#f6d680',
   },
-  trail: { kind: 'dots', colors: ['#e0b040', '#b07410', '#fff0c0'], count: 5, width: 0.7 },
+  trail: { kind: 'sparkle', colors: ['rgba(224,176,64,0.18)', '#fff0c0', '#e0b040'], count: 4, width: 0.65 },
   effects: {
-    bounce: { shape: 'coin', colors: ['#e0b040', '#cf9420', '#fff0c0'], count: 5, speed: 5, size: 0.32, life: 0.45, gravity: 14 },
+    bounce: { shape: 'coin', colors: ['#e0b040', '#cf9420', '#fff0c0'], count: 5, speed: 5, size: 0.25, life: 0.45, gravity: 14 },
   },
 };
 
@@ -535,7 +535,7 @@ const HOURGLASS: SkinDef = {
     anim: { frames: HG_FRAMES.slice(1), fps: 3 },
     outline: '#f8dc8c',
   },
-  trail: { kind: 'sparkle', colors: ['rgba(224,176,64,0.38)', '#f6c850', '#fff4d6'], count: 6 },
+  trail: { kind: 'sparkle', colors: ['rgba(224,176,64,0.18)', '#f6c850', '#fff4d6'], count: 5, width: 0.65 },
   effects: {
     bounce: { shape: 'square', colors: ['#f6c850', '#e0b040', '#fff4d6'], count: 6, speed: 5, size: 0.2, life: 0.45, gravity: 16 },
   },
@@ -624,9 +624,9 @@ const ARMILLARY: SkinDef = {
     anim: { frames: ARM_FRAMES.slice(1), fps: 5, pingPong: true },
     outline: '#f8dc8c',
   },
-  trail: { kind: 'ribbon', colors: ['rgba(224,176,64,0.42)', 'rgba(255,240,190,0.7)'], width: 0.9, wave: 2 },
+  trail: { kind: 'ribbon', colors: ['rgba(224,176,64,0.2)', 'rgba(255,240,190,0.45)'], width: 0.65, wave: 2 },
   effects: {
-    bounce: { shape: 'star', colors: ['#fff0b0', '#e0b040', '#ff9a30'], count: 5, speed: 5.5, size: 0.3, life: 0.4 },
+    bounce: { shape: 'star', colors: ['#fff0b0', '#e0b040', '#ff9a30'], count: 5, speed: 5.5, size: 0.25, life: 0.4 },
   },
 };
 
@@ -659,9 +659,9 @@ const TROPHY: SkinDef = {
     anim: { frames: [sweep(TROPHY_BASE, 5, 'lm'), sweep(TROPHY_BASE, 10, 'lm'), TROPHY_STAR], fps: 6 },
     outline: '#f8dc8c',
   },
-  trail: { kind: 'sparkle', colors: ['rgba(224,176,64,0.38)', '#fff4d6', '#e02040'], count: 6 },
+  trail: { kind: 'sparkle', colors: ['rgba(224,176,64,0.18)', '#fff4d6', '#e02040'], count: 5, width: 0.65 },
   effects: {
-    bounce: { shape: 'star', colors: ['#fff4d6', '#e0b040'], count: 4, speed: 5.5, size: 0.3, life: 0.4 },
+    bounce: { shape: 'star', colors: ['#fff4d6', '#e0b040'], count: 4, speed: 5.5, size: 0.25, life: 0.4 },
   },
 };
 
@@ -697,13 +697,13 @@ const DRAGON_HOARD: SkinDef = {
     lod: LOD,
     anim: { frames: [HOARD_GLINT, HOARD_HALF, HOARD_SHUT], fps: 4, pingPong: true },
     outline: '#f6d27a',
-    glow: { color: 'rgba(215,150,40,0.85)', radius: 1.1, pulse: 0.8 },
+    glow: { color: 'rgba(215,150,40,0.55)', radius: 0.55, pulse: 0.8 },
   },
-  trail: { kind: 'glow', colors: ['rgba(200,130,20,0.3)', 'rgba(230,180,70,0.55)', 'rgba(255,240,200,0.85)'], width: 1.6, length: 1.5 },
+  trail: { kind: 'glow', colors: ['rgba(200,130,20,0.14)', 'rgba(230,180,70,0.28)', 'rgba(255,240,200,0.5)'], width: 0.75, length: 1.2 },
   effects: {
-    bounce: { shape: 'coin', colors: ['#e0b040', '#fff0c0', '#cf9420'], count: 9, speed: 7, size: 0.42, life: 0.5, gravity: 14 },
-    aura: { kind: 'halo', shape: 'coin', colors: ['#e0b040', '#cf9420', '#fff0c0'], count: 6, size: 1.05, speed: 0.45, dot: 0.32 },
-    ambient: { shape: 'coin', colors: ['#e0b040', '#cf9420', '#fff0c0'], rate: 12, size: 0.38, speed: 0.5, life: 1.2, gravity: 2.5, spread: 0.6 },
+    bounce: { shape: 'coin', colors: ['#e0b040', '#fff0c0', '#cf9420'], count: 7, speed: 6, size: 0.26, life: 0.45, gravity: 14 },
+    aura: { kind: 'halo', shape: 'coin', colors: ['#e0b040', '#cf9420', '#fff0c0'], count: 6, size: 0.9, speed: 0.45, dot: 0.2 },
+    ambient: { shape: 'coin', colors: ['#e0b040', '#cf9420', '#fff0c0'], rate: 6, size: 0.22, speed: 0.4, life: 1, gravity: 2.5, spread: 0.55 },
     breakTint: { colors: ['#e0b040', '#fff0c0'], count: 3, shape: 'coin' },
   },
 };
@@ -747,13 +747,13 @@ const JACKPOT: SkinDef = {
     lod: LOD,
     anim: { frames: JP_FRAMES.slice(1), fps: 4 },
     outline: '#f8d880',
-    glow: { color: 'rgba(235,180,60,0.85)', radius: 1.1, pulse: 2 },
+    glow: { color: 'rgba(235,180,60,0.55)', radius: 0.55, pulse: 2 },
   },
-  trail: { kind: 'pixelDust', colors: ['#e0b040', '#fff4d6', '#e02040', '#f8d060'], count: 8, width: 1.6, length: 1.5 },
+  trail: { kind: 'embers', colors: ['rgba(230,180,60,0.18)', '#fff4d6', '#e02040'], width: 0.7, length: 1.2 },
   effects: {
-    bounce: { shape: 'star', colors: ['#f8d060', '#fff4d6', '#e02040'], count: 9, speed: 7, size: 0.42, life: 0.45 },
-    aura: { kind: 'rays', color: 'rgba(250,210,110,0.6)', count: 10, size: 1.6, speed: 0.35 },
-    ambient: { shape: 'coin', colors: ['#e0b040', '#f8d060', '#fff4d6'], rate: 12, size: 0.38, speed: 0.9, life: 1.1, gravity: 3, spread: 0.6 },
+    bounce: { shape: 'star', colors: ['#f8d060', '#fff4d6', '#e02040'], count: 7, speed: 6, size: 0.26, life: 0.4 },
+    aura: { kind: 'rays', color: 'rgba(250,210,110,0.4)', count: 10, size: 1.1, speed: 0.35 },
+    ambient: { shape: 'coin', colors: ['#e0b040', '#f8d060', '#fff4d6'], rate: 6, size: 0.22, speed: 0.7, life: 0.9, gravity: 3, spread: 0.55 },
     breakTint: { colors: ['#f8d060', '#e0b040'], count: 3, shape: 'coin' },
   },
 };
@@ -819,13 +819,13 @@ const KINGS_RANSOM: SkinDef = {
     lod: LOD,
     anim: { frames: KR_FRAMES.slice(1), fps: 8 },
     outline: '#ffe08a',
-    glow: { color: 'rgba(240,185,60,0.9)', radius: 1.2, pulse: 1.4 },
+    glow: { color: 'rgba(240,185,60,0.6)', radius: 0.6, pulse: 1.4 },
   },
-  trail: { kind: 'comet', colors: ['rgba(210,150,40,0.22)', 'rgba(232,184,72,0.5)', 'rgba(255,244,214,0.85)', '#ffe08a'], width: 1.7, length: 1.6 },
+  trail: { kind: 'comet', colors: ['rgba(210,150,40,0.14)', 'rgba(232,184,72,0.28)', 'rgba(255,244,214,0.5)', '#ffe08a'], width: 0.85, length: 1.3 },
   effects: {
-    bounce: { shape: 'coin', colors: ['#e0b040', '#fff0c0', '#ffffff'], count: 11, speed: 8, size: 0.45, life: 0.5, gravity: 14 },
-    aura: { kind: 'pulseRing', color: 'rgba(250,215,120,0.75)', size: 2, speed: 0.9, width: 0.1 },
-    ambient: { shape: 'coin', colors: ['#e0b040', '#fff4d6', '#ffe08a'], rate: 12, size: 0.4, speed: 0.6, life: 1.2, gravity: 2, spread: 0.65 },
+    bounce: { shape: 'coin', colors: ['#e0b040', '#fff0c0', '#ffffff'], count: 9, speed: 5, size: 0.26, life: 0.38, gravity: 14 },
+    aura: { kind: 'pulseRing', color: 'rgba(250,215,120,0.55)', size: 2.2, speed: 0.9, width: 0.06 },
+    ambient: { shape: 'spark', colors: ['#fff4d6', '#ffe08a', '#e0b040'], rate: 8, size: 0.24, speed: 0.5, life: 0.9, gravity: -0.6, spread: 0.55 },
     breakTint: { colors: ['#e0b040', '#fff0c0'], count: 3, shape: 'coin' },
     orbit: {
       sprites: [
@@ -833,13 +833,13 @@ const KINGS_RANSOM: SkinDef = {
         { rows: COIN7, palette: COIN7_PAL },
         { rows: COIN7, palette: COIN7_PAL },
       ],
-      radius: 1.15,
+      radius: 0.95,
       speed: 0.7,
-      size: 0.55,
+      size: 0.35,
       tilt: 0.5,
       smear: true,
     },
-    breakBurst: { shape: 'coin', colors: ['#e0b040', '#fff0c0', '#cf9420'], count: 14, speed: 9, size: 0.4, life: 0.5, ring: true, flash: 'rgba(255,230,160,0.8)' },
+    breakBurst: { shape: 'coin', colors: ['#e0b040', '#fff0c0', '#cf9420'], count: 12, speed: 4.5, size: 0.24, life: 0.35, ring: true, flash: 'rgba(255,230,160,0.6)' },
     spawn: { kind: 'pillar', colors: ['#ffe08a', '#fff4d6'], duration: 0.7, count: 14 },
   },
 };

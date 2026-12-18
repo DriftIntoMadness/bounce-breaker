@@ -10,6 +10,7 @@ import {
   BODY_SIZES,
   CLASS_FAMILY,
   EFFECT_MIN_RARITY,
+  FOOTPRINT,
   NAME_MAX,
   ORBIT_GRID_MAX,
   PARTICLE_SHAPES,
@@ -75,7 +76,7 @@ export function familyShare(rows: PixelGrid, palette: Readonly<Record<string, Co
   return all > 0 ? inF / all : 0;
 }
 
-class Collector {
+export class Collector {
   readonly issues: Issue[] = [];
   err(msg: string): void {
     this.issues.push({ severity: 'error', msg });
@@ -227,6 +228,38 @@ function checkEffects(c: Collector, fx: SkinEffects): void {
   }
 }
 
+/**
+ * Footprint caps (catalog FOOTPRINT): errors for anything that would make a ball and its
+ * effects bigger than ~2.5 diameters across. The renderer clamps the same values at draw time.
+ */
+export function checkFootprint(c: Collector, s: SkinDef): void {
+  const over = (label: string, v: number | undefined, max: number, tip: string): void => {
+    if (typeof v === 'number' && v > max + 1e-9) c.err(`footprint: ${label} ${v} is over ${max} (${tip})`);
+  };
+  const F = FOOTPRINT;
+  over('trail.width', s.trail.width ?? 0.9, F.trailWidth, 'trails are thin tapered ribbons; thinner is better');
+  const b = s.body;
+  if (b.kind === 'pixels' && b.glow) over('body.glow.radius', b.glow.radius, F.glowReach, 'a soft glow, not a big blob');
+  const fx = s.effects;
+  if (!fx) return;
+  const a = fx.aura;
+  if (a) {
+    if (a.kind === 'pulseRing') over('effects.aura.size', a.size, F.ringSize, 'rings stay within 1.25 diameters of the centre');
+    else if (a.kind === 'rays') over('effects.aura.size', a.size, F.raysReach, 'rays reach at most 1.25 diameters from the centre');
+    else if (a.kind === 'halo') {
+      over('effects.aura.size', a.size, F.haloRadius, 'halo radius');
+      over('effects.aura.dot', a.dot, F.particleSize, 'small sprites');
+    } else if (a.kind === 'flicker') over('effects.aura.size', a.size, F.flickerReach, 'flicker reach outside the rim');
+  }
+  if (fx.orbit) {
+    over('effects.orbit.radius', fx.orbit.radius, F.orbitRadius, 'orbits stay close to the ball');
+    over('effects.orbit.size', fx.orbit.size, F.orbitSize, 'small orbit sprites');
+  }
+  if (fx.bounce) over('effects.bounce.size', fx.bounce.size, F.particleSize, 'small particles');
+  if (fx.ambient) over('effects.ambient.size', fx.ambient.size, F.particleSize, 'small particles');
+  if (fx.breakBurst) over('effects.breakBurst.size', fx.breakBurst.size, F.particleSize, 'small particles');
+}
+
 /** The ladder (spec §1): errors for anything above the skin's rarity, warnings for a missing feature of its own tier. */
 function checkLadder(c: Collector, s: SkinDef): void {
   const rank = RARITY_RANK[s.rarity];
@@ -341,6 +374,7 @@ export function validateSkin(s: SkinDef, text?: SkinText | null): SkinReport {
   c.num('trail.count', t.count, 1, 8);
 
   if (s.effects) checkEffects(c, s.effects);
+  checkFootprint(c, s);
   checkLadder(c, s);
 
   // Readability: dominant hue family of the body (spec §1).

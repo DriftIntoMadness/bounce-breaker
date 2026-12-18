@@ -77,8 +77,9 @@ describe('oldSlotStats', () => {
 
 describe('debug params', () => {
   it('parses boxes / allskins / equip / exskins', () => {
-    expect(parseSkinParams('')).toEqual({ boxes: null, allSkins: false, equip: null, examples: false });
-    expect(parseSkinParams('?boxes=3&allskins=1&exskins=1')).toEqual({ boxes: 3, allSkins: true, equip: null, examples: true });
+    expect(parseSkinParams('')).toEqual({ boxes: null, allSkins: false, equip: [], examples: false });
+    expect(parseSkinParams('?boxes=3&allskins=1&exskins=1')).toEqual({ boxes: 3, allSkins: true, equip: [], examples: true });
+    expect(parseSkinParams('?equip=heavy.a, drill.b,').equip).toEqual(['heavy.a', 'drill.b']);
     // Equipping an example turns the examples on.
     expect(parseSkinParams('?equip=basic.ex-legendary').examples).toBe(true);
     expect(parseSkinParams('?boxes=-1').boxes).toBeNull();
@@ -96,6 +97,9 @@ describe('debug params', () => {
     applySkinParams(acc, parseSkinParams('?equip=basic.ex-legendary'), entries);
     expect(acc.skins.equipped.basic).toBe('basic.ex-legendary');
     applySkinParams(acc, parseSkinParams('?equip=basic.default'), entries);
+    expect(acc.skins.equipped.basic).toBe(DEFAULT_SKIN_ID);
+    // A comma list equips several classes at once.
+    applySkinParams(acc, parseSkinParams('?equip=basic.ex-legendary,basic.default'), entries);
     expect(acc.skins.equipped.basic).toBe(DEFAULT_SKIN_ID);
     // An unknown id changes nothing.
     expect(applySkinParams(acc, parseSkinParams('?equip=basic.nope'), entries)).toBe(false);

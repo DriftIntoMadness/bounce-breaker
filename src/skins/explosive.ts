@@ -309,7 +309,7 @@ const HAZARD: SkinDef = {
     palette: { R: '#ff2a2a', r: '#b0141e', K: '#1e0c0e', C: '#ff6a5a', f: '#3a1a1a', y: SPARK_Y, w: SPARK_W },
     outline: '#ff6a6a',
   },
-  trail: { kind: 'dashed', colors: ['rgba(255,42,42,0.6)', 'rgba(110,8,22,0.75)'] },
+  trail: { kind: 'dashed', colors: ['rgba(255,42,42,0.45)', 'rgba(120,10,24,0.5)'], width: 0.8 },
 };
 
 /** 10. Detonator (Big Red Button): a big round red push-button in a dark-red collar on a black casing, a thin wire and LED below. */
@@ -458,7 +458,7 @@ const COUNTDOWN: SkinDef = {
     anim: { frames: [countdownFace(DIGIT_2), countdownFace(DIGIT_1)], fps: 2 },
     outline: '#ff4a44',
   },
-  trail: { kind: 'dots', colors: ['#ff2a2a', '#ff8a80'], count: 5 },
+  trail: { kind: 'dots', colors: ['rgba(255,42,42,0.7)', 'rgba(255,138,128,0.6)'], count: 5 },
   effects: {
     bounce: { shape: 'spark', colors: ['#ff2a2a', '#ffffff'], count: 6, speed: 6, size: 0.25, life: 0.35 },
   },
@@ -543,7 +543,7 @@ const SIREN: SkinDef = {
     anim: { frames: [sirenFrame(4), sirenFrame(7), sirenFrame(10)], fps: 8 },
     outline: '#ff6a60',
   },
-  trail: { kind: 'ribbon', colors: ['rgba(255,30,40,0.45)', 'rgba(255,130,130,0.7)'], wave: 3 },
+  trail: { kind: 'ribbon', colors: ['rgba(255,30,40,0.38)', 'rgba(255,130,130,0.5)'], wave: 3, width: 0.8 },
   effects: {
     bounce: { shape: 'ring', colors: ['#ff3a3a', '#ffffff'], count: 4, speed: 5, size: 0.35, life: 0.35 },
   },
@@ -621,13 +621,13 @@ const DOOM_SKULL: SkinDef = {
     },
     anim: { frames: [SKULL.map((r) => r.replace(/E/g, 'P')), SKULL.map((r) => r.replace(/E/g, 'Q'))], fps: 5, pingPong: true },
     outline: '#ff4a44',
-    glow: { color: 'rgba(255,30,40,0.5)', radius: 1.3, pulse: 1.2 },
+    glow: { color: 'rgba(255,30,40,0.45)', radius: 0.4, pulse: 1.2 },
   },
-  trail: { kind: 'embers', colors: ['rgba(170,10,24,0.5)', '#ff2a2a', '#ff8a7a'], width: 1.7, length: 1.6 },
+  trail: { kind: 'embers', colors: ['rgba(200,16,30,0.38)', '#ff2a2a', '#ff8a7a'], width: 0.6, length: 1.3 },
   effects: {
     bounce: { shape: 'skull', colors: ['#ff3a3a', '#ffd0c8'], count: 9, speed: 6, size: 0.35, life: 0.4 },
     aura: { kind: 'flicker', colors: ['#ff2a2a', '#ff7a6a', '#b01020'], count: 6, size: 0.3, speed: 10 },
-    ambient: { shape: 'skull', colors: ['#ff3a3a', '#b01020'], rate: 6, size: 0.38, speed: 0.5, life: 1.0, gravity: -1.2, spread: 0.6 },
+    ambient: { shape: 'skull', colors: ['#ff3a3a', '#b01020'], rate: 6, size: 0.32, speed: 0.5, life: 1.0, gravity: -1.2, spread: 0.6 },
     breakTint: { colors: ['#ff3a3a', '#7a0a14'], count: 3, shape: 'ember' },
   },
 };
@@ -657,13 +657,13 @@ const REACTOR: SkinDef = {
     palette: { K: '#22100f', k: '#2e0a0e', e: '#5a0e16', d: '#6a1018', R: '#ff3030', C: '#ff7a6a', W: '#ffe8e4', y: SPARK_Y, w: SPARK_W },
     anim: { frames: [reactorFrame(1), reactorFrame(2)], fps: 6 },
     outline: '#ff4a44',
-    glow: { color: 'rgba(255,40,50,0.55)', radius: 1.3, pulse: 2 },
+    glow: { color: 'rgba(255,40,50,0.5)', radius: 0.4, pulse: 2 },
   },
-  trail: { kind: 'zigzag', colors: ['#ff5a5a', 'rgba(255,20,40,0.35)'], wave: 4, width: 1.7, length: 1.6 },
+  trail: { kind: 'zigzag', colors: ['rgba(255,110,110,0.7)', 'rgba(255,20,40,0.22)'], wave: 4, width: 0.6, length: 1.3 },
   effects: {
     bounce: { shape: 'ring', colors: ['#ff3a3a', '#ffe0e0'], count: 10, speed: 7, size: 0.35, life: 0.35 },
-    aura: { kind: 'pulseRing', color: 'rgba(255,50,50,0.6)', size: 1.8, speed: 1.2, width: 0.08 },
-    ambient: { shape: 'bolt', colors: ['#ff4a4a', '#ffe0e0'], rate: 6, size: 0.38, speed: 1, life: 0.6, spread: 0.6 },
+    aura: { kind: 'pulseRing', color: 'rgba(255,60,60,0.5)', size: 1.6, speed: 1.2, width: 0.06 },
+    ambient: { shape: 'bolt', colors: ['#ff4a4a', '#ffe0e0'], rate: 6, size: 0.32, speed: 1, life: 0.6, spread: 0.6 },
     breakTint: { colors: ['#ff4040', '#ffd0d0'], count: 3, shape: 'diamond' },
   },
 };
@@ -710,12 +710,12 @@ const CATACLYSM: SkinDef = {
     lod: { fill: '#d82028', rim: '#ff6a5a' },
     anim: { frames: [CATA_B, CATA_C], fps: 6, pingPong: true },
     outline: '#ff3a3a',
-    glow: { color: 'rgba(255,40,30,0.6)', radius: 1.4, pulse: 1.6 },
+    glow: { color: 'rgba(255,40,30,0.5)', radius: 0.5, pulse: 1.6 },
   },
-  trail: { kind: 'comet', colors: ['rgba(200,10,30,0.2)', 'rgba(255,50,50,0.5)', 'rgba(255,236,232,0.9)', '#ff8a7a'], width: 1.8, length: 1.6 },
+  trail: { kind: 'comet', colors: ['rgba(200,10,30,0.16)', 'rgba(255,50,50,0.38)', 'rgba(255,236,232,0.7)', '#ff8a7a'], width: 0.8, length: 1.4 },
   effects: {
     bounce: { shape: 'star', colors: ['#ffffff', '#ff4a44'], count: 12, speed: 7, size: 0.3, life: 0.4 },
-    aura: { kind: 'rays', color: 'rgba(255,60,50,0.42)', count: 8, size: 1.4, speed: 0.3 },
+    aura: { kind: 'rays', color: 'rgba(255,70,60,0.35)', count: 8, size: 1.15, speed: 0.3 },
     ambient: { shape: 'ember', colors: ['#ff3a2a', '#ff8a7a', '#ffffff'], rate: 7, size: 0.35, speed: 0.8, life: 0.8, gravity: -1, spread: 0.5 },
     breakTint: { colors: ['#ff3a3a', '#ffe0e0'], count: 3, shape: 'spark' },
     orbit: {
@@ -724,9 +724,9 @@ const CATACLYSM: SkinDef = {
         { rows: MINI_BOMB, palette: MINI_PAL },
         { rows: MINI_BOMB, palette: MINI_PAL },
       ],
-      radius: 1.05,
+      radius: 0.9,
       speed: 0.9,
-      size: 0.35,
+      size: 0.3,
       tilt: 0.5,
       smear: true,
     },

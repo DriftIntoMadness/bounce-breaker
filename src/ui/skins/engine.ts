@@ -20,12 +20,14 @@
 import type { ParticleShape, SkinDef } from '../../skins/types';
 import { FxRand } from '../fx/rand';
 import { SKIN_PARTICLES, SkinParticles } from './pool';
-import { domCanvas, MIN_STAMP_PX, NEW_STYLE, SkinSprites, StampCache, type CanvasFactory, type SpriteCanvas, type SpriteStyle } from './sprites';
+import { classDiameter } from '../../skins/body';
+import { FOOTPRINT } from '../../skins/catalog';
+import { domCanvas, MIN_STAMP_PX, NEW_STYLE, SkinSprites, StampCache, STREAK_COLOR, type CanvasFactory, type SpriteCanvas, type SpriteStyle } from './sprites';
+import { trailAdditive, type TrailGeom } from './trails';
 import { WEAR_STAGES } from './wear';
 
 /** Bouncy speed streak (renderer.ts): a thin bright line once a Bouncy ball is this much faster than its base speed. */
 const STREAK_FROM = 1.15;
-const STREAK_COLOR = 'rgba(225,255,232,0.6)';
 /** Ball-count capacity of one frame's batch. */
 export const SKIN_BATCH = 1024;
 /** Most particles emitted per frame by ambient and trail emitters (events are not limited). */
@@ -33,6 +35,18 @@ export const EMIT_BUDGET = 40;
 /** Most spawn entrances / break flashes alive at once. */
 const MAX_EVENTS = 24;
 const TAU = Math.PI * 2;
+/**
+ * Event effects started per frame (QA: ~300 legendary balls appearing at once dropped to ~8 FPS):
+ * spawn entrances, break effects and bounce bursts beyond these are skipped for that frame.
+ */
+export const SPAWN_FX_PER_FRAME = 4;
+/**
+ * Trail sprites (and Bouncy streak sprites) drawn per frame; further balls get the batched
+ * stepped-stroke trail of the crowd path, so 300 Default balls stay at 60 FPS.
+ */
+export const TRAIL_SPRITES_PER_FRAME = 64;
+export const BREAK_FX_PER_FRAME = 8;
+export const BOUNCE_FX_PER_FRAME = 16;
 /** Above this many rich balls (glow, aura or orbit) in a frame, the costliest extras (orbit smears) are skipped. */
 export const CROWD = 60;
 /** Trail emitters (embers, comet sparks): particles per second per ball. */
@@ -66,6 +80,7 @@ interface SkinFx {
   tint: number[];
   burst: number[];
   halo: number[];
+  flicker: number[];
   trailEmit: number[];
   spawn: number[];
   /** Trail length factor and width in diameters. */
@@ -126,6 +141,9 @@ export class SkinRenderer {
   private readonly next: Int32Array;
   private readonly acc: Float32Array;
   private readonly accT: Float32Array;
+  /** 1: this ball's trail falls back to the batched strokes this frame (sprite budget used up). */
+  private readonly tf: Uint8Array;
+  private spritesLeft = TRAIL_SPRITES_PER_FRAME;
   private head = new Int32Array(0);
 
   // Spawn entrances and break flashes.
@@ -139,8 +157,13 @@ export class SkinRenderer {
   /** More than CROWD balls with auras / orbits / glows this frame: orbit smears are skipped. */
   private crowded = false;
 
-  /** Counters for tests and the lab. */
-  readonly stats = { bounces: 0, breaks: 0, spawns: 0, emitted: 0 };
+  /** Event effects left this frame (SPAWN_FX_PER_FRAME …). */
+  private spawnsLeft = SPAWN_FX_PER_FRAME;
+  private breaksLeft = BREAK_FX_PER_FRAME;
+  private bouncesLeft = BOUNCE_FX_PER_FRAME;
+
+  /** Counters for tests and the lab (skipped: events over the per-frame caps). */
+  readonly stats = { bounces: 0, breaks: 0, spawns: 0, emitted: 0, skipped: 0 };
 
   constructor(opts: SkinRendererOptions = {}) {
     this.cap = opts.batch ?? SKIN_BATCH;
@@ -166,6 +189,7 @@ export class SkinRenderer {
     this.next = new Int32Array(n);
     this.acc = new Float32Array(n);
     this.accT = new Float32Array(n);
+    this.tf = new Uint8Array(n);
   }
 
   /**
@@ -192,21 +216,23 @@ export class SkinRenderer {
   }
 
   private buildFx(d: SkinDef, diam: number): SkinFx {
-    const st = (shape: ParticleShape, colors: readonly string[], size: number): number[] => colors.map((c) => this.stamps.get(shape, c, size, diam));
+    const ball = classDiameter(d.cls);
+    const st = (shape: ParticleShape, colors: readonly string[], size: number): number[] => colors.map((c) => this.stamps.get(shape, c, size, diam, ball));
     const e = d.effects ?? {};
     const t = d.trail;
     let trailEmit: number[] = [];
-    if (t.kind === 'embers') trailEmit = st('ember', t.colors.slice(1), 0.22);
-    else if (t.kind === 'comet') trailEmit = st('square', [t.colors[3] ?? t.colors[2]!], 0.16);
+    if (t.kind === 'embers') trailEmit = st('ember', t.colors.slice(1), 0.16);
+    else if (t.kind === 'comet') trailEmit = st('dot', [t.colors[3] ?? t.colors[2]!], 0.14);
     const a = e.aura;
     return {
       bounce: e.bounce ? st(e.bounce.shape, e.bounce.colors, e.bounce.size) : [],
       ambient: e.ambient ? st(e.ambient.shape, e.ambient.colors, e.ambient.size) : [],
-      tint: e.breakTint ? st(e.breakTint.shape ?? 'square', e.breakTint.colors, 0.22) : [],
+      tint: e.breakTint ? st(e.breakTint.shape ?? 'dot', e.breakTint.colors, 0.18) : [],
       burst: e.breakBurst ? st(e.breakBurst.shape, e.breakBurst.colors, e.breakBurst.size) : [],
       halo: a && a.kind === 'halo' ? st(a.shape, a.colors, a.dot ?? 0.2) : [],
+      flicker: a && a.kind === 'flicker' ? st('ember', a.colors, 0.16) : [],
       trailEmit,
-      spawn: e.spawn ? st('diamond', e.spawn.colors, 0.24) : [],
+      spawn: e.spawn ? st('spark', e.spawn.colors, 0.2) : [],
       lenK: t.length ?? 1,
       widthK: t.width ?? 0.9,
     };
@@ -269,7 +295,7 @@ export class SkinRenderer {
    */
   private blit(ctx: CanvasRenderingContext2D, img: SpriteCanvas, X: number, Y: number, half: number, k: number): void {
     if (k === 1) ctx.drawImage(img as CanvasImageSource, Math.round(X - half), Math.round(Y - half));
-    else ctx.drawImage(img as CanvasImageSource, Math.round(X - half * k), Math.round(Y - half * k), Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k)));
+    else ctx.drawImage(img as CanvasImageSource, X - half * k, Y - half * k, img.width * k, img.height * k);
   }
 
   /** Balls whose sprite lies fully outside this device-px rect are not drawn. */
@@ -285,6 +311,9 @@ export class SkinRenderer {
     this.now = now;
     this.frame++;
     this.n = 0;
+    this.spawnsLeft = SPAWN_FX_PER_FRAME;
+    this.breaksLeft = BREAK_FX_PER_FRAME;
+    this.bouncesLeft = BOUNCE_FX_PER_FRAME;
     this.head.fill(-1);
   }
 
@@ -325,6 +354,7 @@ export class SkinRenderer {
     this.boost[i] = b;
     this.seed[i] = seed;
     this.mini[i] = mini;
+    this.tf[i] = 0;
     this.next[i] = this.head[slot]!;
     this.head[slot] = i;
     return true;
@@ -336,10 +366,15 @@ export class SkinRenderer {
 
   // ------------------------------------------------------------------ trails
 
-  /** Trails of every ball added this frame (batched per skin and pass). */
+  /**
+   * Trails of every ball added this frame: one smooth pre-rendered ribbon sprite per ball (trails.ts),
+   * rotated along its direction and stretched to its length, smoothing on; then the soft marks.
+   */
   drawTrails(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
     if (this.n === 0) return;
-    ctx.lineCap = 'round';
+    const smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    this.spritesLeft = TRAIL_SPRITES_PER_FRAME;
     for (let s = 0; s < this.sprites.length; s++) {
       if (this.head[s]! < 0) continue;
       this.drawSkinTrail(ctx, s, gx, gy);
@@ -348,84 +383,160 @@ export class SkinRenderer {
     ctx.lineCap = 'butt';
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = smooth;
   }
 
-  /** Width in device px of a trail pass (k × the skin's trail width). */
-  private w(s: number, k: number): number {
-    return Math.max(1, Math.round(this.sprites[s]!.diam * this.cell * this.fx[s]!.widthK * k));
+  /**
+   * Draws trail sprite `img` (geometry geo, built at the skin's sprite cell) behind the ball at (X, Y)
+   * going back along −(ux, uy) for L device px; k = current cell / build cell (width scale).
+   */
+  private ribbon(ctx: CanvasRenderingContext2D, img: SpriteCanvas, geo: TrailGeom, X: number, Y: number, ux: number, uy: number, L: number, k: number): void {
+    const sc = L / geo.len;
+    ctx.save();
+    ctx.transform(-ux * sc, -uy * sc, -uy * k, ux * k, X, Y);
+    ctx.drawImage(img as CanvasImageSource, -geo.ox, -geo.hy);
+    ctx.restore();
   }
 
-  /** One straight pass: a line per ball from `from` to `to` (fractions of the trail) shifted sideways by `off` trail widths. */
-  private seg(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string | undefined, wk: number, from: number, to: number, off: number): void {
-    if (color === undefined) return;
-    const W = this.sprites[s]!.diam * this.cell * this.fx[s]!.widthK;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = this.w(s, wk);
-    ctx.beginPath();
-    let any = false;
-    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
-      if (this.mini[i]) continue;
-      const L = this.lpx[i]!;
-      if (L * (to - from) < 1.5) continue;
-      const X = gx + this.bx[i]! * this.cell;
-      const Y = gy + this.by[i]! * this.cell;
-      if (!this.visible(X, Y, L + W)) continue;
-      const ux = this.dx[i]!;
-      const uy = this.dy[i]!;
-      const ox = -uy * off * W;
-      const oy = ux * off * W;
-      ctx.moveTo(X - ux * L * from + ox, Y - uy * L * from + oy);
-      ctx.lineTo(X - ux * L * to + ox, Y - uy * L * to + oy);
-      any = true;
-    }
-    if (any) ctx.stroke();
-  }
-
-  /** A wavy pass: 8-point polyline per ball. mode 0 = sine, 1 = zigzag; amp in trail widths; ph = extra phase (radians). */
-  private wave(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string | undefined, wk: number, amp: number, mode: number, ph: number): void {
-    if (color === undefined) return;
-    const W = this.sprites[s]!.diam * this.cell * this.fx[s]!.widthK;
-    const speed = (this.sprites[s]!.def.trail.wave ?? 2) * TAU;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = this.w(s, wk);
-    ctx.beginPath();
-    let any = false;
-    const K = 8;
-    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
-      if (this.mini[i]) continue;
-      const L = this.lpx[i]!;
-      if (L < 3) continue;
-      const X = gx + this.bx[i]! * this.cell;
-      const Y = gy + this.by[i]! * this.cell;
-      if (!this.visible(X, Y, L + W)) continue;
-      const ux = this.dx[i]!;
-      const uy = this.dy[i]!;
-      const p0 = (this.seed[i]! * 0.618) % 1;
-      ctx.moveTo(X, Y);
-      for (let j = 1; j <= K; j++) {
-        const t = j / K;
-        const o = mode === 0 ? Math.sin(t * 9 - this.now * speed + ph + p0 * TAU) : j & 1 ? 1 : -1;
-        const a = o * amp * W * (mode === 0 ? Math.min(1, t * 3) : 1) * (1 - t * 0.45);
-        ctx.lineTo(X - ux * L * t - uy * a, Y - uy * L * t + ux * a);
-      }
-      any = true;
-    }
-    if (any) ctx.stroke();
-  }
-
-  /** Square marks along the trail. kind 0 = dots, 1 = twinkles, 2 = dust, 3 = bubbles (stroked circles). Colour index c of nc. */
-  private marks(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string, c: number, nc: number, count: number, kind: number): void {
+  private drawSkinTrail(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number): void {
     const sp = this.sprites[s]!;
-    const D = sp.diam * this.cell;
-    const W = D * this.fx[s]!.widthK;
-    const tick = Math.floor(this.now * 12);
-    const wave = (sp.def.trail.wave ?? 2) * TAU;
-    if (kind === 3) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(1, Math.round(D * 0.08));
-    } else ctx.fillStyle = color;
+    const t = sp.def.trail;
+    const ks = this.ks[s]!;
+    const lod = sp.lod;
+    if (lod || sp.crowd) {
+      // Tiny balls and the crowd version (balls over RICH_CAP): batched thin round-capped strokes
+      // that narrow and fade in two steps, two strokes per skin instead of a sprite per ball.
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineCap = 'round';
+      const c0 = t.colors[0]!;
+      this.strokeTrails(ctx, s, gx, gy, c0, false);
+      return;
+    }
+    const frames = sp.trail.length;
+    const add = !lod && trailAdditive(t.kind);
+    const W = sp.trailW * ks;
+    ctx.globalCompositeOperation = add ? 'lighter' : 'source-over';
+    ctx.globalAlpha = 1;
+    const speed = t.wave ?? 2;
+    let fallback = false;
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i]) continue;
+      const L = this.lpx[i]!;
+      if (L < 2) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (!this.visible(X, Y, L + W)) continue;
+      if (this.spritesLeft <= 0) {
+        this.tf[i] = 1;
+        fallback = true;
+        continue;
+      }
+      this.spritesLeft--;
+      if (lod) {
+        this.ribbon(ctx, sp.lodTrail, sp.lodTrailGeo, X, Y, this.dx[i]!, this.dy[i]!, L, ks);
+        continue;
+      }
+      let f = 0;
+      if (frames > 1) {
+        // zigzag flickers (12 fps), waves travel at `wave` per second.
+        const ph = t.kind === 'zigzag' ? this.now * 12 + this.seed[i]! : this.now * speed + ((this.seed[i]! * 0.618) % 1);
+        f = Math.floor(ph * (t.kind === 'zigzag' ? 1 : frames)) % frames;
+        if (f < 0) f += frames;
+      }
+      this.ribbon(ctx, sp.trail[f]!, sp.trailGeo, X, Y, this.dx[i]!, this.dy[i]!, L, ks);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    if (fallback) this.strokeTrails(ctx, s, gx, gy, t.colors[0]!, true);
+    if (lod) return;
+    if (sp.marks.length > 0) this.marks(ctx, s, gx, gy);
+    if (t.kind === 'afterimage') this.ghosts(ctx, s, gx, gy, t.count ?? 3);
+    // Bouncy (any skin): a thin bright speed streak once it is faster than its base speed.
+    if (sp.streak !== null) {
+      let thin = false;
+      for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+        if (this.boost[i]! < STREAK_FROM || this.mini[i]) continue;
+        const L = this.lpx[i]! * 0.9;
+        if (L < 2) continue;
+        const X = gx + this.bx[i]! * this.cell;
+        const Y = gy + this.by[i]! * this.cell;
+        if (!this.visible(X, Y, L)) continue;
+        if (this.tf[i] || this.spritesLeft <= 0) {
+          thin = true;
+          continue;
+        }
+        this.spritesLeft--;
+        this.ribbon(ctx, sp.streak, sp.streakGeo, X, Y, this.dx[i]!, this.dy[i]!, L, ks);
+      }
+      if (thin) this.thinStreaks(ctx, s, gx, gy);
+    }
+  }
+
+  /** The stepped-stroke trail (crowd / tiny balls; balls over the sprite budget when `only`). */
+  private strokeTrails(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, c0: string, only: boolean): void {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.5;
+    this.wedges(ctx, s, gx, gy, c0, 1, 0.22, only);
+    ctx.globalAlpha = 0.65;
+    this.wedges(ctx, s, gx, gy, c0, 0.4, 0.6, only);
+    ctx.globalAlpha = 1;
+  }
+
+  /** Bouncy streaks over the sprite budget: one thin batched stroke, half length. */
+  private thinStreaks(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number): void {
+    const sp = this.sprites[s]!;
+    ctx.strokeStyle = STREAK_COLOR;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, sp.D * this.ks[s]! * 0.1);
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.boost[i]! < STREAK_FROM || this.mini[i]) continue;
+      const L = this.lpx[i]! * 0.5;
+      if (L < 2) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      ctx.moveTo(X, Y);
+      ctx.lineTo(X - this.dx[i]! * L, Y - this.dy[i]! * L);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /** One batched stroke: for every ball of skin s, a line `lk` × its trail length long, `wk` × the trail width wide. */
+  private wedges(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, color: string, lk: number, wk: number, only: boolean): void {
+    const sp = this.sprites[s]!;
+    const w = sp.trailW * this.ks[s]! * wk;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, w);
     ctx.beginPath();
     let any = false;
+    for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+      if (this.mini[i] || (only && !this.tf[i])) continue;
+      const L = this.lpx[i]! * lk;
+      if (L < 2) continue;
+      const X = gx + this.bx[i]! * this.cell;
+      const Y = gy + this.by[i]! * this.cell;
+      if (!this.visible(X, Y, L + w)) continue;
+      ctx.moveTo(X, Y);
+      ctx.lineTo(X - this.dx[i]! * L, Y - this.dy[i]! * L);
+      any = true;
+    }
+    if (any) ctx.stroke();
+  }
+
+  /** Soft round marks along the trail: dots (shrinking), twinkles, bubbles, stardust. */
+  private marks(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number): void {
+    const sp = this.sprites[s]!;
+    const t = sp.def.trail;
+    const ks = this.ks[s]!;
+    const W = sp.trailW * ks;
+    const M = sp.markPx * ks;
+    const nc = sp.marks.length;
+    const tick = Math.floor(this.now * 12);
+    const wave = (t.wave ?? 2) * TAU;
+    const kind = t.kind;
+    const count = t.count ?? (kind === 'dots' ? 5 : kind === 'pixelDust' ? 6 : 4);
     for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
       if (this.mini[i]) continue;
       const L = this.lpx[i]!;
@@ -436,156 +547,42 @@ export class SkinRenderer {
       const ux = this.dx[i]!;
       const uy = this.dy[i]!;
       const sd = this.seed[i]!;
-      for (let j = c; j < count; j += nc) {
-        let t: number;
+      for (let j = 0; j < count; j++) {
+        let tt: number;
         let side: number;
         let size: number;
-        if (kind === 0) {
-          t = (j + 0.6) / count;
+        let alpha: number;
+        if (kind === 'dots') {
+          tt = (j + 0.6) / count;
           side = 0;
-          size = W * 0.55 * (1 - 0.55 * t);
-        } else if (kind === 1) {
-          t = hash(sd * 31 + j, tick);
-          side = (hash(sd * 17 + j, tick + 7) - 0.5) * 1.4;
-          size = Math.max(1, D * 0.16);
-        } else if (kind === 2) {
-          const f = (this.now * 1.5 + (sd * 0.618) % 1) % 1;
-          t = (j + f) / count;
-          side = (hash(sd * 13 + j, Math.floor(this.now * 1.5 + j / count)) - 0.5) * 2.2 * t;
-          size = Math.max(1, W * 0.35 * (1 - 0.6 * t));
+          size = M * (1 - 0.6 * tt);
+          alpha = 1 - 0.7 * tt;
+        } else if (kind === 'sparkle') {
+          tt = hash(sd * 31 + j, tick);
+          side = (hash(sd * 17 + j, tick + 7) - 0.5) * 0.9;
+          const tw = hash(sd * 7 + j, tick + 3);
+          size = M * (0.55 + 0.45 * tw) * (1 - 0.4 * tt);
+          alpha = (0.5 + 0.5 * tw) * (1 - 0.6 * tt);
+        } else if (kind === 'pixelDust') {
+          const f = (this.now * 1.5 + ((sd * 0.618) % 1)) % 1;
+          tt = (j + f) / count;
+          side = (hash(sd * 13 + j, Math.floor(this.now * 1.5 + j / count)) - 0.5) * 1.2 * tt;
+          size = M * (0.9 - 0.5 * tt);
+          alpha = 1 - tt;
         } else {
-          t = (j + 0.5) / count;
-          side = Math.sin(this.now * wave + j * 1.7 + sd) * 0.5;
-          size = Math.max(1.5, W * 0.4 * (1 - 0.4 * t));
+          tt = (j + 0.5) / count;
+          side = Math.sin(this.now * wave + j * 1.7 + sd) * 0.3;
+          size = M * (1 - 0.35 * tt);
+          alpha = 1 - 0.75 * tt;
         }
-        const px = X - ux * L * t - uy * side * W;
-        const py = Y - uy * L * t + ux * side * W;
-        if (kind === 3) {
-          ctx.moveTo(px + size / 2, py);
-          ctx.arc(px, py, size / 2, 0, TAU);
-        } else {
-          const q = Math.max(1, Math.round(size));
-          ctx.rect(Math.round(px - q / 2), Math.round(py - q / 2), q, q);
-        }
-        any = true;
+        if (tt >= 1 || size < 1) continue;
+        ctx.globalAlpha = alpha;
+        const px = X - ux * L * tt - uy * side * W;
+        const py = Y - uy * L * tt + ux * side * W;
+        ctx.drawImage(sp.marks[j % nc]! as CanvasImageSource, px - size / 2, py - size / 2, size, size);
       }
     }
-    if (any) {
-      if (kind === 3) ctx.stroke();
-      else ctx.fill();
-    }
-  }
-
-  private drawSkinTrail(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number): void {
-    const sp = this.sprites[s]!;
-    const t = sp.def.trail;
-    const c = t.colors;
-    if (sp.lod && t.kind !== 'plain') {
-      this.seg(ctx, s, gx, gy, c[0], 1, 0, 1, 0);
-      return;
-    }
-    switch (t.kind) {
-      case 'plain':
-        this.seg(ctx, s, gx, gy, c[0], 1, 0, 1, 0);
-        this.seg(ctx, s, gx, gy, c[1], 0.5, 0, 0.55, 0);
-        break;
-      case 'twoTone':
-        this.seg(ctx, s, gx, gy, c[0], 0.5, 0, 1, -0.25);
-        this.seg(ctx, s, gx, gy, c[1], 0.5, 0, 1, 0.25);
-        this.seg(ctx, s, gx, gy, c[2], 0.22, 0, 0.6, 0);
-        break;
-      case 'tapered':
-        this.seg(ctx, s, gx, gy, c[0], 0.3, 0.6, 1, 0);
-        this.seg(ctx, s, gx, gy, c[0], 0.62, 0.28, 0.66, 0);
-        this.seg(ctx, s, gx, gy, c[1] ?? c[0], 1, 0, 0.32, 0);
-        break;
-      case 'dashed': {
-        const k = 4;
-        for (let d = 0; d < k; d++) this.seg(ctx, s, gx, gy, c[0], 0.75 * (1 - d * 0.15), d / k, (d + 0.55) / k, 0);
-        this.seg(ctx, s, gx, gy, c[1], 0.2, 0, 0.9, 0);
-        break;
-      }
-      case 'ribbon':
-        this.wave(ctx, s, gx, gy, c[0], 0.7, 0.45, 0, 0);
-        this.wave(ctx, s, gx, gy, c[1], 0.22, 0.45, 0, 0);
-        break;
-      case 'dots': {
-        const n = t.count ?? 5;
-        for (let k = 0; k < c.length; k++) this.marks(ctx, s, gx, gy, c[k]!, k, c.length, n, 0);
-        break;
-      }
-      case 'sparkle': {
-        this.seg(ctx, s, gx, gy, c[0], 0.8, 0, 1, 0);
-        const tw = c.length - 1;
-        for (let k = 0; k < tw; k++) this.marks(ctx, s, gx, gy, c[k + 1]!, k, tw, t.count ?? 4, 1);
-        break;
-      }
-      case 'glow':
-        ctx.globalCompositeOperation = 'lighter';
-        this.seg(ctx, s, gx, gy, c[0], 1.8, 0, 1, 0);
-        this.seg(ctx, s, gx, gy, c[1], 1, 0, 0.8, 0);
-        this.seg(ctx, s, gx, gy, c[2], 0.35, 0, 0.6, 0);
-        ctx.globalCompositeOperation = 'source-over';
-        break;
-      case 'embers':
-        this.seg(ctx, s, gx, gy, c[0], 1, 0, 1, 0);
-        this.seg(ctx, s, gx, gy, c[1], 0.35, 0, 0.5, 0);
-        break;
-      case 'bubbles':
-        this.seg(ctx, s, gx, gy, c[1], 0.8, 0, 1, 0);
-        this.marks(ctx, s, gx, gy, c[0]!, 0, 1, t.count ?? 4, 3);
-        break;
-      case 'pixelDust': {
-        const n = t.count ?? 6;
-        for (let k = 0; k < c.length; k++) this.marks(ctx, s, gx, gy, c[k]!, k, c.length, n, 2);
-        break;
-      }
-      case 'zigzag':
-        this.seg(ctx, s, gx, gy, c[1], 1.4, 0, 1, 0);
-        this.wave(ctx, s, gx, gy, c[0], 0.35, 0.5, 1, 0);
-        break;
-      case 'rainbow': {
-        const n = c.length;
-        const shift = Math.floor(this.now * 8);
-        // Back to front so the head band sits on top.
-        for (let k = n - 1; k >= 0; k--) this.seg(ctx, s, gx, gy, c[(k + shift) % n], 1.1 * (1 - (0.55 * k) / n), k / n, (k + 1.15) / n, 0);
-        break;
-      }
-      case 'afterimage':
-        this.seg(ctx, s, gx, gy, c[0], 0.7, 0, 1, 0);
-        this.ghosts(ctx, s, gx, gy, t.count ?? 3);
-        break;
-      case 'doubleHelix':
-        this.wave(ctx, s, gx, gy, c[0], 0.3, 0.55, 0, 0);
-        this.wave(ctx, s, gx, gy, c[1], 0.3, 0.55, 0, Math.PI);
-        this.seg(ctx, s, gx, gy, c[2], 0.18, 0, 0.8, 0);
-        break;
-      case 'comet':
-        ctx.globalCompositeOperation = 'lighter';
-        this.seg(ctx, s, gx, gy, c[0], 2, 0, 1, 0);
-        this.seg(ctx, s, gx, gy, c[1], 1.15, 0, 0.7, 0);
-        this.seg(ctx, s, gx, gy, c[2], 0.5, 0, 0.45, 0);
-        ctx.globalCompositeOperation = 'source-over';
-        break;
-    }
-    // Bouncy (any skin): the speed streak of today's look.
-    if (sp.def.cls === 'bouncy') {
-      ctx.strokeStyle = STREAK_COLOR;
-      ctx.lineWidth = Math.max(1, Math.round(sp.diam * this.cell * 0.2));
-      ctx.beginPath();
-      let any = false;
-      for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
-        if (this.boost[i]! < STREAK_FROM || this.mini[i]) continue;
-        const L = this.lpx[i]! * 1.2;
-        if (L < 2) continue;
-        const X = gx + this.bx[i]! * this.cell;
-        const Y = gy + this.by[i]! * this.cell;
-        ctx.moveTo(X, Y);
-        ctx.lineTo(X - this.dx[i]! * L, Y - this.dy[i]! * L);
-        any = true;
-      }
-      if (any) ctx.stroke();
-    }
+    ctx.globalAlpha = 1;
   }
 
   /** Afterimage: fading copies of the body along the trail. */
@@ -611,30 +608,44 @@ export class SkinRenderer {
   }
 
   private drawMiniTrails(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
-    for (let pass = 0; pass < 2; pass++) {
-      for (let s = 0; s < this.sprites.length; s++) {
-        if (this.head[s]! < 0) continue;
-        const sp = this.sprites[s]!;
-        if (sp.mini.length === 0) continue;
-        const b = sp.def.body;
-        const color = pass === 0 ? (b.mini?.trail ?? sp.def.trail.colors[0]) : (b.mini?.trailCore ?? (b.mini ? undefined : sp.def.trail.colors[1]));
-        if (color === undefined) continue;
-        const md = (sp.miniHalf * 2 - 2) * this.ks[s]!;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1, Math.round(md * (pass === 0 ? 0.9 : 0.45)));
+    for (let s = 0; s < this.sprites.length; s++) {
+      if (this.head[s]! < 0) continue;
+      const sp = this.sprites[s]!;
+      if (sp.miniTrail === null) continue;
+      const ks = this.ks[s]!;
+      let thin = false;
+      for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
+        if (!this.mini[i]) continue;
+        const L = this.lpx[i]!;
+        if (L < 2) continue;
+        const X = gx + this.bx[i]! * this.cell;
+        const Y = gy + this.by[i]! * this.cell;
+        if (!this.visible(X, Y, L + 4)) continue;
+        if (this.spritesLeft <= 0) {
+          this.tf[i] = 1;
+          thin = true;
+          continue;
+        }
+        this.spritesLeft--;
+        this.ribbon(ctx, sp.miniTrail, sp.miniTrailGeo, X, Y, this.dx[i]!, this.dy[i]!, L, ks);
+      }
+      if (thin) {
+        // Over the sprite budget: one thin batched stroke in the minis' trail colour.
+        ctx.strokeStyle = sp.def.body.mini?.trail ?? sp.def.trail.colors[0]!;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(1, sp.miniHalf * ks * 0.6);
+        ctx.globalAlpha = 0.7;
         ctx.beginPath();
-        let any = false;
         for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
-          if (!this.mini[i]) continue;
-          const L = this.lpx[i]! * (pass === 0 ? 1 : 0.55);
-          if (L < 2) continue;
+          if (!this.mini[i] || !this.tf[i]) continue;
+          const L = this.lpx[i]! * 0.6;
           const X = gx + this.bx[i]! * this.cell;
           const Y = gy + this.by[i]! * this.cell;
           ctx.moveTo(X, Y);
           ctx.lineTo(X - this.dx[i]! * L, Y - this.dy[i]! * L);
-          any = true;
         }
-        if (any) ctx.stroke();
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
     }
   }
@@ -654,6 +665,9 @@ export class SkinRenderer {
   drawBodies(ctx: CanvasRenderingContext2D, gx: number, gy: number): void {
     const cell = this.cell;
     const n = this.n;
+    // Smoothing on: unscaled whole-pixel blits are unchanged; scaled ones (zoom, squash, glows, orbits) stay smooth.
+    const smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
     let rich = 0;
     for (let i = 0; i < n; i++) {
       const sp = this.sprites[this.slot[i]!]!;
@@ -702,9 +716,9 @@ export class SkinRenderer {
         const d = hs * 2;
         const along = d * (1 - 0.3 * k);
         const across = d * (1 + 0.2 * k);
-        const ww = Math.round(this.axis[i] === 0 ? along : across);
-        const hh = Math.round(this.axis[i] === 0 ? across : along);
-        ctx.drawImage(img as CanvasImageSource, Math.round(X - ww / 2), Math.round(Y - hh / 2), ww, hh);
+        const ww = this.axis[i] === 0 ? along : across;
+        const hh = this.axis[i] === 0 ? across : along;
+        ctx.drawImage(img as CanvasImageSource, X - ww / 2, Y - hh / 2, ww, hh);
       } else {
         this.blit(ctx, img, X, Y, hb, ks);
       }
@@ -712,16 +726,18 @@ export class SkinRenderer {
       if (b.kind === 'classic' && b.sparkle !== undefined && hs >= 3) {
         const ph = (Math.floor(this.now * 8) + this.seed[i]! * 3) & 7;
         if (ph < 4) {
-          const u = Math.max(1, Math.round(hs * 0.3));
-          const o = Math.round(hs * 0.45);
+          const o = hs * 0.45;
           ctx.fillStyle = b.sparkle;
-          ctx.fillRect(Math.round(X + (ph & 1 ? o : -o) - u / 2), Math.round(Y + (ph & 2 ? o : -o) - u / 2), u, u);
+          ctx.beginPath();
+          ctx.arc(X + (ph & 1 ? o : -o), Y + (ph & 2 ? o : -o), Math.max(0.75, hs * 0.14), 0, TAU);
+          ctx.fill();
         }
       }
     }
     if (rich > 0) this.orbits(ctx, gx, gy, true);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+    ctx.imageSmoothingEnabled = smooth;
   }
 
   private orbits(ctx: CanvasRenderingContext2D, gx: number, gy: number, front: boolean): void {
@@ -731,7 +747,7 @@ export class SkinRenderer {
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
       const ks = this.ks[this.slot[i]!]!;
-      if (this.visible(X, Y, sp.E * ks * 2)) this.drawOrbit(ctx, sp, i, X, Y, front, ks);
+      if (this.visible(X, Y, sp.E * ks * 1.5)) this.drawOrbit(ctx, sp, i, X, Y, front, ks);
     }
   }
 
@@ -750,35 +766,39 @@ export class SkinRenderer {
     if (a.kind === 'rays') {
       const D = sp.D * this.ks[s]!;
       const E = sp.E * this.ks[s]!;
+      // Caps are measured on the ball's drawn diameter D (not the effect-size floor E).
+      const reach = Math.min(a.size * E, FOOTPRINT.raysReach * D);
       ctx.strokeStyle = a.color;
-      ctx.lineWidth = Math.max(1, Math.round(E * 0.07));
-      ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.now * 5);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1, E * 0.05);
+      ctx.globalAlpha = 0.45 + 0.2 * Math.sin(this.now * 5);
       ctx.beginPath();
       let any = false;
       for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
         if (this.mini[i]) continue;
         const X = gx + this.bx[i]! * this.cell;
         const Y = gy + this.by[i]! * this.cell;
-        if (!this.visible(X, Y, a.size * E)) continue;
+        if (!this.visible(X, Y, reach)) continue;
         const base = (this.now * a.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
         for (let k = 0; k < a.count; k++) {
           const ang = base + (k * TAU) / a.count;
           const c = Math.cos(ang);
           const sn = Math.sin(ang);
           ctx.moveTo(X + c * D * 0.55, Y + sn * D * 0.55);
-          ctx.lineTo(X + c * a.size * E, Y + sn * a.size * E);
+          ctx.lineTo(X + c * reach, Y + sn * reach);
         }
         any = true;
       }
       if (any) ctx.stroke();
       ctx.globalAlpha = 1;
+      ctx.lineCap = 'butt';
       return;
     }
     for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
       if (this.mini[i]) continue;
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
-      if (this.visible(X, Y, sp.E * this.ks[s]! * 3)) this.drawAura(ctx, s, i, X, Y);
+      if (this.visible(X, Y, sp.E * this.ks[s]! * 1.5)) this.drawAura(ctx, s, i, X, Y);
     }
   }
 
@@ -791,11 +811,12 @@ export class SkinRenderer {
     switch (a.kind) {
       case 'pulseRing': {
         const t = (this.now * a.speed + ph) % 1;
-        ctx.globalAlpha = 1 - t;
+        const Rmax = Math.max(D / 2, Math.min(a.size * E, FOOTPRINT.ringSize * D) / 2);
+        ctx.globalAlpha = (1 - t) * 0.85;
         ctx.strokeStyle = a.color;
-        ctx.lineWidth = Math.max(1, Math.round(E * (a.width ?? 0.08)));
+        ctx.lineWidth = Math.max(1, E * Math.min(a.width ?? 0.08, 0.1) * (1 - 0.5 * t));
         ctx.beginPath();
-        ctx.arc(X, Y, D / 2 + ((a.size * E) / 2 - D / 2) * t, 0, TAU);
+        ctx.arc(X, Y, D / 2 + (Rmax - D / 2) * t, 0, TAU);
         ctx.stroke();
         ctx.globalAlpha = 1;
         break;
@@ -803,12 +824,14 @@ export class SkinRenderer {
       case 'halo': {
         const st = this.fx[s]!.halo;
         const base = (this.now * a.speed + ph) * TAU;
-        const R = a.size * D;
+        const R = Math.min(a.size, FOOTPRINT.haloRadius) * D;
+        ctx.globalAlpha = 0.9;
         for (let k = 0; k < a.count; k++) {
           const ang = base + (k * TAU) / a.count;
           const img = this.stamps.canvases[st[k % st.length]!]!;
           this.blit(ctx, img, X + Math.cos(ang) * R, Y + Math.sin(ang) * R, img.width / 2, this.kSt);
         }
+        ctx.globalAlpha = 1;
         break;
       }
       case 'rays':
@@ -816,13 +839,17 @@ export class SkinRenderer {
       case 'flicker': {
         const tick = Math.floor(this.now * a.speed);
         const sd = this.seed[i]!;
-        const u = Math.max(1, Math.round(E * 0.12));
+        const st = this.fx[s]!.flicker;
+        const reachMax = Math.min(a.size * E, FOOTPRINT.flickerReach * D);
         for (let k = 0; k < a.count; k++) {
           const ang = ((k + hash(sd + k, tick) * 0.8) * TAU) / a.count;
-          const reach = D * 0.5 + a.size * E * (0.3 + 0.7 * hash(sd * 7 + k, tick + 3));
-          ctx.fillStyle = a.colors[k % a.colors.length]!;
-          ctx.fillRect(Math.round(X + Math.cos(ang) * reach - u / 2), Math.round(Y + Math.sin(ang) * reach - u / 2), u, u);
+          const h = hash(sd * 7 + k, tick + 3);
+          const reach = D * 0.5 + reachMax * (0.3 + 0.7 * h);
+          const img = this.stamps.canvases[st[k % st.length]!]!;
+          ctx.globalAlpha = 0.95 - 0.5 * h;
+          this.blit(ctx, img, X + Math.cos(ang) * reach, Y + Math.sin(ang) * reach, img.width / 2, this.kSt);
         }
+        ctx.globalAlpha = 1;
         break;
       }
     }
@@ -833,7 +860,7 @@ export class SkinRenderer {
     const o = sp.def.effects!.orbit!;
     const n = sp.orbit.length;
     const tilt = o.tilt ?? 1;
-    const R = o.radius * sp.E * ks;
+    const R = Math.min(o.radius * sp.E, FOOTPRINT.orbitRadius * sp.D) * ks;
     const base = (this.now * o.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
     for (let k = 0; k < n; k++) {
       const ang = base + (k * TAU) / n;
@@ -930,6 +957,11 @@ export class SkinRenderer {
     const sp = this.sprites[slot];
     const b = sp?.def.effects?.bounce;
     if (!sp || !b || sp.lod) return;
+    if (this.bouncesLeft <= 0) {
+      this.stats.skipped++;
+      return;
+    }
+    this.bouncesLeft--;
     this.stats.bounces++;
     this.burst(slot, x, y, nx, ny, b.count, b.speed, b.life ?? 0.4, b.gravity ?? 0, this.fx[slot]!.bounce, false);
   }
@@ -940,6 +972,11 @@ export class SkinRenderer {
     const e = sp?.def.effects;
     if (!sp || !e || sp.lod) return;
     if (!e.breakTint && !e.breakBurst) return;
+    if (this.breaksLeft <= 0) {
+      this.stats.skipped++;
+      return;
+    }
+    this.breaksLeft--;
     this.stats.breaks++;
     const fx = this.fx[slot]!;
     if (e.breakTint) this.burst(slot, x, y, 0, 0, e.breakTint.count ?? 3, 3, 0.45, 12, fx.tint, false);
@@ -950,11 +987,19 @@ export class SkinRenderer {
     }
   }
 
-  /** A ball of skin `slot` entered play at (x, y) cells: its spawn entrance (legendary). True when it has one. */
+  /**
+   * A ball of skin `slot` entered play at (x, y) cells: its spawn entrance (legendary). True when it
+   * has one and it was started (at most SPAWN_FX_PER_FRAME per frame; the rest skip the entrance).
+   */
   spawn(slot: number, x: number, y: number): boolean {
     const sp = this.sprites[slot];
     const d = sp?.def.effects?.spawn;
     if (!sp || !d || sp.lod) return false;
+    if (this.spawnsLeft <= 0) {
+      this.stats.skipped++;
+      return false;
+    }
+    this.spawnsLeft--;
     this.stats.spawns++;
     this.addEvent(0, slot, x, y, d.duration);
     const n = d.count ?? 12;
@@ -966,11 +1011,11 @@ export class SkinRenderer {
       for (let k = 0; k < n; k++) {
         const ang = (k * TAU) / n + r.next() * 0.3;
         if (d.kind === 'implode') {
-          const R = 2.6 * dC;
+          const R = 1.8 * dC;
           const v = R / d.duration;
           this.particles.spawn(x + Math.cos(ang) * R, y + Math.sin(ang) * R, -Math.cos(ang) * v, -Math.sin(ang) * v, 0, d.duration * 0.95, list[k % list.length]!);
         } else {
-          const v = (3 * dC) / d.duration;
+          const v = (2 * dC) / d.duration;
           const tang = ang + 1.1;
           this.particles.spawn(x, y, Math.cos(tang) * v, Math.sin(tang) * v, 0, d.duration, list[k % list.length]!);
         }
@@ -1017,57 +1062,67 @@ export class SkinRenderer {
       const D = sp.E * this.ks[this.evSlot[k]!]!;
       const e = sp.def.effects!;
       if (this.evKind[k] === 1) {
+        // Break flash: a small soft disc that fades.
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 1 - t;
+        ctx.globalAlpha = 0.5 * (1 - t);
         ctx.fillStyle = e.breakBurst?.flash ?? '#ffffff';
         ctx.beginPath();
-        ctx.arc(X, Y, D * 0.6 * (1 + t), 0, TAU);
+        ctx.arc(X, Y, D * 0.3 * (1 + t), 0, TAU);
         ctx.fill();
         continue;
       }
       const d = e.spawn!;
       const c0 = d.colors[0]!;
       const c1 = d.colors[1] ?? c0;
-      ctx.globalAlpha = 1 - t;
+      ctx.globalAlpha = 0.85 * (1 - t);
       switch (d.kind) {
         case 'ring':
         case 'implode':
         case 'spiral': {
-          ctx.lineWidth = Math.max(1, Math.round(D * 0.12 * (1 - t) + 1));
+          ctx.lineWidth = Math.max(1, D * 0.07 * (1 - t) + 0.5);
           const grow = d.kind === 'implode' ? 1 - t : t;
           ctx.strokeStyle = c0;
           ctx.beginPath();
-          ctx.arc(X, Y, D * (0.5 + 2 * grow), 0, TAU);
+          ctx.arc(X, Y, D * (0.5 + 1.1 * grow), 0, TAU);
           ctx.stroke();
           if (d.kind === 'ring' && t > 0.2) {
             ctx.strokeStyle = c1;
             ctx.beginPath();
-            ctx.arc(X, Y, D * (0.5 + 2 * (t - 0.2)), 0, TAU);
+            ctx.arc(X, Y, D * (0.5 + 1.1 * (t - 0.2)), 0, TAU);
             ctx.stroke();
           }
           break;
         }
         case 'flash':
           ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55 * (1 - t);
           ctx.fillStyle = c0;
           ctx.beginPath();
-          ctx.arc(X, Y, D * (0.6 + 1.6 * t), 0, TAU);
+          ctx.arc(X, Y, D * (0.5 + 0.7 * t), 0, TAU);
           ctx.fill();
           ctx.fillStyle = c1;
           ctx.beginPath();
-          ctx.arc(X, Y, D * (0.3 + 0.6 * t), 0, TAU);
+          ctx.arc(X, Y, D * (0.25 + 0.3 * t), 0, TAU);
           ctx.fill();
           ctx.globalCompositeOperation = 'source-over';
           break;
         case 'pillar': {
-          const w = Math.max(2, Math.round(D * (1.2 - 0.6 * t)));
-          const h = Math.round(D * 7 * (1 - t * 0.3));
+          // A thin soft beam of light (round ends), not a big block.
+          const w = Math.max(1.5, D * 0.32 * (1 - 0.5 * t));
+          const h = D * 3 * (1 - t * 0.3);
           ctx.globalCompositeOperation = 'lighter';
-          ctx.fillStyle = c0;
-          ctx.fillRect(Math.round(X - w / 2), Math.round(Y - h), w, h + Math.round(D / 2));
-          ctx.fillStyle = c1;
-          const wc = Math.max(1, Math.round(w / 3));
-          ctx.fillRect(Math.round(X - wc / 2), Math.round(Y - h), wc, h + Math.round(D / 2));
+          ctx.globalAlpha = 0.6 * (1 - t);
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = c0;
+          ctx.lineWidth = w;
+          ctx.beginPath();
+          ctx.moveTo(X, Y);
+          ctx.lineTo(X, Y - h);
+          ctx.stroke();
+          ctx.strokeStyle = c1;
+          ctx.lineWidth = Math.max(1, w / 3);
+          ctx.stroke();
+          ctx.lineCap = 'butt';
           ctx.globalCompositeOperation = 'source-over';
           break;
         }
@@ -1076,17 +1131,21 @@ export class SkinRenderer {
     ctx.globalCompositeOperation = 'source-over';
     const p = this.particles;
     const cv = this.stamps.canvases;
+    // Smooth vector stamps, sub-pixel positions, partly transparent, fading out.
+    const smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
     for (let i = 0; i < p.count; i++) {
       const st = cv[p.stamp[i]!];
       if (!st) continue;
       const t = p.age[i]! / p.life[i]!;
-      ctx.globalAlpha = t < 0.6 ? 1 : (1 - t) / 0.4;
+      ctx.globalAlpha = 0.9 * (t < 0.5 ? 1 : (1 - t) / 0.5);
       const sc = (1 - 0.45 * t) * this.kSt;
-      const w = Math.max(1, Math.round(st.width * sc));
-      const h = Math.max(1, Math.round(st.height * sc));
-      ctx.drawImage(st as CanvasImageSource, Math.round(gx + p.x[i]! * cell - w / 2), Math.round(gy + p.y[i]! * cell - h / 2), w, h);
+      const w = st.width * sc;
+      const h = st.height * sc;
+      ctx.drawImage(st as CanvasImageSource, gx + p.x[i]! * cell - w / 2, gy + p.y[i]! * cell - h / 2, w, h);
     }
     ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = smooth;
   }
 }
 

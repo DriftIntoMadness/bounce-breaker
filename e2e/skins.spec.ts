@@ -330,3 +330,49 @@ test('zoom with a legendary skin on every class: no sprite rebuild per zoom fram
   // few one-skin rebuilds once the zoom settles.
   expect(slow).toBeLessThanOrEqual(5);
 });
+
+test('real-play skin check URL: unlock=all + force=heavy + balls=40 gives 40 Heavy balls in Worldbreaker', async ({ page }) => {
+  await open(page, '?seed=1&nosave=1&tier=5&unlock=all&force=heavy&allskins=1&equip=heavy.worldbreaker,drill.vortex-borer&balls=40&wear=0');
+  const n = await page.evaluate(() => (window as unknown as { __game: { ballsSnapshot(): { cls: string | number }[] } }).__game.ballsSnapshot().length);
+  expect(n).toBe(40);
+  const s = await skins(page);
+  // equip takes a comma list.
+  expect(s.equipped.heavy).toBe('heavy.worldbreaker');
+  expect(s.equipped.drill).toBe('drill.vortex-borer');
+  await page.waitForTimeout(1500);
+  expect((await skins(page)).drawnBalls).toBe(40);
+  await page.screenshot({ path: `${SHOTS}/skins-realplay-worldbreaker.png` });
+});
+
+test('QA repro: ~270 legendary balls appearing at once (30 per class) keep frames going (per-frame effect caps)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const legs = SKIN_CLASSES.map((c) => ALL_SKINS.find((d) => d.cls === c && d.rarity === 'legendary' && d.source === 'box')).filter((d) => d !== undefined);
+  await open(page, `?seed=1&tier=5&wear=0&nosave=1&unlock=all&allskins=1&equip=${legs.map((d) => d.id).join(',')}`);
+  await page.waitForTimeout(1000);
+  const perSecond = await page.evaluate(
+    () =>
+      new Promise<number[]>((res) => {
+        const g = (window as unknown as { __game: { fxAddBalls(c: number, n: number): void } }).__game;
+        for (let c = 0; c < 9; c++) g.fxAddBalls(c, 30);
+        const out: number[] = [];
+        const t0 = performance.now();
+        let mark = t0;
+        let frames = 0;
+        const step = (t: number): void => {
+          frames++;
+          if (t - mark >= 1000) {
+            out.push(Math.round((frames * 1000) / (t - mark)));
+            mark = t;
+            frames = 0;
+          }
+          if (t - t0 < 6000) requestAnimationFrame(step);
+          else res(out);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+  console.log(`270 legendary balls at once, FPS per second: ${perSecond.join(' ')}`);
+  // QA saw ~8 FPS for ~1 s twice; the engine now starts at most a few entrances / break effects per frame.
+  expect(Math.min(...perSecond)).toBeGreaterThan(20);
+  expect(perSecond[perSecond.length - 1]!).toBeGreaterThan(25);
+});

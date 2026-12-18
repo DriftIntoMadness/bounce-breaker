@@ -56,14 +56,32 @@ describe('downscale', () => {
 });
 
 describe('rasterBody', () => {
-  it('outline follows the drawn shape (see-through gaps get an edge), the old one is a circle', () => {
+  it('outline is a smooth anti-aliased circle on the rim (no stair steps); inner art is kept', () => {
     const g = blank().map((r, y) => (y >= 5 && y <= 6 ? 'aaaaa..aaaaa' : r));
-    const n = chars(rasterBody(g, pal, 12, 0, '#ffffff', NEW_RASTER), 12);
-    const o = chars(rasterBody(g, pal, 12, 0, '#ffffff', OLD_RASTER), 12);
-    // Pixels next to the gap become outline only in the new look.
-    expect(n[5]![4]).toBe('w');
-    expect(o[5]![4]).toBe('a');
-    expect(n[5]![5]).toBe('.');
+    const D = 24;
+    const o = rasterBody(g, pal, D, 0, '#ffffff', NEW_RASTER);
+    // The see-through gap in the middle stays (art), but gets no outline.
+    const mid = ((11 * D) + 11) * 4;
+    expect(o[mid + 3]!).toBeLessThan(128);
+    // Along the rim, alpha and outline brightness change smoothly: many partial values, not just 0 / 255.
+    const partial = new Set<number>();
+    for (let i = 0; i < D * D; i++) {
+      const a = o[i * 4 + 3]!;
+      if (a > 0 && a < 255) partial.add(a);
+    }
+    expect(partial.size).toBeGreaterThan(4);
+    // The old look kept the 1-px ring.
+    expect(chars(rasterBody(g, pal, 12, 0, '#ffffff', OLD_RASTER), 12)[5]![4]).toBe('a');
+  });
+
+  it('see-through art pixels at the rim are filled, so the silhouette is the true circle', () => {
+    // A grid whose corners and rim are see-through (a blocky circle).
+    const g = blank().map((r, y) => r.split('').map((ch, x) => ((x - 5.5) ** 2 + (y - 5.5) ** 2 > 30 ? '.' : ch)).join(''));
+    const D = 30;
+    const o = rasterBody(g, pal, D, 0, undefined, NEW_RASTER);
+    const { cover } = circleMasks(D);
+    // Every device pixel mostly inside the circle is opaque.
+    for (let i = 0; i < D * D; i++) if (cover[i]! >= 0.99) expect(o[i * 4 + 3]!, String(i)).toBeGreaterThan(240);
   });
 
   it('HSL wear keeps hue and saturation; the old overlay loses saturation; both get darker', () => {

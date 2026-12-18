@@ -1,4 +1,4 @@
-import { AUTOPLAY_TAP_INTERVAL_S, MAX_BALLS, STEP_HZ } from '../config/balance';
+import { AUTOPLAY_TAP_INTERVAL_S, BALL_CLASSES, MAX_BALLS, STEP_HZ } from '../config/balance';
 import { addTestCoinsButton, TEST_COINS_AMOUNT, TEST_POINTS_AMOUNT } from './testCoins';
 import { parseDebugOptions } from '../core/debug';
 import { FixedStepClock } from '../core/loop';
@@ -936,14 +936,33 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     if (!params.wear) game.setWear(false);
     // ?bank=N sets the skill points, ?coins=N this run's coins (phase 3b).
     if (params.bank !== null) game.setSkillPoints(params.bank);
-    if (params.balls !== null && g.runPhase === 'playing') {
-      const heavy = g.ballsAlive.heavy;
-      game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
+    // Skins debug: ?unlock=all (or ?unlock=heavy,drill) owns those classes' Unlock nodes (and nothing else).
+    const unlock = new URLSearchParams(search).get('unlock');
+    if (unlock !== null && unlock !== '') {
+      const want = unlock.split(',').map((k) => k.trim());
+      for (const c of BALL_CLASSES) {
+        if (c.unlockNode === null || !(want.includes('all') || want.includes(c.key))) continue;
+        const ni = nodeIndex(c.unlockNode);
+        if ((game.tree[ni] ?? 0) < 1) game.tree[ni] = 1;
+      }
+      game.refreshDerived();
     }
-    if (params.coins !== null) game.setCoins(params.coins);
     // Phase 4c debug: ?force=<class key> makes every Summon spawn that class (applied only while it is unlocked).
     const force = new URLSearchParams(search).get('force');
-    if (force !== null) game.setForceClass(force);
+    const forced = force !== null ? game.setForceClass(force) : -1;
+    if (params.balls !== null && g.runPhase === 'playing') {
+      if (forced >= 0 && game.isClassUnlocked(BALL_CLASSES[forced]!.key)) {
+        // ?force=<class>&balls=N: N balls of that class (skin checks in real play).
+        game.setBallCounts(0, 0);
+        const n = Math.min(params.balls, MAX_BALLS);
+        for (let i = 0; i < n; i++) game.addLoadedBall(forced, game.newBallHpFor(forced));
+        game.regroup();
+      } else {
+        const heavy = g.ballsAlive.heavy;
+        game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
+      }
+    }
+    if (params.coins !== null) game.setCoins(params.coins);
     // Phase 4c §9 debug: ?auto=N sets the Auto Summon level (0–10).
     if (params.auto !== null) game.setAutoLevel(params.auto);
     return intro;

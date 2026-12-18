@@ -75,13 +75,14 @@ export function oldSlotStats(raw: string | null): OldSlotStats | null {
  * Skins debug URL params:
  *   boxes=N     – sets the boxes waiting to N (on every load, so it is the same after a reload)
  *   allskins=1  – owns every box and achievement skin of the catalogue
- *   equip=<id>  – owns and equips that skin for its class
+ *   equip=<id>  – owns and equips that skin for its class (a comma list equips several: equip=heavy.a,drill.b)
  *   exskins=1   – the artists' example skins join the catalogue as Basic box skins (also on when equip= names one)
  */
 export interface SkinParams {
   boxes: number | null;
   allSkins: boolean;
-  equip: string | null;
+  /** Skin ids to own and equip (empty: none). */
+  equip: string[];
   examples: boolean;
 }
 
@@ -89,12 +90,15 @@ export function parseSkinParams(search: string): SkinParams {
   const p = new URLSearchParams(search);
   const raw = p.get('boxes');
   const n = raw === null || raw.trim() === '' ? NaN : Number(raw);
-  const equip = p.get('equip');
-  const isExample = equip !== null && EXAMPLE_SKINS.some((s) => s.id === equip);
+  const equip = (p.get('equip') ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x !== '');
+  const isExample = equip.some((id) => EXAMPLE_SKINS.some((s) => s.id === id));
   return {
     boxes: Number.isFinite(n) && n >= 0 ? Math.min(999, Math.floor(n)) : null,
     allSkins: p.get('allskins') === '1',
-    equip: equip !== null && equip !== '' ? equip : null,
+    equip,
     examples: p.get('exskins') === '1' || isExample,
   };
 }
@@ -114,16 +118,16 @@ export function applySkinParams(acc: SkinAccount, prm: SkinParams, entries: read
       }
     }
   }
-  if (prm.equip !== null) {
-    const cls = acc.catalog.skinClass(prm.equip);
+  for (const id of prm.equip) {
+    const cls = acc.catalog.skinClass(id);
     if (cls !== null) {
-      if (!acc.skins.owned.has(prm.equip)) acc.skins.owned.add(prm.equip);
-      if (acc.skins.equipped[cls] !== prm.equip) {
-        acc.equip(cls, prm.equip);
+      if (!acc.skins.owned.has(id)) acc.skins.owned.add(id);
+      if (acc.skins.equipped[cls] !== id) {
+        acc.equip(cls, id);
         changed = true;
       }
-    } else if (prm.equip.endsWith('.default')) {
-      const c = prm.equip.slice(0, -'.default'.length) as SkinClassKey;
+    } else if (id.endsWith('.default')) {
+      const c = id.slice(0, -'.default'.length) as SkinClassKey;
       if (SKIN_CLASSES.includes(c) && acc.skins.equipped[c] !== DEFAULT_SKIN_ID) {
         acc.equip(c, DEFAULT_SKIN_ID);
         changed = true;

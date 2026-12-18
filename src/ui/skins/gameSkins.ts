@@ -1,11 +1,13 @@
 /**
  * The game renderer's bridge to the SkinRenderer (docs/specs/skins.md piece 2):
  * balls of a class whose equipped skin is not the Default are drawn by the skin
- * engine (body, trail, bounce / spawn / break effects); Default classes stay on
- * the renderer's own path, so with no skins equipped nothing changes at all.
+ * engine (body, trail, bounce / spawn / break effects). Classes on their Default are drawn by the
+ * engine in their Default skin (same look as the renderer's, smooth tapered trail).
  * Allocation-free per frame (setSkins allocates, only when the equipped set changes).
  */
 import { CLASS_COUNT, CLS_MINI } from '../../game/economy';
+import { BALL_CLASSES } from '../../config/balance';
+import { DEFAULT_SKINS } from '../../skins/defaults';
 import type { SkinDef } from '../../skins/types';
 import { squashK, trailLength, type BounceTracker } from '../fx/ballFx';
 import { SkinRenderer } from './engine';
@@ -32,6 +34,12 @@ export function isRich(d: SkinDef): boolean {
 export function liteSkin(d: SkinDef): SkinDef {
   const body = d.body.kind === 'pixels' ? { ...d.body, glow: undefined } : d.body;
   return { ...d, id: `${d.id}#lite`, body, trail: { kind: 'plain', colors: d.trail.colors.slice(0, 2), width: d.trail.width }, effects: undefined };
+}
+
+/** The Default skin drawn for game class id c (the mini: the Splitter's), or null (no skin class). */
+function defaultDefOf(c: number): SkinDef | null {
+  const key = c === CLS_MINI ? 'splitter' : BALL_CLASSES[c]?.key;
+  return DEFAULT_SKINS.find((d) => d.cls === key) ?? null;
 }
 
 /** A break is credited to a skinned ball whose centre is within this many cells of the broken pixel's centre. */
@@ -102,7 +110,9 @@ export class GameSkins {
 
   /**
    * The skins drawn per game class id (null = Default). Builds the engine's sprites; call only when
-   * the equipped set changes. Defaults are never handed to the engine.
+   * the equipped set changes. A null class is drawn by the engine in its Default skin (same body,
+   * rim, class mark and wear as the renderer's look; the smooth tapered trail), so every ball gets
+   * the same trail quality (owner, 2026-12-18). `idOf` still says 'default' for it.
    */
   setSkins(defs: readonly (SkinDef | null)[]): void {
     const list: SkinDef[] = [];
@@ -111,8 +121,9 @@ export class GameSkins {
     this.hasBreakFx.fill(0);
     let breakFx = false;
     for (let c = 0; c < CLASS_COUNT; c++) {
-      const d = defs[c] ?? null;
-      this.idOf[c] = d ? d.id : 'default';
+      const eq = defs[c] ?? null;
+      this.idOf[c] = eq ? eq.id : 'default';
+      const d = eq ?? defaultDefOf(c);
       if (!d) continue;
       let s = slotOfDef.get(d);
       if (s === undefined) {

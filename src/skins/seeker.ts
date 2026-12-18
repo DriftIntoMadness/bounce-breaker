@@ -269,7 +269,7 @@ const MONOCLE: SkinDef = {
     palette: { r: RIM, c: CYAN, p: '#1fa9cc', g: '#ffc83d', h: '#b8801c', s: '#c8f6ff', k: PUPIL, w: '#ffffff' },
     outline: '#c8f6ff',
   },
-  trail: { kind: 'tapered', colors: ['rgba(54,224,255,0.45)', '#ffe08a'], width: 1 },
+  trail: { kind: 'tapered', colors: ['rgba(54,224,255,0.35)', 'rgba(255,224,138,0.7)'], width: 0.8 },
 };
 
 /** 10. Crosshair: a dark sniper-scope glass, an engraved cross, a red glint in the pupil. */
@@ -298,7 +298,7 @@ const CROSSHAIR: SkinDef = {
     outline: '#5ee6ff',
     lod: { fill: '#1a9ab8', rim: RIM },
   },
-  trail: { kind: 'dashed', colors: ['rgba(54,224,255,0.6)', 'rgba(200,246,255,0.45)'], width: 0.8 },
+  trail: { kind: 'dashed', colors: ['rgba(54,224,255,0.4)', 'rgba(200,246,255,0.35)'], width: 0.7 },
 };
 
 /** 11. Circuit: cyan board, dark traces with solder pads, a chip with a glowing LED eye. */
@@ -326,7 +326,7 @@ const CIRCUIT: SkinDef = {
     palette: { r: RIM, c: '#2fd2f2', d: '#0e5f87', o: '#d0f8ff', k: PUPIL, e: '#5ff0ff', w: '#ffffff' },
     outline: '#a8f4ff',
   },
-  trail: { kind: 'twoTone', colors: ['rgba(47,210,242,0.5)', 'rgba(14,111,135,0.55)'], width: 1 },
+  trail: { kind: 'twoTone', colors: ['rgba(47,210,242,0.35)', 'rgba(20,110,170,0.35)'], width: 0.8 },
 };
 
 /** 12. Peacock: a feather eye-spot, rings of gold, cyan and deep blue round a round pupil, barbs and a quill. */
@@ -355,7 +355,7 @@ const PEACOCK: SkinDef = {
     outline: '#a8f4ff',
     lod: { fill: '#14b4c8', rim: RIM },
   },
-  trail: { kind: 'twoTone', colors: ['rgba(20,180,200,0.5)', 'rgba(94,232,242,0.45)', 'rgba(255,200,61,0.6)'], width: 1 },
+  trail: { kind: 'twoTone', colors: ['rgba(20,180,200,0.35)', 'rgba(94,232,242,0.32)', 'rgba(255,200,61,0.45)'], width: 0.8 },
 };
 
 /** 13. Koi eye: crescent scales, an orange koi patch and a round gold-ringed fish eye. */
@@ -387,7 +387,7 @@ const KOI_EYE: SkinDef = {
     palette: { r: RIM, c: '#1aa6c8', d: '#0c5b82', l: '#9ff4ff', g: '#ffc83d', k: PUPIL, o: '#ff9f43', p: '#ffc27a' },
     outline: '#a8f4ff',
   },
-  trail: { kind: 'tapered', colors: ['rgba(34,196,230,0.5)', '#a8f4ff'], width: 1.1 },
+  trail: { kind: 'tapered', colors: ['rgba(34,196,230,0.35)', 'rgba(168,244,255,0.7)'], width: 0.8 },
 };
 
 // ===================================================================== rare
@@ -462,9 +462,9 @@ const RADAR: SkinDef = {
     outline: '#7ff0ff',
     lod: { fill: '#1fb0cf', rim: RIM },
   },
-  trail: { kind: 'dots', colors: [CYAN, '#c0f8ff'], count: 5, width: 0.7 },
+  trail: { kind: 'dots', colors: ['rgba(54,224,255,0.6)', 'rgba(192,248,255,0.55)'], count: 5, width: 0.6 },
   effects: {
-    bounce: { shape: 'ring', colors: [CYAN, '#c0f8ff'], count: 4, speed: 4, size: 0.35, life: 0.35 },
+    bounce: { shape: 'ring', colors: [CYAN, '#c0f8ff'], count: 4, speed: 4, size: 0.25, life: 0.35 },
   },
 };
 
@@ -523,9 +523,9 @@ const BLINKER: SkinDef = {
     anim: { frames: [BLINK_OPEN, BLINK_HALF, BLINK_SHUT], fps: 5 },
     outline: '#c8f6ff',
   },
-  trail: { kind: 'sparkle', colors: ['rgba(54,224,255,0.4)', '#ffffff', '#a8f4ff'], count: 4 },
+  trail: { kind: 'sparkle', colors: ['rgba(54,224,255,0.3)', '#ffffff', '#a8f4ff'], count: 4, width: 0.7 },
   effects: {
-    bounce: { shape: 'star', colors: ['#ffffff', '#a8f4ff'], count: 5, speed: 5, size: 0.3, life: 0.35 },
+    bounce: { shape: 'star', colors: ['#ffffff', '#a8f4ff'], count: 5, speed: 5, size: 0.24, life: 0.35 },
   },
 };
 
@@ -556,7 +556,7 @@ const HYPNO: SkinDef = {
     anim: { frames: [rot90(HYPNO_A), rot90(rot90(HYPNO_A)), rot90(rot90(rot90(HYPNO_A)))], fps: 8 },
     outline: '#d0f8ff',
   },
-  trail: { kind: 'ribbon', colors: ['rgba(54,224,255,0.45)', 'rgba(168,244,255,0.7)'], wave: 3 },
+  trail: { kind: 'ribbon', colors: ['rgba(54,224,255,0.3)', 'rgba(168,244,255,0.5)'], wave: 3, width: 0.7 },
   effects: {
     bounce: { shape: 'spark', colors: ['#a8f4ff', CYAN], count: 5, speed: 5, size: 0.28, life: 0.35 },
   },
@@ -603,7 +603,7 @@ const JELLY: SkinDef = {
     anim: { frames: [JELLY_B], fps: 3 },
     outline: '#c8f6ff',
   },
-  trail: { kind: 'ribbon', colors: ['rgba(54,224,255,0.4)', 'rgba(200,246,255,0.6)'], wave: 1.2, width: 1 },
+  trail: { kind: 'ribbon', colors: ['rgba(54,224,255,0.3)', 'rgba(200,246,255,0.45)'], wave: 1.2, width: 0.8 },
   effects: {
     bounce: { shape: 'dot', colors: ['#a8f4ff', '#e8fdff'], count: 5, speed: 3.5, size: 0.25, life: 0.45, gravity: -4 },
   },
@@ -650,14 +650,14 @@ const ABYSS: SkinDef = {
     },
     anim: { frames: [recolour(ABYSS_A, { o: 'p', h: 'y', b: 's' })], fps: 2.5 },
     outline: '#36e0ff',
-    glow: { color: 'rgba(80,235,255,0.8)', radius: 1.2, pulse: 1.25 },
+    glow: { color: 'rgba(80,235,255,0.6)', radius: 0.45, pulse: 1.25 },
     lod: { fill: '#1fb0cf', rim: RIM },
   },
-  trail: { kind: 'bubbles', colors: ['rgba(127,240,255,0.9)', 'rgba(54,224,255,0.26)'], count: 7, wave: 1.5, width: 1.6, length: 1.4 },
+  trail: { kind: 'bubbles', colors: ['rgba(127,240,255,0.6)', 'rgba(54,224,255,0.16)'], count: 6, wave: 1.5, width: 0.75, length: 1.2 },
   effects: {
-    bounce: { shape: 'ring', colors: ['#7ff0ff', '#e8fdff'], count: 9, speed: 4.5, size: 0.38, life: 0.5, gravity: -3 },
-    aura: { kind: 'pulseRing', color: 'rgba(95,240,255,0.6)', size: 2.4, speed: 0.8, width: 0.1 },
-    ambient: { shape: 'ring', colors: ['#7ff0ff', '#e8fdff'], rate: 7, size: 0.32, speed: 0.45, life: 1.4, gravity: -1.4, spread: 0.5 },
+    bounce: { shape: 'ring', colors: ['#7ff0ff', '#e8fdff'], count: 7, speed: 4, size: 0.24, life: 0.5, gravity: -3 },
+    aura: { kind: 'pulseRing', color: 'rgba(95,240,255,0.4)', size: 2, speed: 0.8, width: 0.05 },
+    ambient: { shape: 'ring', colors: ['#7ff0ff', '#e8fdff'], rate: 5, size: 0.22, speed: 0.4, life: 1.1, gravity: -1.2, spread: 0.5 },
     breakTint: { colors: [CYAN, '#e8fdff'], count: 4, shape: 'ring' },
   },
 };
@@ -706,14 +706,14 @@ const STORM_EYE: SkinDef = {
     palette: { r: '#0b4461', d: '#0f425c', m: '#2b7296', l: '#7fe0f2', e: '#d0f8ff', k: PUPIL, y: '#fff07a', z: '#ffffff' },
     anim: { frames: [rot90(STORM_A), STORM_C, rot90(rot90(rot90(STORM_A)))], fps: 5 },
     outline: '#3d93ab',
-    glow: { color: 'rgba(140,236,255,0.7)', radius: 1.1, pulse: 2 },
+    glow: { color: 'rgba(140,236,255,0.55)', radius: 0.45, pulse: 2 },
     lod: { fill: '#2b9fbc', rim: RIM },
   },
-  trail: { kind: 'zigzag', colors: ['#9ff0ff', 'rgba(54,224,255,0.4)'], wave: 4, width: 1.5, length: 1.4 },
+  trail: { kind: 'zigzag', colors: ['rgba(200,248,255,0.75)', 'rgba(54,224,255,0.22)'], wave: 4, width: 0.7, length: 1.2 },
   effects: {
-    bounce: { shape: 'bolt', colors: ['#fff07a', '#e8fdff'], count: 9, speed: 6.5, size: 0.4, life: 0.3 },
-    aura: { kind: 'flicker', colors: ['#c8f6ff', '#fff07a', '#ffffff'], count: 6, size: 0.4, speed: 12 },
-    ambient: { shape: 'bolt', colors: ['#a8f4ff', '#fff07a'], rate: 6, size: 0.34, speed: 1.2, life: 0.45 },
+    bounce: { shape: 'bolt', colors: ['#fff07a', '#e8fdff'], count: 7, speed: 5.5, size: 0.26, life: 0.3 },
+    aura: { kind: 'flicker', colors: ['#c8f6ff', '#fff07a', '#ffffff'], count: 6, size: 0.25, speed: 12 },
+    ambient: { shape: 'bolt', colors: ['#a8f4ff', '#fff07a'], rate: 5, size: 0.24, speed: 1, life: 0.4 },
     breakTint: { colors: ['#a8f4ff', '#fff07a'], count: 3, shape: 'bolt' },
   },
 };
@@ -817,14 +817,14 @@ const ORACLE: SkinDef = {
     },
     anim: { frames: [ORACLE_B, ORACLE_C, ORACLE_D], fps: 5 },
     outline: '#e0fcff',
-    glow: { color: 'rgba(120,242,255,0.75)', radius: 1, pulse: 1 },
+    glow: { color: 'rgba(120,242,255,0.6)', radius: 0.5, pulse: 1 },
     lod: { fill: CYAN, rim: RIM },
   },
-  trail: { kind: 'comet', colors: ['rgba(54,224,255,0.26)', 'rgba(127,240,255,0.6)', '#ffffff', '#c8f6ff'], width: 1.5, length: 1.4 },
+  trail: { kind: 'comet', colors: ['rgba(54,224,255,0.16)', 'rgba(127,240,255,0.4)', 'rgba(255,255,255,0.85)', '#c8f6ff'], width: 0.75, length: 1.25 },
   effects: {
-    bounce: { shape: 'diamond', colors: ['#ffffff', '#7ff0ff'], count: 7, speed: 6.5, size: 0.28, life: 0.35 },
-    aura: { kind: 'rays', color: 'rgba(170,248,255,0.62)', count: 8, size: 1.9, speed: 0.2 },
-    ambient: { shape: 'diamond', colors: ['#c8f6ff', '#ffd76a'], rate: 3, size: 0.22, speed: 0.6, life: 0.8, gravity: -0.8, spread: 0.5 },
+    bounce: { shape: 'diamond', colors: ['#ffffff', '#7ff0ff'], count: 7, speed: 5.5, size: 0.22, life: 0.35 },
+    aura: { kind: 'rays', color: 'rgba(170,248,255,0.5)', count: 8, size: 1.15, speed: 0.2 },
+    ambient: { shape: 'diamond', colors: ['#c8f6ff', '#ffd76a'], rate: 3, size: 0.2, speed: 0.5, life: 0.8, gravity: -0.8, spread: 0.5 },
     breakTint: { colors: ['#7ff0ff', '#ffffff'], count: 3, shape: 'diamond' },
     orbit: {
       sprites: [
@@ -832,13 +832,13 @@ const ORACLE: SkinDef = {
         { rows: MINI_EYE, palette: { a: RIM, b: '#c8f6ff', c: CYAN, k: PUPIL } },
         { rows: MINI_EYE, palette: { a: '#8a5a12', b: '#fff3c8', c: '#ffd76a', k: PUPIL } },
       ],
-      radius: 1.05,
+      radius: 0.9,
       speed: 0.6,
-      size: 0.34,
+      size: 0.28,
       tilt: 0.5,
       smear: true,
     },
-    breakBurst: { shape: 'diamond', colors: ['#7ff0ff', '#ffffff', '#ffd76a'], count: 10, speed: 8.5, size: 0.28, life: 0.45, ring: true, flash: 'rgba(200,250,255,0.8)' },
+    breakBurst: { shape: 'diamond', colors: ['#7ff0ff', '#ffffff', '#ffd76a'], count: 10, speed: 6, size: 0.22, life: 0.4, ring: true, flash: 'rgba(200,250,255,0.8)' },
     spawn: { kind: 'ring', colors: ['#7ff0ff', '#ffffff'], duration: 0.7 },
   },
 };

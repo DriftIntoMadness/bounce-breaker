@@ -93,7 +93,7 @@ const FIRST_CRACKS: SkinDef = {
     outline: TROPHY_RIM,
   },
   // White chips and gold flakes.
-  trail: { kind: 'dashed', colors: ['rgba(255,255,255,0.7)', 'rgba(255,214,100,0.6)'], width: 1.1, length: 1.2 },
+  trail: { kind: 'dashed', colors: ['rgba(255,255,255,0.6)', 'rgba(255,214,100,0.6)'], width: 0.7, length: 1.2 },
 };
 
 // ---------------------------------------------------------------- 2 · Boing Boing (bouncy, uncommon)
@@ -131,7 +131,7 @@ const BOING: SkinDef = {
     palette: { g: '#52ff6e', d: '#147a2c', m: '#c4ffcc', h: '#eaffee' },
     outline: TROPHY_RIM,
   },
-  trail: { kind: 'dashed', colors: ['rgba(110,255,135,0.6)', 'rgba(255,220,110,0.5)'], width: 1.1, length: 1.3 },
+  trail: { kind: 'dashed', colors: ['rgba(110,255,135,0.6)', 'rgba(255,220,110,0.5)'], width: 0.7, length: 1.3 },
 };
 
 // ---------------------------------------------------------------- 3 · Not Today (basic, rare)
@@ -179,7 +179,7 @@ const BAND_AID: SkinDef = {
     anim: { frames: [BAND_AID_OPEN, BAND_AID_OPEN, BAND_AID_WINK], fps: 4 },
     outline: TROPHY_RIM,
   },
-  trail: { kind: 'sparkle', colors: ['rgba(232,234,242,0.4)', '#ffffff', '#ffd86a'], count: 5, width: 1.1, length: 1.3 },
+  trail: { kind: 'sparkle', colors: ['rgba(232,234,242,0.4)', 'rgba(255,255,255,0.55)', 'rgba(255,216,106,0.55)'], count: 5, width: 0.7, length: 1.3 },
   effects: {
     // Little "+" sparks: never give up.
     bounce: { shape: 'plus', colors: ['#ffffff', '#ffd2a8', '#ffd86a'], count: 7, speed: 6, size: 0.3, life: 0.4 },
@@ -219,7 +219,7 @@ const EMBER: SkinDef = {
     outline: TROPHY_RIM,
   },
   // Ash dots: ember, warm ash, cold ash.
-  trail: { kind: 'dots', colors: ['#ff8a1a', '#ffd86a', '#6a5650'], count: 6, width: 1.1, length: 1.3 },
+  trail: { kind: 'dots', colors: ['rgba(255,138,26,0.55)', 'rgba(255,216,106,0.55)', 'rgba(106,86,80,0.55)'], count: 6, width: 0.7, length: 1.3 },
   effects: {
     bounce: { shape: 'ember', colors: ['#ffc21a', '#ff5a10', '#ffd86a'], count: 7, speed: 6, size: 0.28, life: 0.45, gravity: -6 },
   },
@@ -257,12 +257,12 @@ const CHAMPION: SkinDef = {
       fps: 5,
     },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,214,90,0.5)', radius: 1.5, pulse: 1 },
+    glow: { color: 'rgba(255,214,90,0.5)', radius: 0.5, pulse: 1 },
   },
-  trail: { kind: 'glow', colors: ['rgba(82,255,110,0.22)', 'rgba(255,214,90,0.4)', 'rgba(255,250,220,0.8)'], width: 1.9, length: 1.6 },
+  trail: { kind: 'glow', colors: ['rgba(82,255,110,0.22)', 'rgba(255,214,90,0.4)', 'rgba(255,250,220,0.6)'], width: 0.8, length: 1.5 },
   effects: {
     bounce: { shape: 'star', colors: ['#ffe28a', '#ffffff', '#52ff6e'], count: 12, speed: 7, size: 0.28, life: 0.45 },
-    aura: { kind: 'rays', color: 'rgba(255,220,120,0.4)', count: 10, size: 1.7, speed: 0.2 },
+    aura: { kind: 'rays', color: 'rgba(255,220,120,0.4)', count: 10, size: 1.2, speed: 0.2 },
     // Victory confetti.
     ambient: { shape: 'square', colors: ['#ffc83d', '#ff4a6a', '#5ab8ff', '#ffffff'], rate: 12, size: 0.16, speed: 1.2, life: 1.2, gravity: 3, spread: 0.5 },
     breakTint: { colors: ['#ffc83d', '#52ff6e', '#ff4a6a'], count: 4, shape: 'square' },
@@ -300,7 +300,7 @@ const DEEP_CORE: SkinDef = {
     outline: TROPHY_RIM,
   },
   // Rock dust.
-  trail: { kind: 'dots', colors: ['#9a8a78', '#c2b4a0', '#ffd86a'], count: 6, width: 1.1, length: 1.3 },
+  trail: { kind: 'dots', colors: ['rgba(154,138,120,0.55)', 'rgba(194,180,160,0.55)', 'rgba(255,216,106,0.55)'], count: 6, width: 0.7, length: 1.3 },
   effects: {
     bounce: { shape: 'square', colors: ['#b0a28e', '#eef3fa', '#ffd86a'], count: 8, speed: 6, size: 0.22, life: 0.4, gravity: 8 },
   },
@@ -366,7 +366,7 @@ const FAMILY_TREE: SkinDef = {
     mini: { fill: '#c99aff', rim: '#6a2ec8', trail: 'rgba(201,154,255,0.22)', trailCore: 'rgba(142,232,154,0.38)' },
   },
   // Little leaves blowing behind it.
-  trail: { kind: 'dots', colors: ['#5ad86a', '#b98aff', '#ffd86a'], count: 6, width: 1.1, length: 1.3 },
+  trail: { kind: 'dots', colors: ['rgba(90,216,106,0.55)', 'rgba(185,138,255,0.55)', 'rgba(255,216,106,0.55)'], count: 6, width: 0.7, length: 1.3 },
   effects: {
     bounce: { shape: 'diamond', colors: ['#8ee89a', '#d2b0ff', '#ffd86a'], count: 7, speed: 6, size: 0.25, life: 0.45, gravity: 4 },
   },
@@ -403,10 +403,10 @@ const HOMING: SkinDef = {
     outline: TROPHY_RIM,
     lod: { fill: '#36e0ff', rim: '#0b5a6e' },
   },
-  trail: { kind: 'dots', colors: ['#36e0ff', '#9af4ff', '#ffd86a'], count: 6, width: 1.1, length: 1.3 },
+  trail: { kind: 'dots', colors: ['rgba(54,224,255,0.55)', 'rgba(154,244,255,0.55)', 'rgba(255,216,106,0.55)'], count: 6, width: 0.7, length: 1.3 },
   effects: {
     // A ping on every bounce.
-    bounce: { shape: 'ring', colors: ['#9af4ff', '#36e0ff', '#ffd86a'], count: 6, speed: 4, size: 0.4, life: 0.45 },
+    bounce: { shape: 'ring', colors: ['#9af4ff', '#36e0ff', '#ffd86a'], count: 6, speed: 4, size: 0.32, life: 0.45 },
   },
 };
 
@@ -443,12 +443,12 @@ const WRECKING: SkinDef = {
     palette: { s: '#aab8cc', l: '#d6e0ee', m: '#7e8ca2', w: '#ffffff', y: '#ffc21a', K: '#262c38' },
     anim: { frames: [wrecking(1), wrecking(2), wrecking(3)], fps: 8 },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(210,228,255,0.5)', radius: 1.3, pulse: 1.5 },
+    glow: { color: 'rgba(210,228,255,0.5)', radius: 0.5, pulse: 1.5 },
   },
-  trail: { kind: 'glow', colors: ['rgba(150,170,200,0.22)', 'rgba(210,222,240,0.4)', 'rgba(255,210,120,0.75)'], width: 1.7, length: 1.5 },
+  trail: { kind: 'glow', colors: ['rgba(150,170,200,0.22)', 'rgba(210,222,240,0.4)', 'rgba(255,210,120,0.6)'], width: 0.8, length: 1.5 },
   effects: {
     bounce: { shape: 'spark', colors: ['#ffc21a', '#ffffff', '#ff9a2a'], count: 11, speed: 8, size: 0.25, life: 0.4, gravity: 12 },
-    aura: { kind: 'flicker', colors: ['#ffb040', '#fff2a0', '#ffffff'], count: 7, size: 0.35, speed: 12 },
+    aura: { kind: 'flicker', colors: ['#ffb040', '#fff2a0', '#ffffff'], count: 7, size: 0.3, speed: 12 },
     ambient: { shape: 'spark', colors: ['#ffc21a', '#ffffff'], rate: 9, size: 0.22, speed: 2, life: 0.45, gravity: 10, spread: 0.5 },
     breakTint: { colors: ['#ff9a2a', '#ffc21a', '#fff2a0'], count: 4, shape: 'spark' },
   },
@@ -487,7 +487,7 @@ const NUGGET_SKIN: SkinDef = {
     lod: { fill: '#b8780c', rim: '#e0a830' },
   },
   // Coins.
-  trail: { kind: 'dots', colors: ['#f0c858', '#ffd86a', '#b8780c'], count: 6, width: 1.1, length: 1.3 },
+  trail: { kind: 'dots', colors: ['rgba(240,200,88,0.55)', 'rgba(255,216,106,0.55)', 'rgba(184,120,12,0.55)'], count: 6, width: 0.7, length: 1.3 },
   effects: {
     bounce: { shape: 'coin', colors: ['#f6d070', '#e0a830', '#fff2c0'], count: 7, speed: 6, size: 0.3, life: 0.45, gravity: 10 },
   },
@@ -525,7 +525,7 @@ const DYNAMITE_SKIN: SkinDef = {
     outline: TROPHY_RIM,
   },
   // Smoke puffs.
-  trail: { kind: 'dots', colors: ['#a0a0a0', '#ffd86a', '#6a6a6a'], count: 6, width: 1.1, length: 1.3 },
+  trail: { kind: 'dots', colors: ['rgba(160,160,160,0.55)', 'rgba(255,216,106,0.55)', 'rgba(106,106,106,0.55)'], count: 6, width: 0.7, length: 1.3 },
   effects: {
     bounce: { shape: 'spark', colors: ['#ffe060', '#ff8a2a', '#ffffff'], count: 8, speed: 7, size: 0.25, life: 0.4 },
   },
@@ -564,14 +564,14 @@ const SUPERNOVA: SkinDef = {
       pingPong: true,
     },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,90,40,0.55)', radius: 1.4, pulse: 2 },
+    glow: { color: 'rgba(255,90,40,0.55)', radius: 0.5, pulse: 2 },
     lod: { fill: '#ff3b22', rim: '#b01010' },
   },
-  trail: { kind: 'embers', colors: ['rgba(255,60,40,0.4)', '#ff8a2a', '#ffd86a'], width: 1.7, length: 1.5 },
+  trail: { kind: 'embers', colors: ['rgba(255,60,40,0.4)', 'rgba(255,138,42,0.55)', 'rgba(255,216,106,0.55)'], width: 0.8, length: 1.5 },
   effects: {
     bounce: { shape: 'star', colors: ['#ffd060', '#ff6a3a', '#ffffff'], count: 11, speed: 8, size: 0.28, life: 0.45 },
     // Shock rings flaring off the core.
-    aura: { kind: 'pulseRing', color: 'rgba(255,140,60,0.55)', size: 2.2, speed: 1.2, width: 0.1 },
+    aura: { kind: 'pulseRing', color: 'rgba(255,140,60,0.55)', size: 1.9, speed: 1.2, width: 0.1 },
     ambient: { shape: 'ember', colors: ['#ff6a3a', '#ffd060', '#ff2a2a'], rate: 10, size: 0.22, speed: 1.6, life: 0.7, gravity: -4, spread: 0.5 },
     breakTint: { colors: ['#ff6a3a', '#ffd060', '#ff2a2a'], count: 4, shape: 'ember' },
   },
@@ -625,14 +625,14 @@ const BULLSEYE: SkinDef = {
     palette: { c: '#36e0ff', d: '#1596b8', b: '#ffffff', G: '#ffd86a', g: '#ffc83d', I: '#fff2a8', k: '#06222a', w: '#ffffff' },
     anim: { frames: [reticle(1, 'b', 'g'), reticle(1, 'G', 'I')], fps: 4, pingPong: true },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(54,224,255,0.55)', radius: 1.3, pulse: 1.5 },
+    glow: { color: 'rgba(54,224,255,0.55)', radius: 0.5, pulse: 1.5 },
     lod: { fill: '#36e0ff', rim: '#1596b8' },
   },
-  trail: { kind: 'glow', colors: ['rgba(54,224,255,0.22)', 'rgba(120,236,255,0.4)', 'rgba(255,236,170,0.8)'], width: 1.7, length: 1.5 },
+  trail: { kind: 'glow', colors: ['rgba(54,224,255,0.22)', 'rgba(120,236,255,0.4)', 'rgba(255,236,170,0.6)'], width: 0.8, length: 1.5 },
   effects: {
     bounce: { shape: 'ring', colors: ['#c8f8ff', '#36e0ff', '#ffd86a'], count: 9, speed: 7, size: 0.3, life: 0.4 },
     // Four crosshair marks circling like a lock-on reticle.
-    aura: { kind: 'halo', shape: 'plus', colors: ['#ffffff', '#ffd86a'], count: 4, size: 1.15, speed: 0.5, dot: 0.24 },
+    aura: { kind: 'halo', shape: 'plus', colors: ['#ffffff', '#ffd86a'], count: 4, size: 0.9, speed: 0.5, dot: 0.24 },
     ambient: { shape: 'plus', colors: ['#c8f8ff', '#36e0ff', '#ffd86a'], rate: 7, size: 0.22, speed: 0.7, life: 0.8, spread: 0.7 },
     breakTint: { colors: ['#36e0ff', '#c8f8ff', '#ffd86a'], count: 4, shape: 'plus' },
   },
@@ -671,14 +671,14 @@ const ANVIL: SkinDef = {
     palette: { i: '#3e424c', l: '#50555f', D: '#24262c', a: '#c2c9d6', A: '#8a92a2', e: '#f4f7fb', h: '#fff4dc', o: '#ffa040', O: '#d0602a', p: '#ffd0a0', q: '#d89070', y: '#ffd86a' },
     anim: { frames: [ANVIL_REST, ANVIL_CLANG, ANVIL_COOL], fps: 5 },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,200,140,0.5)', radius: 1.3, pulse: 1.25 },
+    glow: { color: 'rgba(255,200,140,0.5)', radius: 0.5, pulse: 1.25 },
     lod: { fill: '#3e424c', rim: '#c9cfdb' },
   },
-  trail: { kind: 'glow', colors: ['rgba(201,207,219,0.2)', 'rgba(230,236,248,0.4)', 'rgba(255,220,150,0.8)'], width: 1.7, length: 1.5 },
+  trail: { kind: 'glow', colors: ['rgba(201,207,219,0.2)', 'rgba(230,236,248,0.4)', 'rgba(255,220,150,0.6)'], width: 0.8, length: 1.5 },
   effects: {
     // Anvil sparks.
     bounce: { shape: 'spark', colors: ['#ffd8a0', '#ffb040', '#ffffff'], count: 12, speed: 8, size: 0.26, life: 0.4, gravity: 12 },
-    aura: { kind: 'rays', color: 'rgba(255,230,190,0.35)', count: 8, size: 1.6, speed: 0.15 },
+    aura: { kind: 'rays', color: 'rgba(255,230,190,0.35)', count: 8, size: 1.2, speed: 0.15 },
     // Forge sparks and iron dust.
     ambient: { shape: 'spark', colors: ['#ffd8a0', '#ffb040', '#c9cfdb'], rate: 7, size: 0.2, speed: 1, life: 0.6, gravity: 6, spread: 0.5 },
     breakTint: { colors: ['#c9cfdb', '#ffb040', '#ffd86a'], count: 4, shape: 'spark' },
@@ -720,15 +720,15 @@ const TREASURE_SKIN: SkinDef = {
       fps: 5,
     },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,200,80,0.55)', radius: 1.3, pulse: 1.2 },
+    glow: { color: 'rgba(255,200,80,0.55)', radius: 0.5, pulse: 1.2 },
     lod: { fill: '#b8780c', rim: '#e0a830' },
   },
   // Gold dust.
-  trail: { kind: 'pixelDust', colors: ['#f0c858', '#e0a830', '#fff2c0', '#6a9aff'], count: 8, width: 1.7, length: 1.5 },
+  trail: { kind: 'pixelDust', colors: ['rgba(240,200,88,0.55)', 'rgba(224,168,48,0.55)', 'rgba(255,242,192,0.55)', 'rgba(106,154,255,0.55)'], count: 8, width: 0.8, length: 1.5 },
   effects: {
     bounce: { shape: 'diamond', colors: ['#6a9aff', '#ffffff', '#ffd86a'], count: 10, speed: 7, size: 0.25, life: 0.4 },
     // A few coins circling it.
-    aura: { kind: 'halo', shape: 'coin', colors: ['#f0c858', '#e0a830'], count: 4, size: 1.1, speed: 0.4, dot: 0.26 },
+    aura: { kind: 'halo', shape: 'coin', colors: ['#f0c858', '#e0a830'], count: 4, size: 0.9, speed: 0.4, dot: 0.26 },
     ambient: { shape: 'coin', colors: ['#f0c858', '#e0a830', '#ffe9a0'], rate: 6, size: 0.22, speed: 0.5, life: 1.2, gravity: 2, spread: 0.5 },
     breakTint: { colors: ['#f0c858', '#e0a830', '#ffe9a0'], count: 3, shape: 'coin' },
   },
@@ -791,11 +791,11 @@ const MITOSIS: SkinDef = {
     palette: { m: '#7a3ae0', l: '#c99aff', L: '#dcc4ff', n: '#5a24a8', N: '#2a0a52', q: '#7a3ae0', k: '#2a0a52' },
     anim: { frames: [CELL_B, CELL_C], fps: 4, pingPong: true },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(190,130,255,0.55)', radius: 1.3, pulse: 1 },
+    glow: { color: 'rgba(190,130,255,0.55)', radius: 0.5, pulse: 1 },
     lod: { fill: '#a35cff', rim: '#dcc4ff' },
     mini: { fill: '#c99aff', rim: '#7a3ae0', trail: 'rgba(201,154,255,0.22)', trailCore: 'rgba(220,196,255,0.4)' },
   },
-  trail: { kind: 'bubbles', colors: ['rgba(220,196,255,0.75)', 'rgba(255,216,106,0.25)'], count: 6, wave: 2, width: 1.7, length: 1.5 },
+  trail: { kind: 'bubbles', colors: ['rgba(220,196,255,0.6)', 'rgba(255,216,106,0.25)'], count: 6, wave: 2, width: 0.8, length: 1.5 },
   effects: {
     bounce: { shape: 'ring', colors: ['#dcc4ff', '#a35cff', '#ffd86a'], count: 9, speed: 6, size: 0.3, life: 0.45 },
     // Tiny organelles circling.
@@ -843,14 +843,14 @@ const PHOENIX: SkinDef = {
     palette: { y: '#ffc21a', o: '#ff8a1a', t: '#fff2a0', r: '#ff5a10', R: '#d8300c', k: '#3a1008', b: '#ffe070', B: '#e0500c' },
     anim: { frames: [PHOENIX_B, PHOENIX_C], fps: 7 },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,150,40,0.6)', radius: 1.5, pulse: 1.6 },
+    glow: { color: 'rgba(255,150,40,0.6)', radius: 0.6, pulse: 1.6 },
     lod: { fill: '#ffc21a', rim: '#ff7a00' },
   },
   // Fire gradient, hot at the front.
-  trail: { kind: 'rainbow', colors: ['#fff2a0', '#ffd23a', '#ff9a1a', '#ff5a10', '#c8200c'], width: 1.6, length: 1.8 },
+  trail: { kind: 'rainbow', colors: ['rgba(255,242,160,0.45)', 'rgba(255,210,58,0.45)', 'rgba(255,154,26,0.45)', 'rgba(255,90,16,0.45)', 'rgba(200,32,12,0.45)'], width: 0.9, length: 1.5 },
   effects: {
     bounce: { shape: 'drop', colors: ['#ffd23a', '#ff8a1a', '#fff2a0'], count: 10, speed: 7, size: 0.28, life: 0.4, gravity: -3 },
-    aura: { kind: 'flicker', colors: ['#ffd23a', '#ff8a1a', '#fff2a0'], count: 7, size: 0.35, speed: 12 },
+    aura: { kind: 'flicker', colors: ['#ffd23a', '#ff8a1a', '#fff2a0'], count: 7, size: 0.3, speed: 12 },
     ambient: { shape: 'ember', colors: ['#ffd23a', '#ff8a1a', '#ff5a10'], rate: 9, size: 0.22, speed: 1.2, life: 0.8, gravity: -5, spread: 0.5 },
     breakTint: { colors: ['#ff8a1a', '#ffd23a', '#ff5a10'], count: 3, shape: 'ember' },
     orbit: {
@@ -858,9 +858,9 @@ const PHOENIX: SkinDef = {
         { rows: WING_L, palette: WING_PAL },
         { rows: WING_R, palette: WING_PAL },
       ],
-      radius: 0.95,
+      radius: 0.85,
       speed: 0.9,
-      size: 0.45,
+      size: 0.32,
       tilt: 0.4,
       smear: true,
     },
@@ -906,15 +906,15 @@ const TITAN: SkinDef = {
     palette: { i: '#545760', l: '#6a6d76', D: '#30323a', v: '#ff6a1a', u: '#ffb040', U: '#d0761c', h: '#fff0c8' },
     anim: { frames: [TITAN_A, recolour(TITAN_A, { u: 'h', v: 'u' })], fps: 3, pingPong: true },
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,150,60,0.55)', radius: 1.5, pulse: 1 },
+    glow: { color: 'rgba(255,150,60,0.55)', radius: 0.6, pulse: 1 },
     lod: { fill: '#545760', rim: '#c9cfdb' },
   },
   // A blazing comet of rock and embers.
-  trail: { kind: 'comet', colors: ['rgba(255,130,40,0.2)', 'rgba(170,160,150,0.45)', 'rgba(255,224,170,0.85)', '#ffb040'], width: 1.6, length: 1.8 },
+  trail: { kind: 'comet', colors: ['rgba(255,130,40,0.25)', 'rgba(255,170,90,0.5)', 'rgba(255,224,170,0.6)', 'rgba(255,176,64,0.55)'], width: 0.9, length: 1.5 },
   effects: {
     // Rubble.
     bounce: { shape: 'square', colors: ['#a8a296', '#ffb040', '#ffd8a0'], count: 12, speed: 7, size: 0.26, life: 0.45, gravity: 15 },
-    aura: { kind: 'rays', color: 'rgba(255,190,110,0.38)', count: 8, size: 1.9, speed: 0.15 },
+    aura: { kind: 'rays', color: 'rgba(255,190,110,0.38)', count: 8, size: 1.2, speed: 0.15 },
     ambient: { shape: 'ember', colors: ['#ffb040', '#ff6a1a', '#a8a296'], rate: 4, size: 0.2, speed: 0.8, life: 1, gravity: -3, spread: 0.5 },
     breakTint: { colors: ['#a8a296', '#ffb040', '#ff6a1a'], count: 4, shape: 'square' },
     orbit: {
@@ -923,9 +923,9 @@ const TITAN: SkinDef = {
         { rows: STONE_B, palette: RUNESTONE_PAL },
         { rows: STONE_C, palette: STONE_PAL },
       ],
-      radius: 1.15,
+      radius: 0.85,
       speed: 0.5,
-      size: 0.5,
+      size: 0.32,
       tilt: 0.35,
     },
     // Boulders flying.
@@ -982,9 +982,9 @@ const MASTERPIECE: SkinDef = {
     anim: { frames: [overlay(CANVAS, rot90(SWIRL)), overlay(CANVAS, rot90(rot90(SWIRL))), overlay(CANVAS, rot90(rot90(rot90(SWIRL))))], fps: 6 },
     // A gilded frame.
     outline: TROPHY_RIM,
-    glow: { color: 'rgba(255,240,200,0.55)', radius: 1.5, pulse: 1.2 },
+    glow: { color: 'rgba(255,240,200,0.55)', radius: 0.6, pulse: 1.2 },
   },
-  trail: { kind: 'rainbow', colors: ['#ff4a5a', '#ffd84a', '#4ad46a', '#4a9aff', '#a86aff'], width: 1.3, length: 1.5 },
+  trail: { kind: 'rainbow', colors: ['rgba(255,74,90,0.45)', 'rgba(255,216,74,0.45)', 'rgba(74,212,106,0.45)', 'rgba(74,154,255,0.45)', 'rgba(168,106,255,0.45)'], width: 0.9, length: 1.5 },
   effects: {
     bounce: { shape: 'drop', colors: ['#ff4a5a', '#ffd84a', '#4a9aff', '#4ad46a'], count: 10, speed: 6, size: 0.28, life: 0.4, gravity: 8 },
     // A gilded ripple, like a frame catching the light.
@@ -998,9 +998,9 @@ const MASTERPIECE: SkinDef = {
         { rows: DAB, palette: { a: '#4a9aff', b: '#c8e0ff' } },
         { rows: DAB, palette: { a: '#ffd84a', b: '#fff4c8' } },
       ],
-      radius: 1,
+      radius: 0.85,
       speed: 0.6,
-      size: 0.4,
+      size: 0.32,
       tilt: 0.5,
       smear: false,
     },

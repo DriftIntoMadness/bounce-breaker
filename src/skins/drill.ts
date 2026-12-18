@@ -607,7 +607,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: GLINT.w, f: '#9aa6b8', h: '#e8eef6', k: '#2e3644' },
       lod: LOD,
     },
-    trail: { kind: 'plain', colors: ['rgba(154,166,184,0.3)'] },
+    trail: { kind: 'plain', colors: ['rgba(154,166,184,0.3)'], width: 0.8 },
   },
   {
     id: 'drill.titanium',
@@ -620,7 +620,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: GLINT.w, b: '#9aa6b8', c: '#8796ab', y: '#d8c4a0', v: '#9a8fd0', u: '#7fa0d8' },
       lod: LOD,
     },
-    trail: { kind: 'plain', colors: ['rgba(167,178,198,0.32)'] },
+    trail: { kind: 'plain', colors: ['rgba(167,178,198,0.32)'], width: 0.8 },
   },
   {
     id: 'drill.hex-bolt',
@@ -633,7 +633,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: GLINT.w, p: '#8796ab', k: '#2e3644', h: '#aebacb', o: '#1f2430' },
       lod: LOD,
     },
-    trail: { kind: 'plain', colors: ['rgba(160,171,187,0.3)'] },
+    trail: { kind: 'plain', colors: ['rgba(160,171,187,0.3)'], width: 0.8 },
   },
   {
     id: 'drill.blueprint',
@@ -646,7 +646,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { e: '#6f819c', r: '#34405a', w: '#ffffff', b: '#8496b0', g: '#a3b2c8' },
       lod: { fill: '#8496b0', rim: '#34405a' },
     },
-    trail: { kind: 'plain', colors: ['rgba(132,150,176,0.32)', 'rgba(240,246,255,0.5)'] },
+    trail: { kind: 'plain', colors: ['rgba(132,150,176,0.32)', 'rgba(240,246,255,0.5)'], width: 0.8 },
   },
   {
     id: 'drill.robo-pal',
@@ -659,7 +659,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: GLINT.w, a: '#93a2b8', s: '#8494aa', k: '#2e3644', o: '#f4f8ff', m: '#4a5568' },
       lod: LOD,
     },
-    trail: { kind: 'plain', colors: ['rgba(147,162,184,0.3)'] },
+    trail: { kind: 'plain', colors: ['rgba(147,162,184,0.3)'], width: 0.8 },
   },
   {
     id: 'drill.meteor-iron',
@@ -672,7 +672,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { e: '#7d8794', r: '#3a3f48', w: GLINT.w, n: '#959fac', s: '#848e9c', k: '#3e4550', h: '#d4dae2' },
       lod: { fill: '#959fac', rim: '#3a3f48' },
     },
-    trail: { kind: 'plain', colors: ['rgba(149,159,172,0.3)'] },
+    trail: { kind: 'plain', colors: ['rgba(149,159,172,0.3)'], width: 0.8 },
   },
   {
     id: 'drill.chrome',
@@ -685,7 +685,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, e: '#6d7a8e', w: '#ffffff', u: '#98abc6', s: '#b4c2d6', h: '#f4f8ff', q: '#4a5466', d: '#7d8a9e' },
       lod: { fill: '#8e9db3', rim: '#3c4452' },
     },
-    trail: { kind: 'plain', colors: ['rgba(166,184,210,0.3)', 'rgba(244,248,255,0.5)'] },
+    trail: { kind: 'plain', colors: ['rgba(166,184,210,0.3)', 'rgba(244,248,255,0.5)'], width: 0.8 },
   },
   {
     id: 'drill.auger',
@@ -698,7 +698,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: GLINT.w, a: '#8796ab', b: '#b8c8e0', k: '#2e3644' },
       lod: LOD,
     },
-    trail: { kind: 'plain', colors: ['rgba(135,150,171,0.32)'] },
+    trail: { kind: 'plain', colors: ['rgba(135,150,171,0.32)'], width: 0.8 },
   },
 
   // -------------------------------------------------------------- uncommon
@@ -714,7 +714,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#e8eef6',
       lod: LOD,
     },
-    trail: { kind: 'dashed', colors: ['rgba(214,223,235,0.6)', 'rgba(142,157,179,0.35)'], width: 1 },
+    trail: { kind: 'dashed', colors: ['rgba(214,223,235,0.45)', 'rgba(142,157,179,0.3)'], width: 0.85 },
   },
   {
     id: 'drill.frost-steel',
@@ -728,7 +728,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#cfe0f5',
       lod: { fill: '#8e9db3', rim: '#3c4452' },
     },
-    trail: { kind: 'twoTone', colors: ['rgba(238,246,255,0.5)', 'rgba(152,168,192,0.45)'], width: 1 },
+    trail: { kind: 'twoTone', colors: ['rgba(238,246,255,0.4)', 'rgba(152,168,192,0.35)'], width: 0.85 },
   },
   {
     id: 'drill.headlamp',
@@ -742,7 +742,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#dde5f0',
       lod: LOD,
     },
-    trail: { kind: 'twoTone', colors: ['rgba(147,162,184,0.45)', 'rgba(255,214,140,0.4)'], width: 1.1 },
+    trail: { kind: 'twoTone', colors: ['rgba(147,162,184,0.38)', 'rgba(255,214,140,0.35)'], width: 0.85 },
   },
   {
     id: 'drill.circuit',
@@ -756,7 +756,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#e0e8f4',
       lod: LOD,
     },
-    trail: { kind: 'tapered', colors: ['rgba(142,157,179,0.5)', 'rgba(140,240,255,0.8)'], width: 1 },
+    trail: { kind: 'tapered', colors: ['rgba(142,157,179,0.4)', 'rgba(140,240,255,0.6)'], width: 0.85 },
   },
   // The id 'drill.porthole' is historical (the first idea was a porthole); the art is now a drill chuck.
   {
@@ -771,7 +771,7 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#e2e9f2',
       lod: LOD,
     },
-    trail: { kind: 'twoTone', colors: ['rgba(176,188,204,0.5)', 'rgba(117,131,154,0.45)'], width: 1 },
+    trail: { kind: 'twoTone', colors: ['rgba(176,188,204,0.4)', 'rgba(117,131,154,0.35)'], width: 0.85 },
   },
 
   // ------------------------------------------------------------------ rare
@@ -788,9 +788,9 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#e6edf6',
       lod: LOD,
     },
-    trail: { kind: 'sparkle', colors: ['rgba(154,166,184,0.4)', '#ffb055', '#ffffff'], count: 6 },
+    trail: { kind: 'sparkle', colors: ['rgba(154,166,184,0.3)', 'rgba(255,176,85,0.9)', '#ffffff'], count: 6, width: 0.75 },
     effects: {
-      bounce: { shape: 'spark', colors: ['#ffb055', '#fff2d0', '#ffffff'], count: 8, speed: 7, size: 0.35, life: 0.45, gravity: 5 },
+      bounce: { shape: 'spark', colors: ['#ffb055', '#fff2d0', '#ffffff'], count: 8, speed: 7, size: 0.28, life: 0.45, gravity: 5 },
     },
   },
   {
@@ -806,9 +806,9 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#e2e9f3',
       lod: { fill: '#8e9db3', rim: '#3c4452' },
     },
-    trail: { kind: 'ribbon', colors: ['rgba(164,179,201,0.4)', 'rgba(240,246,255,0.7)'], wave: 3, width: 1 },
+    trail: { kind: 'ribbon', colors: ['rgba(164,179,201,0.32)', 'rgba(240,246,255,0.55)'], wave: 3, width: 0.75 },
     effects: {
-      bounce: { shape: 'ring', colors: ['#f0f6ff', '#b8c6da'], count: 6, speed: 5, size: 0.4, life: 0.45 },
+      bounce: { shape: 'ring', colors: ['#f0f6ff', '#b8c6da'], count: 6, speed: 5, size: 0.3, life: 0.45 },
     },
   },
   {
@@ -824,9 +824,9 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#dde5f0',
       lod: LOD,
     },
-    trail: { kind: 'dots', colors: ['rgba(147,162,184,0.7)', 'rgba(138,106,74,0.8)'], count: 6 },
+    trail: { kind: 'ribbon', colors: ['rgba(147,162,184,0.3)', 'rgba(200,160,112,0.55)'], wave: 2, width: 0.75 },
     effects: {
-      bounce: { shape: 'square', colors: ['#c8a070', '#ffffff', '#dfe6f0'], count: 12, speed: 6, size: 0.45, life: 0.7, gravity: 6 },
+      bounce: { shape: 'dot', colors: ['#c8a070', '#ffffff', '#dfe6f0'], count: 10, speed: 6, size: 0.28, life: 0.6, gravity: 6 },
     },
   },
   {
@@ -842,9 +842,9 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       outline: '#e4eaf2',
       lod: LOD,
     },
-    trail: { kind: 'dots', colors: ['rgba(170,182,198,0.7)', 'rgba(212,169,74,0.7)'], count: 6 },
+    trail: { kind: 'sparkle', colors: ['rgba(170,182,198,0.3)', 'rgba(255,215,122,0.9)', 'rgba(255,255,255,0.9)'], count: 5, width: 0.75 },
     effects: {
-      bounce: { shape: 'plus', colors: ['#ffffff', '#ffd77a', '#e8eef8'], count: 12, speed: 6, size: 0.45, life: 0.65 },
+      bounce: { shape: 'plus', colors: ['#ffffff', '#ffd77a', '#e8eef8'], count: 10, speed: 6, size: 0.28, life: 0.55 },
     },
   },
 
@@ -860,14 +860,14 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: '#ffffff', f: '#93a2b8', l: '#a8b6ca', d: '#7f8ea3', c: '#ffffff', b: '#cfe4ff', a: '#b4d2f5', v: '#8fb8ea' },
       anim: { frames: [PLASMA_1, PLASMA_2], fps: 10 },
       outline: '#e8f2ff',
-      glow: { color: 'rgba(170,210,255,0.9)', radius: 1.3, pulse: 2.5 },
+      glow: { color: 'rgba(170,210,255,0.85)', radius: 0.6, pulse: 3 },
       lod: LOD,
     },
-    trail: { kind: 'zigzag', colors: ['rgba(245,250,255,0.95)', 'rgba(130,180,255,0.5)'], wave: 6, width: 1.6, length: 1.6 },
+    trail: { kind: 'zigzag', colors: ['rgba(245,250,255,0.75)', 'rgba(130,180,255,0.2)'], wave: 8, width: 0.6, length: 1.4 },
     effects: {
-      bounce: { shape: 'spark', colors: ['#ffffff', '#cfe4ff', '#ffd08a'], count: 12, speed: 8, size: 0.4, life: 0.5 },
-      aura: { kind: 'pulseRing', color: 'rgba(190,220,255,0.7)', size: 2, speed: 1.4, width: 0.1 },
-      ambient: { shape: 'bolt', colors: ['#ffffff', '#cfe4ff'], rate: 10, size: 0.45, speed: 1, life: 0.55, spread: 0.8 },
+      bounce: { shape: 'spark', colors: ['#ffffff', '#cfe4ff', '#ffd08a'], count: 12, speed: 8, size: 0.28, life: 0.45 },
+      aura: { kind: 'pulseRing', color: 'rgba(200,228,255,0.75)', size: 1.7, speed: 1.8, width: 0.06 },
+      ambient: { shape: 'bolt', colors: ['#ffffff', '#cfe4ff'], rate: 12, size: 0.26, speed: 0.8, life: 0.4, spread: 0.55 },
       breakTint: { colors: ['#ffffff', '#cfe4ff', '#ffb055'], count: 4, shape: 'spark' },
     },
   },
@@ -882,14 +882,14 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, f: '#93a2b8', l: '#a8b6ca', n: '#22304a', w: '#ffffff', i: '#cfe3f7', c: '#8ea6c8', b: '#a8bcd8', d: '#5d7598' },
       anim: { frames: [DIAMOND_1, DIAMOND_2, DIAMOND_3], fps: 8 },
       outline: '#f4f8ff',
-      glow: { color: 'rgba(150,200,255,0.9)', radius: 1.4, pulse: 1.5 },
+      glow: { color: 'rgba(160,205,255,0.85)', radius: 0.65, pulse: 2.2 },
       lod: LOD,
     },
-    trail: { kind: 'pixelDust', colors: ['#ffffff', '#cfe3f7', '#9fc0e6'], count: 8, width: 1.6, length: 1.6 },
+    trail: { kind: 'glow', colors: ['rgba(150,200,255,0.12)', 'rgba(205,228,255,0.3)', 'rgba(255,255,255,0.65)'], width: 0.5, length: 1.4 },
     effects: {
-      bounce: { shape: 'diamond', colors: ['#ffffff', '#d4e8ff', '#9fc0e6'], count: 12, speed: 7, size: 0.4, life: 0.5 },
-      aura: { kind: 'halo', shape: 'diamond', colors: ['#ffffff', '#bfe0ff'], count: 4, size: 1.3, speed: 0.6, dot: 0.45 },
-      ambient: { shape: 'star', colors: ['#ffffff', '#cfe3f7'], rate: 10, size: 0.45, speed: 0.4, life: 0.9, spread: 0.9 },
+      bounce: { shape: 'diamond', colors: ['#ffffff', '#d4e8ff', '#9fc0e6'], count: 12, speed: 7, size: 0.28, life: 0.5 },
+      aura: { kind: 'halo', shape: 'diamond', colors: ['#ffffff', '#bfe0ff', '#9fc0e6'], count: 6, size: 0.9, speed: 0.9, dot: 0.22 },
+      ambient: { shape: 'star', colors: ['#ffffff', '#cfe3f7'], rate: 14, size: 0.24, speed: 0.35, life: 0.7, spread: 0.6 },
       breakTint: { colors: ['#ffffff', '#d4e8ff'], count: 4, shape: 'diamond' },
     },
   },
@@ -906,14 +906,14 @@ export const DRILL_SKINS: readonly SkinDef[] = [
       palette: { ...EDGE, w: '#ffffff', f: '#aab6c6', l: '#bcc7d5', d: '#93a1b5', o: '#ffb347', y: '#ffe2a0', q: '#e8822a', p: '#d2dcea', g: '#ffffff' },
       anim: { frames: [VORTEX_1, VORTEX_2, VORTEX_3], fps: 12 },
       outline: '#e8eef8',
-      glow: { color: 'rgba(255,200,120,0.75)', radius: 1.5, pulse: 1.5 },
+      glow: { color: 'rgba(255,205,130,0.8)', radius: 0.6, pulse: 2.4 },
       lod: LOD,
     },
-    trail: { kind: 'doubleHelix', colors: ['rgba(170,195,230,0.9)', 'rgba(255,176,80,0.9)', 'rgba(255,250,235,0.75)'], wave: 4, width: 1.6, length: 1.8 },
+    trail: { kind: 'doubleHelix', colors: ['rgba(185,210,240,0.6)', 'rgba(255,176,80,0.6)', 'rgba(255,250,235,0.4)'], wave: 5, width: 0.7, length: 1.5 },
     effects: {
-      bounce: { shape: 'spark', colors: ['#ffb055', '#fff2d0', '#c8d6ea'], count: 12, speed: 8, size: 0.4, life: 0.45, gravity: 4 },
-      aura: { kind: 'rays', color: 'rgba(255,215,150,0.75)', count: 8, size: 1.7, speed: 0.6 },
-      ambient: { shape: 'spark', colors: ['#dfe6f0', '#ffb055', '#ffe2a0'], rate: 9, size: 0.32, speed: 0.8, life: 0.6, gravity: 3, spread: 0.6 },
+      bounce: { shape: 'spark', colors: ['#ffb055', '#fff2d0', '#c8d6ea'], count: 12, speed: 8, size: 0.28, life: 0.45, gravity: 4 },
+      aura: { kind: 'rays', color: 'rgba(255,220,160,0.7)', count: 10, size: 0.9, speed: 1 },
+      ambient: { shape: 'spark', colors: ['#ffffff', '#ffb055', '#ffe2a0'], rate: 12, size: 0.22, speed: 0.7, life: 0.5, gravity: 3, spread: 0.5 },
       breakTint: { colors: ['#ffb055', '#c8d6ea'], count: 3, shape: 'spark' },
       orbit: {
         sprites: [
@@ -921,13 +921,13 @@ export const DRILL_SKINS: readonly SkinDef[] = [
           { rows: NUT, palette: { a: '#9aa6b8', b: '#d2dcea', k: '#2e3644' } },
           { rows: BIT, palette: { a: '#a4b3c9', b: '#e8eef8', y: '#ffd36e', k: '#5f6b7e' } },
         ],
-        radius: 1.4,
-        speed: 0.9,
-        size: 0.4,
+        radius: 0.7,
+        speed: 1.4,
+        size: 0.3,
         tilt: 0.4,
         smear: true,
       },
-      breakBurst: { shape: 'spark', colors: ['#ffb055', '#fff2d0', '#c8d6ea'], count: 14, speed: 10, size: 0.35, life: 0.5, ring: true, flash: 'rgba(255,230,190,0.85)' },
+      breakBurst: { shape: 'spark', colors: ['#ffb055', '#fff2d0', '#c8d6ea'], count: 14, speed: 10, size: 0.28, life: 0.5, ring: true, flash: 'rgba(255,230,190,0.85)' },
       spawn: { kind: 'spiral', colors: ['#c8d6ea', '#ffd36e'], duration: 0.6, count: 14 },
     },
   },

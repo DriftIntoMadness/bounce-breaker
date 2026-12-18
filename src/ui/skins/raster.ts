@@ -15,7 +15,9 @@
  *    ceil(grid pixels / scale^1.5) device pixels per colour. Lone 1-px dots and lines on any row survive at ~10 px without
  *    cluttering strong downscales (~6 px).
  *  - 'average': area-average colour (soft).
- * Outline: 'shape' = edge pixels of the drawn shape (follows see-through gaps); 'circle' = the old ring.
+ * Outline: 'smooth' (used) = an anti-aliased circle ring, and see-through art pixels at the rim are filled
+ * from the art just inside, so every ball has a smooth round silhouette (owner, 2026-12-18: no jagged
+ * stair-step edges); 'shape' = edge pixels of the drawn shape (follows see-through gaps); 'circle' = the old 1-px ring.
  * Wear: 'hsl' = lightness × brightness (keeps hue and saturation); 'overlay' = rgb × brightness (old).
  */
 import { isTransparent } from '../../skins/body';
@@ -26,10 +28,10 @@ import { WEAR_BRIGHTNESS, WEAR_RIM, WEAR_STAGES } from './wear';
 export type Downscale = 'nearest' | 'dominant' | 'detail' | 'average';
 export interface RasterOpts {
   downscale: Downscale;
-  outline: 'shape' | 'circle';
+  outline: 'smooth' | 'shape' | 'circle';
   wear: 'hsl' | 'overlay';
 }
-export const NEW_RASTER: RasterOpts = { downscale: 'detail', outline: 'shape', wear: 'hsl' };
+export const NEW_RASTER: RasterOpts = { downscale: 'detail', outline: 'smooth', wear: 'hsl' };
 export const OLD_RASTER: RasterOpts = { downscale: 'nearest', outline: 'circle', wear: 'overlay' };
 
 /** A colour within this share of the winner's area counts as a tie (the rarer colour wins). */
@@ -239,6 +241,61 @@ export function circleMasks(D: number): CircleMasks {
   return m;
 }
 
+/** Width of the smooth outline ring, device px. */
+export function outlineWidth(D: number): number {
+  return Math.max(1, D * 0.07);
+}
+
+const smoothCache = new Map<number, Float32Array>();
+/** Anti-aliased outline ring cover (outlineWidth wide, on the rim) of a D px ball. */
+function smoothRing(D: number): Float32Array {
+  let m = smoothCache.get(D);
+  if (m === undefined) {
+    const c = D / 2;
+    const w = outlineWidth(D);
+    m = new Float32Array(D * D);
+    for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) m[y * D + x] = ringCover(x, y, c, c - w, c);
+    if (smoothCache.size > 64) smoothCache.clear();
+    smoothCache.set(D, m);
+  }
+  return m;
+}
+
+/**
+ * Smooth silhouette: see-through pixels inside the circle near the rim (within ~12% of the
+ * diameter) take the colour of the nearest opaque art pixel inward, so the ball's edge is the
+ * true circle (cut with the anti-aliased cover), never the grid's stair steps.
+ */
+export function fillRim(out: Uint8ClampedArray, D: number, cover: Float32Array): void {
+  const c = D / 2;
+  const band = Math.max(1.5, D * 0.12);
+  for (let y = 0; y < D; y++) {
+    for (let x = 0; x < D; x++) {
+      const i = y * D + x;
+      if (cover[i]! <= 0 || out[i * 4 + 3]! >= 128) continue;
+      const dx = c - (x + 0.5);
+      const dy = c - (y + 0.5);
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < c - band || d < 0.5) continue;
+      const ux = dx / d;
+      const uy = dy / d;
+      for (let k = 1; k <= Math.ceil(band) + 2; k++) {
+        const sx = Math.floor(x + 0.5 + ux * k);
+        const sy = Math.floor(y + 0.5 + uy * k);
+        if (sx < 0 || sy < 0 || sx >= D || sy >= D) break;
+        const o = (sy * D + sx) * 4;
+        if (out[o + 3]! >= 128) {
+          out[i * 4] = out[o]!;
+          out[i * 4 + 1] = out[o + 1]!;
+          out[i * 4 + 2] = out[o + 2]!;
+          out[i * 4 + 3] = out[o + 3]!;
+          break;
+        }
+      }
+    }
+  }
+}
+
 const hslTmp = [0, 0, 0];
 const rgbTmp = [0, 0, 0];
 
@@ -253,9 +310,16 @@ export function rasterBody(rows: PixelGrid, palette: Readonly<Record<string, Col
  */
 export function finishBody(out: Uint8ClampedArray, D: number, stage: number, outline: Color | undefined, opts: RasterOpts): Uint8ClampedArray {
   const { cover, ring } = circleMasks(D);
+  if (opts.outline === 'smooth') fillRim(out, D, cover);
   if (outline !== undefined && D >= OUTLINE_MIN_PX) {
     const oc = rgbaOf(outline);
-    if (opts.outline === 'shape') {
+    if (opts.outline === 'smooth') {
+      const rr = smoothRing(D);
+      for (let i = 0; i < D * D; i++) {
+        const k = rr[i]!;
+        if (k > 0) blend(out, i * 4, oc, k);
+      }
+    } else if (opts.outline === 'shape') {
       const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < D && y < D && out[(y * D + x) * 4 + 3]! >= 128 && cover[y * D + x]! >= 0.5;
       const edge = new Uint8Array(D * D);
       for (let y = 0; y < D; y++) {

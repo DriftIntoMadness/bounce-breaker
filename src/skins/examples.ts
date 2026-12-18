@@ -241,12 +241,12 @@ const LEGENDARY: SkinDef = {
     palette: { w: '#fbfaf5', y: '#fff6d6', g: '#ffd96a', s: '#e6e4dc' },
     anim: { frames: [LEG_X, LEG_CORE], fps: 6 },
     outline: '#fff2b0',
-    glow: { color: 'rgba(255,236,170,0.6)', radius: 0.8, pulse: 1.5 },
+    glow: { color: 'rgba(255,236,170,0.6)', radius: 0.6, pulse: 1.5 },
   },
-  trail: { kind: 'rainbow', colors: ['#ff9ad5', '#ffd36e', '#9dffb0', '#8fd8ff', '#c9a6ff'], width: 1, length: 1.3 },
+  trail: { kind: 'rainbow', colors: ['#ff9ad5', '#ffd36e', '#9dffb0', '#8fd8ff', '#c9a6ff'], width: 0.8, length: 1.3 },
   effects: {
     bounce: { shape: 'star', colors: ['#fff6c8', '#ffffff'], count: 7, speed: 7, size: 0.3, life: 0.4 },
-    aura: { kind: 'rays', color: 'rgba(255,240,190,0.5)', count: 8, size: 1.3, speed: 0.25 },
+    aura: { kind: 'rays', color: 'rgba(255,240,190,0.5)', count: 8, size: 1.15, speed: 0.25 },
     ambient: { shape: 'spark', colors: ['#fff6c8', '#ffd36e', '#ffffff'], rate: 6, size: 0.3, speed: 0.8, life: 0.8, gravity: -1, spread: 0.5 },
     breakTint: { colors: ['#fff2b0', '#ffffff'], count: 3, shape: 'star' },
     orbit: {

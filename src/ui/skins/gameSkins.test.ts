@@ -1,3 +1,4 @@
+import { BREAK_FX_PER_FRAME } from './engine';
 import { describe, expect, it } from 'vitest';
 import { CLASS_COUNT, CLS_BASIC, CLS_HEAVY, CLS_MINI, CLS_SPLITTER } from '../../game/economy';
 import { EXAMPLE_SKINS } from '../../skins/examples';
@@ -43,37 +44,40 @@ function skins(): GameSkins {
 }
 
 describe('GameSkins (renderer bridge)', () => {
-  it('stays off with every class on its Default (the renderer draws everything as before)', () => {
+  it('draws every class in its Default skin when nothing is equipped (smooth trails for all balls)', () => {
     const s = skins();
+    expect(s.active).toBe(false); // before the first setSkins, the renderer draws everything
     s.setSkins(defsWith([]));
-    expect(s.active).toBe(false);
-    expect(s.engine).toBeNull();
-    expect([...s.slotOf].every((v) => v === -1)).toBe(true);
+    expect(s.active).toBe(true);
+    expect([...s.slotOf].every((v) => v >= 0)).toBe(true);
     expect(s.idOf.every((id) => id === 'default')).toBe(true);
+    // The mini uses the Splitter's Default.
+    expect(s.slotOf[CLS_MINI]).toBe(s.slotOf[CLS_SPLITTER]);
+    expect(s.engine!.sprites[s.slotOf[CLS_BASIC]!]!.def.id).toBe('basic.default');
     const bt = new BounceTracker(N);
-    s.frame(view([CLS_BASIC]), bt, maxHp, wear, 1, 1, 1 / 60, 20, all, 0, 0, 1000, 1000);
-    expect(s.drawn).toBe(0);
+    s.frame(view([CLS_BASIC, CLS_HEAVY]), bt, maxHp, wear, 1, 1, 1 / 60, 20, all, 0, 0, 1000, 1000);
+    expect(s.drawn).toBe(2);
   });
 
-  it('draws only the skinned classes; the mini follows the Splitter skin', () => {
+  it('draws equipped skins and the other classes in their Defaults; the mini follows the Splitter skin', () => {
     const s = skins();
     s.setSkins(defsWith([[CLS_BASIC, common]]));
     expect(s.slotOf[CLS_BASIC]).toBe(0);
-    expect(s.slotOf[CLS_HEAVY]).toBe(-1);
-    expect(s.slotOf[CLS_MINI]).toBe(-1);
+    expect(s.engine!.sprites[s.slotOf[CLS_HEAVY]!]!.def.id).toBe('heavy.default');
+    expect(s.idOf[CLS_HEAVY]).toBe('default');
     expect(s.idOf[CLS_BASIC]).toBe(common.id);
     const bt = new BounceTracker(N);
     s.frame(view([CLS_BASIC, CLS_HEAVY, CLS_BASIC, CLS_MINI]), bt, maxHp, wear, 1, 1, 1 / 60, 20, all, 0, 0, 1000, 1000);
-    expect(s.drawn).toBe(2);
+    expect(s.drawn).toBe(4);
     s.drawTrails(ctx, 0, 0);
     s.drawBodies(ctx, 0, 0);
     s.drawEffects(ctx, 0, 0);
 
     s.setSkins(defsWith([[CLS_SPLITTER, splitterSkin], [CLS_MINI, splitterSkin]]));
-    expect(s.slotOf[CLS_SPLITTER]).toBe(0);
-    expect(s.slotOf[CLS_MINI]).toBe(0);
+    expect(s.engine!.sprites[s.slotOf[CLS_SPLITTER]!]!.def.id).toBe('splitter.test');
+    expect(s.slotOf[CLS_MINI]).toBe(s.slotOf[CLS_SPLITTER]);
     s.frame(view([CLS_SPLITTER, CLS_MINI, CLS_MINI, CLS_BASIC]), bt, maxHp, wear, 1, 2, 1 / 60, 20, all, 0, 0, 1000, 1000);
-    expect(s.drawn).toBe(3);
+    expect(s.drawn).toBe(4);
   });
 
   it('fires spawn entrances, bounce bursts and break effects for skinned balls only', () => {
@@ -118,7 +122,9 @@ describe('GameSkins (renderer bridge)', () => {
     }
     v.coinFx.head = 64;
     s.frame(v, bt, maxHp, wear, 1, 2, 1 / 60, 20, all, 0, 0, 1000, 1000);
-    expect(s.engine!.stats.breaks).toBe(32);
+    // 32 looked at; the engine starts at most BREAK_FX_PER_FRAME break effects per frame and skips the rest.
+    expect(s.engine!.stats.breaks + s.engine!.stats.skipped).toBe(32);
+    expect(s.engine!.stats.breaks).toBe(BREAK_FX_PER_FRAME);
   });
 });
 
@@ -190,8 +196,10 @@ describe('GameSkins crowd level of detail', () => {
     const s = new GameSkins(80, 64, f.make);
     s.setSkins(defsWith([[CLS_BASIC, leg]]));
     const e = s.engine!;
-    expect(e.sprites.length).toBe(2);
-    const [full, lite] = e.sprites;
+    // Slot 0 = the legendary; then the other classes' Defaults; the crowd copy comes last.
+    const full = e.sprites[0]!;
+    const lite = e.sprites[e.sprites.length - 1]!;
+    expect(lite.def.id).toBe(`${leg.id}#lite`);
     expect(lite!.shared).toBe(true);
     expect(lite!.body).toBe(full!.body);
     expect(lite!.lodBody).toBe(full!.lodBody);

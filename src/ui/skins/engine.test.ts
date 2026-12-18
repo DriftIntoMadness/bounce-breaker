@@ -3,7 +3,7 @@ import { Rng } from '../../core/rng';
 import { DEFAULT_SKINS } from '../../skins/defaults';
 import { EXAMPLE_SKINS } from '../../skins/examples';
 import { fakeFactory } from './fakeCanvas.test-util';
-import { SkinRenderer } from './engine';
+import { BOUNCE_FX_PER_FRAME, BREAK_FX_PER_FRAME, SkinRenderer, SPAWN_FX_PER_FRAME } from './engine';
 
 const ctx = (fakeFactory().make().getContext('2d'))!;
 const leg = EXAMPLE_SKINS.find((s) => s.rarity === 'legendary')!;
@@ -64,6 +64,21 @@ describe('SkinRenderer', () => {
     r.bounce(0, 1, 1, 1, 0);
     expect(r.particles.count).toBe(0);
     expect(r.stats.emitted).toBe(0);
+  });
+
+  it('starts at most SPAWN / BREAK / BOUNCE_FX_PER_FRAME event effects per frame (300 legendaries at once stay smooth)', () => {
+    const r = renderer(600);
+    r.begin(0);
+    let started = 0;
+    for (let k = 0; k < 300; k++) if (r.spawn(0, 1, 1)) started++;
+    for (let k = 0; k < 300; k++) r.pixelBreak(0, 1, 1);
+    for (let k = 0; k < 300; k++) r.bounce(0, 1, 1, 1, 0);
+    expect(started).toBe(SPAWN_FX_PER_FRAME);
+    expect(r.stats.breaks).toBe(BREAK_FX_PER_FRAME);
+    expect(r.stats.bounces).toBe(BOUNCE_FX_PER_FRAME);
+    // The next frame gets a fresh budget.
+    r.begin(1 / 60);
+    expect(r.spawn(0, 1, 1)).toBe(true);
   });
 
   it('is deterministic for the same seed', () => {

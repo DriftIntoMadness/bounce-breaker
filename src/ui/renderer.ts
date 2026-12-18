@@ -1037,7 +1037,20 @@ export class Renderer {
     const sm = balls.speedMult;
     ctx.lineCap = 'round';
     for (let c = 0; c < CLASS_COUNT; c++) {
-      if (cnt[c] === 0 || this.skins.slotOf[c]! >= 0) continue;
+      if (cnt[c] === 0) continue;
+      if (this.skins.slotOf[c]! >= 0) {
+        // Drawn by the skin engine (every class, Default included: smooth tapered trails); counted here for the fx stats.
+        fxStats.trailStrokes++;
+        if (c === CLS_BOUNCY) {
+          for (let i = 0; i < balls.count; i++) {
+            if (cls[i] === c && sm[i]! >= STREAK_FROM) {
+              fxStats.streaks++;
+              break;
+            }
+          }
+        }
+        continue;
+      }
       const lk = ballLook(c);
       const diam = lk.diameter * cell;
       const passes = c === CLS_BOUNCY ? 3 : 2;

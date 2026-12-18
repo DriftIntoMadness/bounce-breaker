@@ -6,10 +6,13 @@
  * is unit-tested without a DOM.
  */
 import { bodyFrames, classDiameter, frameOrder, isTransparent, lodColors, miniDiameter, miniLook } from '../../skins/body';
-import { LOD_PX, SHAPE_MASKS } from '../../skins/catalog';
+import { FOOTPRINT, LOD_PX } from '../../skins/catalog';
 import { parseColor } from '../../skins/color';
 import type { ClassicBody, Color, OrbitSprite, ParticleShape, PixelBody, PixelGrid, SkinDef } from '../../skins/types';
+import { TRAIL_MAX } from '../fx/ballFx';
 import { downscaleGrid, finishBody, NEW_RASTER, OLD_RASTER, wearColor, type RasterOpts } from './raster';
+import { drawShape } from './shapes';
+import { paintPlainTrail, paintTrail, trailFrames, trailMarkKind, type TrailGeom } from './trails';
 import { WEAR_RIM, WEAR_SHADE, WEAR_STAGES } from './wear';
 
 /**
@@ -19,8 +22,10 @@ import { WEAR_RIM, WEAR_SHADE, WEAR_STAGES } from './wear';
 export const EFFECT_REF_DIAM = 0.65;
 /** Smallest particle stamp, device px (new look). */
 export const MIN_STAMP_PX = 3;
-/** Smallest glow reach beyond the ball's edge, device px (new look). */
-export const GLOW_MIN_PX = 8;
+/** Smallest glow reach beyond the ball's edge, device px (new look), so a glow still shows on a 10 px ball. */
+export const GLOW_MIN_PX = 3;
+/** Longest trail sprite, device px (longer trails stretch it). */
+const TRAIL_SPRITE_MAX = 640;
 
 /** How sprites are made: the improved look (default) or the piece-1 look (lab before/after sheets). */
 export interface SpriteStyle {
@@ -51,6 +56,8 @@ export type CanvasFactory = () => SpriteCanvas;
 export const domCanvas: CanvasFactory = () => document.createElement('canvas');
 
 const SCLERA = '#ffffff';
+/** Bouncy speed streak colour (renderer.ts look). */
+export const STREAK_COLOR = 'rgba(225,255,232,0.6)';
 const FUSE_SPARK = '#ffe14a';
 
 /** A pre-rendered particle stamp: shape × colour × size (in ball diameters of a skin). */
@@ -59,8 +66,10 @@ interface StampKey {
   color: Color;
   /** Size in device px of the stamp's long side at build time comes from sizeK × the skin's diameter px. */
   sizeK: number;
-  /** Diameter in cells of the skin it belongs to. */
+  /** Diameter in cells of the skin it belongs to (effect size). */
   diam: number;
+  /** The ball's drawn diameter in cells: the footprint cap is measured on it. */
+  ball: number;
 }
 
 /**
@@ -83,12 +92,12 @@ export class StampCache {
   ) {}
 
   /** Index of a stamp (created and rendered once). Call when skins are set up, not per frame. */
-  get(shape: ParticleShape, color: Color, sizeK: number, diam: number): number {
-    const k = `${shape}|${color}|${sizeK}|${diam}`;
+  get(shape: ParticleShape, color: Color, sizeK: number, diam: number, ball = diam): number {
+    const k = `${shape}|${color}|${sizeK}|${diam}|${ball}`;
     let i = this.index.get(k);
     if (i === undefined) {
       i = this.keys.length;
-      this.keys.push({ shape, color, sizeK, diam });
+      this.keys.push({ shape, color, sizeK, diam, ball });
       this.canvases.push(this.spare.pop() ?? this.make());
       this.index.set(k, i);
       if (this.builtCell > 0) this.render(i);
@@ -122,12 +131,21 @@ export class StampCache {
 
   private render(i: number): void {
     const k = this.keys[i]!;
-    const px = Math.max(this.minPx, Math.round(k.sizeK * k.diam * this.builtCell));
-    let mask = SHAPE_MASKS[k.shape];
-    if (px < mask.length + 1) mask = SHAPE_MASKS.dot;
-    const u = Math.max(1, Math.round(px / mask.length));
-    paintGrid(this.canvases[i]!, mask, { '#': k.color }, u, 0);
+    // Smooth vector shape at device resolution; never bigger than FOOTPRINT.particleSize.
+    const px = Math.max(this.minPx, Math.min(k.sizeK * k.diam, FOOTPRINT.particleSize * k.ball) * this.builtCell);
+    paintShape(this.canvases[i]!, k.shape, k.color, px);
   }
+}
+
+/** A smooth vector shape stamp of `px` device px (1-px margin). */
+export function paintShape(c: SpriteCanvas, shape: ParticleShape, color: Color, px: number): void {
+  const size = Math.ceil(px) + 2;
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, size, size);
+  g.imageSmoothingEnabled = true;
+  drawShape(g, px < 4 ? 'dot' : shape, size / 2, size / 2, px, color);
 }
 
 /** Paints a grid at `u` device px per pixel with a `pad` px margin (canvas resized). */
@@ -274,24 +292,26 @@ function fade(color: Color, k: number): string {
 }
 
 function paintGlow(c: SpriteCanvas, D: number, color: Color, radius: number, style: 'new' | 'old'): number {
-  // Reach from the body size (a big glow stays as designed); at least GLOW_MIN_PX so it reads on small balls.
-  const reach = style === 'new' ? Math.max(radius * D, GLOW_MIN_PX) : radius * D;
+  // New look: a soft transparent halo reaching at most FOOTPRINT.glowReach diameters past the rim
+  // (at least GLOW_MIN_PX so it shows on small balls).
+  const reach = style === 'new' ? Math.min(Math.max(GLOW_MIN_PX, radius * D), FOOTPRINT.glowReach * D) : radius * D;
   const R = D / 2 + reach;
   const size = Math.ceil(R * 2) + 2;
   c.width = size;
   c.height = size;
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, size, size);
-  const grad = g.createRadialGradient(size / 2, size / 2, D * 0.3, size / 2, size / 2, R);
-  grad.addColorStop(0, color);
+  const grad = g.createRadialGradient(size / 2, size / 2, D * (style === 'new' ? 0.4 : 0.3), size / 2, size / 2, R);
   if (style === 'new') {
-    // Flatter fade: stays strong past the ball's edge, then falls off.
-    grad.addColorStop(0.55, fade(color, 0.75));
-    grad.addColorStop(0.8, fade(color, 0.3));
-  }
+    grad.addColorStop(0, fade(color, 0.7));
+    grad.addColorStop(0.35, fade(color, 0.42));
+    grad.addColorStop(0.7, fade(color, 0.14));
+  } else grad.addColorStop(0, color);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
+  g.beginPath();
+  g.arc(size / 2, size / 2, R, 0, Math.PI * 2);
+  g.fill();
   return size / 2;
 }
 
@@ -324,6 +344,24 @@ export class SkinSprites {
   glowHalf = 0;
   readonly orbit: SpriteCanvas[] = [];
   readonly orbitHalf: number[] = [];
+  /** Trail sprite per phase frame (trails.ts), its geometry, and the tiny-look trail. */
+  readonly trail: SpriteCanvas[] = [];
+  trailGeo: TrailGeom = { ox: 0, hy: 0, len: 1 };
+  readonly lodTrail: SpriteCanvas;
+  lodTrailGeo: TrailGeom = { ox: 0, hy: 0, len: 1 };
+  /** Bouncy speed streak (Bouncy skins only): a thin bright line that fades out. */
+  readonly streak: SpriteCanvas | null;
+  streakGeo: TrailGeom = { ox: 0, hy: 0, len: 1 };
+  /** Splitter minis' trail (Splitter skins only). */
+  readonly miniTrail: SpriteCanvas | null;
+  miniTrailGeo: TrailGeom = { ox: 0, hy: 0, len: 1 };
+  /** Soft marks drawn along the trail (dots, twinkles, bubbles, stardust), one per mark colour; size in px. */
+  readonly marks: SpriteCanvas[] = [];
+  markPx = 0;
+  /** The crowd version of a skin ('<id>#lite'): its trail is drawn as batched wedges. */
+  readonly crowd: boolean;
+  /** Trail width at the ball, device px (capped at FOOTPRINT.trailWidth diameters). */
+  trailW = 1;
   /** Number of times the sprites were (re)built (tests). */
   builds = 0;
   private readonly frames: PixelGrid[];
@@ -338,6 +376,7 @@ export class SkinSprites {
   constructor(def: SkinDef, make: CanvasFactory, style: SpriteStyle = NEW_STYLE, share: SkinSprites | null = null) {
     this.def = def;
     this.style = style;
+    this.crowd = def.id.endsWith('#lite');
     this.diam = classDiameter(def.cls);
     this.fxDiam = fxDiameter(this.diam, style);
     const b = def.body;
@@ -360,11 +399,20 @@ export class SkinSprites {
     }
     this.glow = b.kind === 'pixels' && b.glow ? make() : null;
     for (let i = 0; i < (def.effects?.orbit?.sprites.length ?? 0); i++) this.orbit.push(make());
+    for (let i = 0; i < trailFrames(def.trail.kind); i++) this.trail.push(make());
+    this.lodTrail = make();
+    this.miniTrail = def.cls === 'splitter' ? make() : null;
+    this.streak = def.cls === 'bouncy' ? make() : null;
+    const mk = trailMarkKind(def.trail.kind);
+    if (mk !== null) {
+      const n = def.trail.kind === 'sparkle' ? Math.max(1, def.trail.colors.length - 1) : def.trail.kind === 'bubbles' ? 1 : def.trail.colors.length;
+      for (let i = 0; i < n; i++) this.marks.push(make());
+    }
   }
 
   /** Number of canvases this skin holds (shared ones not counted). */
   get canvasCount(): number {
-    return (this.share ? 0 : this.body.length + this.lodBody.length + this.mini.length) + (this.glow ? 1 : 0) + this.orbit.length;
+    return (this.share ? 0 : this.body.length + this.lodBody.length + this.mini.length) + (this.glow ? 1 : 0) + this.orbit.length + this.trail.length + 1 + (this.miniTrail ? 1 : 0) + (this.streak ? 1 : 0) + this.marks.length;
   }
 
   /** Cell size (device px) the sprites are rendered at (0: not yet). */
@@ -397,6 +445,7 @@ export class SkinSprites {
       this.miniHalf = this.share.miniHalf;
       if (this.glow && b.kind === 'pixels' && b.glow) this.glowHalf = paintGlow(this.glow, D, b.glow.color, b.glow.radius, this.style.glow);
       this.paintOrbit();
+      this.paintTrails(cell);
       return;
     }
     const lc = lodColors(b);
@@ -419,24 +468,60 @@ export class SkinSprites {
       for (let s = 0; s < WEAR_STAGES; s++) this.miniHalf = paintPlain(this.mini[s]!, md, ml.fill, ml.rim, s, hw);
     }
     this.paintOrbit();
+    this.paintTrails(cell);
+  }
+
+  /** Trail sprites (smooth tapered ribbons that fade out), the tiny-look and mini trails, and the trail marks. */
+  private paintTrails(cell: number): void {
+    const t = this.def.trail;
+    const W = Math.max(2, Math.min(t.width ?? 0.9, FOOTPRINT.trailWidth) * this.D);
+    this.trailW = W;
+    const len = Math.max(8, Math.min(TRAIL_SPRITE_MAX, Math.round(TRAIL_MAX * (t.length ?? 1) * cell)));
+    for (let f = 0; f < this.trail.length; f++) this.trailGeo = paintTrail(this.trail[f]!, t, W, len, f);
+    this.lodTrailGeo = paintPlainTrail(this.lodTrail, t.colors[0]!, undefined, W, len);
+    if (this.streak) this.streakGeo = paintPlainTrail(this.streak, STREAK_COLOR, undefined, Math.max(1.5, this.D * 0.12), len);
+    if (this.miniTrail) {
+      const b = this.def.body;
+      const outer = b.mini?.trail ?? t.colors[0]!;
+      const core = b.mini?.trailCore ?? (b.mini ? undefined : t.colors[1]);
+      const md = Math.max(2, miniDiameter() * cell);
+      this.miniTrailGeo = paintPlainTrail(this.miniTrail, outer, core, Math.max(1.5, md * 0.7), Math.max(8, Math.min(TRAIL_SPRITE_MAX, Math.round(TRAIL_MAX * cell))));
+    }
+    const mk = trailMarkKind(t.kind);
+    if (mk !== null && this.marks.length > 0) {
+      const px = Math.max(3, Math.round(W * (mk === 'ring' ? 0.5 : mk === 'spark' ? 0.55 : 0.5)));
+      this.markPx = px;
+      const off = t.kind === 'sparkle' ? 1 : 0;
+      for (let i = 0; i < this.marks.length; i++) {
+        const color = t.kind === 'bubbles' ? t.colors[0]! : t.colors[i + off]!;
+        paintShape(this.marks[i]!, mk === 'spark' ? 'spark' : mk === 'ring' ? 'ring' : mk === 'dust' ? 'ember' : 'dot', color, px);
+      }
+    }
   }
 
   private paintOrbit(): void {
     const orb = this.def.effects?.orbit;
     if (orb) {
-      const px = Math.max(this.style.fx === 'new' ? 4 : 2, Math.round(orb.size * this.E));
+      // Small (≤ FOOTPRINT.orbitSize), smooth: shapes as vector paths, grids area-averaged (no blocky upscale).
+      const px = Math.max(3, Math.round(Math.min(orb.size * this.E, FOOTPRINT.orbitSize * this.D)));
       orb.sprites.forEach((sp: OrbitSprite, i) => {
         const c = this.orbit[i]!;
-        if ('rows' in sp) {
-          const u = Math.max(1, Math.round(px / sp.rows.length));
-          paintGrid(c, sp.rows, sp.palette, u, 0);
-        } else {
-          let mask = SHAPE_MASKS[sp.shape];
-          if (px < mask.length + 1) mask = SHAPE_MASKS.dot;
-          paintGrid(c, mask, { '#': sp.color }, Math.max(1, Math.round(px / mask.length)), 0);
-        }
+        if ('rows' in sp) paintSmoothGrid(c, sp.rows, sp.palette, px);
+        else paintShape(c, sp.shape, sp.color, px);
         this.orbitHalf[i] = c.width / 2;
       });
     }
   }
+}
+
+/** A small pixel grid drawn smooth: area-averaged down to `px` device px (1-px margin). */
+export function paintSmoothGrid(c: SpriteCanvas, rows: PixelGrid, palette: Readonly<Record<string, Color>>, px: number): void {
+  const size = px + 2;
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, size, size);
+  const img = g.createImageData(px, px);
+  img.data.set(downscaleGrid(rows, palette, px, 'average'));
+  g.putImageData(img, 1, 1);
 }

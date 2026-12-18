@@ -55,7 +55,8 @@ test.describe('360 px wide', () => {
 
 test('Bomb fires by itself with the first ball: flying → explosion → cooling with fill bar and seconds; the indicator ignores taps; fires again after the cooldown (criteria 25, 28; phase 3 auto-fire)', async ({ page }) => {
   test.setTimeout(90_000);
-  await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50');
+  // wear=0 keeps the ball alive: the Bomb only fires while a ball is in play (phase 4).
+  await open(page, '?seed=1&nosave=1&bomb=1&tier=1&coins=50&wear=0');
   let g = await game(page);
   expect(g.bomb.state).toBe('ready');
   await expect(page.locator('#bomb-sub')).toHaveText('Auto');

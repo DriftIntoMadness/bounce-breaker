@@ -798,7 +798,7 @@ button {
   }
 }
 
-/* TEMPORARY test button (+100T to the bank), see src/ui/testCoins.ts. Placed by the app in the
+/* TEMPORARY test button (+100D to the bank), see src/ui/testCoins.ts. Placed by the app in the
    tool row above the picture (left), or next to Play in the tree footer while the tree is open. */
 .test-coins-btn {
   position: absolute;

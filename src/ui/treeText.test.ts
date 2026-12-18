@@ -34,7 +34,7 @@ describe('formatMult / formatDamage', () => {
     expect(formatDamage(1.3924)).toBe('1.39');
     expect(formatDamage(9.994)).toBe('9.99');
     expect(formatDamage(12.7)).toBe('12');
-    expect(formatDamage(12345)).toBe('12.3K');
+    expect(formatDamage(12345)).toBe('12.3A');
   });
 });
 

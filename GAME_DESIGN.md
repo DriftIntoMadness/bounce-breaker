@@ -170,7 +170,7 @@ Rule for future classes: every class gets one unlock node and 1–3 nodes that m
 - **End run**: in the pause menu (with a confirmation), ends the run as a fail; it pays skill points for the progress so far.
 - **Run summary**: "Level L - Map - Tier t", "Broken a / b (p%)", your best % on this tier (on a fail), coins earned this run, skill points earned (big) and the point total, and two buttons: Upgrade (tree) and Next tier / Try again.
 - Collapse: once 10% or fewer of a picture's pixels are left, every remaining pixel loses 25% of its max HP per second (paying coins as normal) and blinks. So breaking 90% always wins. This is not a physics change.
-- Costs grow exponentially. Numbers show with short suffixes once they get big (12.3K, 4.56M, 7.89B, 1.23T, then 1.23e15).
+- Costs grow exponentially. Numbers show with alphabet units once they reach 1,000 (owner, 2026-12-18): 1A = 1,000, and every next letter is 1,000 of the one before (1B = 1,000A, 1C = 1,000B, ... up to Z). Examples: 1.23A, 45.6B, 789C. Picture HP is ~2D at tier 30, ~200I at tier 100 and only reaches 1Z around tier 300, so nobody should see 1000Z (if they ever do, it falls back to "1.00e81").
 - No offline earnings: the game simply stops while closed and continues where it was (a run in progress is saved).
 - Temporary "+100T (test)" button at the top adds 100 trillion coins to the run and a large number of skill points (removed before release).
 

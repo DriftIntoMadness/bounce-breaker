@@ -126,7 +126,7 @@ Skill tree nodes (cost of next level = round(base × growth^level)):
 
 Rounding: `Math.round`; any price or cost is at least 1 (except the free first ball). Example values: basic prices for owning 1–5 basic balls: 50, 62, 77, 95, 118. Power costs for levels 0, 1, 3: 175, 306, 938. Heavy prices for owning 0–2 heavy balls: 1050, 1418, 1914 (avoid testing exact .5 cases; floating point decides those).
 
-Number display: below 10,000 → whole number, no separators ("9876"). From 10,000 → 3 significant digits, rounded down, with K / M / B / T ("12.3K", "123K", "1.23M"). From 1e15 → "1.23e15".
+Number display (changed 2026-12-18, owner): below 1,000 → whole number ("999"). From 1,000 → 3 significant digits, rounded down, with a letter A..Z where 1A = 1,000 and each letter is 1,000 of the one before ("1.23A", "123A", "1.00B" = 1,000,000). From 1,000Z (1e81) → "1.00e81" (safety only).
 
 These numbers were checked with a rough prototype simulator (see GAME_DESIGN.md "Pacing targets"); the real `npm run sim` must confirm them and the game designer will retune `balance.ts` if needed.
 

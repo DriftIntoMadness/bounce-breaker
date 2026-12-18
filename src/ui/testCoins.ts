@@ -1,5 +1,5 @@
 /**
- * TEMPORARY test button: "+100T" adds 100,000,000,000,000 coins to the run and
+ * TEMPORARY test button: "+100D" adds 100,000,000,000,000 (100D) coins to the run and
  * TEST_POINTS_AMOUNT skill points (phase 3b), so the owner can try every upgrade. Remove before release: set TEST_COINS_BUTTON to false (or
  * delete this file and its one call in app.ts).
  */
@@ -12,7 +12,7 @@ export function addTestCoinsButton(root: HTMLElement, onAdd: () => void): HTMLBu
   const b = document.createElement('button');
   b.id = 'btn-test-coins';
   b.type = 'button';
-  b.textContent = '+100T (test)';
+  b.textContent = '+100D (test)';
   b.className = 'test-coins-btn';
   b.addEventListener('click', (e) => {
     e.stopPropagation();

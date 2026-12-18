@@ -14,11 +14,11 @@ describe('summaryFromLastRun (reload on the summary)', () => {
     expect(m.title).toBe('Out of balls');
     expect(m.mapLine).toBe(levelName(4, 'flower'));
     expect(m.best).toBe('Best: 92%');
-    expect(m.earned).toBe('Coins earned +12.3K');
+    expect(m.earned).toBe('Coins earned +12.3A');
     expect(m.points).toBe('Skill points +9');
-    expect(m.pointsTotal).toBe('Points 45.6K');
+    expect(m.pointsTotal).toBe('Points 45.6A');
     coins = 1e14;
-    expect(summaryModel(v, { tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, endedByPlayer: false }).pointsTotal).toBe('Points 100T');
+    expect(summaryModel(v, { tier: 4, mapId: 'flower', pixelsTotal: 812, pixelsLeft: 78, endedByPlayer: false }).pointsTotal).toBe('Points 100D');
     expect(v.anyNodeAffordable()).toBe(true);
   });
 

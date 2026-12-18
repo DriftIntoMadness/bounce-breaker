@@ -34,7 +34,7 @@ describe('CoinPops', () => {
     p.sync(fx, CAP, VIEW, 10);
     expect(p.count).toBe(2);
     const texts = p.text.filter((_, i) => p.born[i]! >= 0).sort();
-    expect(texts).toEqual(['+12', '+12.3K']);
+    expect(texts).toEqual(['+12', '+12.3A']);
     expect(p.label(12)).toBe(p.label(12.7)); // same cached string
   });
 
@@ -139,12 +139,14 @@ describe('CoinPops', () => {
   it('labels are cached by the shown value', () => {
     const p = new CoinPops(null);
     expect(shownValue(12345)).toBe(shownValue(12399));
-    expect(p.label(12345)).toBe('+12.3K');
+    expect(p.label(12345)).toBe('+12.3A');
     const n = p.cacheSize;
     for (let a = 12300; a < 12400; a += 7) p.label(a);
     expect(p.cacheSize).toBe(n);
     expect(p.label(1.23e9)).toBe(p.label(1.2399e9));
-    expect(shownValue(9999.9)).toBe(9999);
+    expect(shownValue(999.9)).toBe(999);
+    expect(shownValue(9999.9)).toBe(9990);
+    expect(p.label(1e75)).toBe('+1.00Y');
   });
 
   it('zero or negative amounts make no pop-up', () => {
@@ -187,7 +189,7 @@ describe('merged labels', () => {
     }
     expect(p.merged).toBe(100);
     expect(p.cacheSize).toBe(n0); // no refresh yet (< LABEL_REFRESH_S)
-    expect(p.textFor(0, 0.2)).toBe('+78.7K');
+    expect(p.textFor(0, 0.2)).toBe('+78.7A');
     expect(p.cacheSize).toBe(n0 + 1);
   });
 });

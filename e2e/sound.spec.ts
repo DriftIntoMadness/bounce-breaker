@@ -71,7 +71,7 @@ test('every trigger plays its sound, including ballBreak (criterion 31; 2c crite
   await endRun(page);
   await page.locator('#btn-summary-upgrade').tap();
   await page.evaluate(() => {
-    // The run earned little; the +100T test button pays for the nodes.
+    // The run earned little; the +100D test button pays for the nodes.
     document.getElementById('btn-test-coins')!.click();
   });
   await buy(page, 'power');

@@ -28,23 +28,18 @@ export interface GridView {
 }
 
 /**
- * The value a "+X" label shows, as a number (the cache key): from 10,000 the
+ * The value a "+X" label shows, as a number (the cache key): from 1,000 the
  * 3 significant digits formatNumber keeps (so 12,345 and 12,399 share
- * "+12.3K"); 1..9,999 floored; below 1 one decimal, at least 0.1.
+ * "+12.3A"); 1..999 floored; below 1 one decimal, at least 0.1.
  */
 export function shownValue(amount: number): number {
   if (amount < 1) return Math.max(1, Math.floor(amount * 10)) / 10;
-  if (amount < 10000 || !Number.isFinite(amount)) return Math.floor(amount);
-  let e = Math.floor(Math.log10(amount));
-  let k = Math.floor(amount / 10 ** (e - 2));
-  if (k >= 1000) {
-    e++;
-    k = Math.floor(amount / 10 ** (e - 2));
-  } else if (k < 100) {
-    e--;
-    k = Math.floor(amount / 10 ** (e - 2));
-  }
-  return k * 10 ** (e - 2);
+  if (amount < 1000 || !Number.isFinite(amount)) return Math.floor(amount);
+  // Same digit read as formatNumber (exact at powers of ten).
+  const s = amount.toExponential();
+  const at = s.indexOf('e');
+  const digits = (s[0]! + s.slice(2, at) + '00').slice(0, 3);
+  return Number(`${digits[0]}.${digits.slice(1)}e${s.slice(at + 1)}`);
 }
 
 /**

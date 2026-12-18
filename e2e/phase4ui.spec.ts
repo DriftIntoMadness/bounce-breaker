@@ -79,7 +79,7 @@ for (const [w, h] of [
   test.describe(`${w}x${h}`, () => {
     test.use({ viewport: { width: w, height: h } });
 
-    test('tree: every node is reachable by scrolling and buyable with +100T points; branches fit the width (phase 4)', async ({ page }) => {
+    test('tree: every node is reachable by scrolling and buyable with +100D points; branches fit the width (phase 4)', async ({ page }) => {
       test.setTimeout(120_000);
       await openTree(page, `?seed=1&nosave=1&tier=${ALL_TIER}`);
       await page.locator('#btn-test-coins').tap();

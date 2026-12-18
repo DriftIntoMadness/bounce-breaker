@@ -74,7 +74,7 @@ test('tree layout (phase 4 branches, every TREE_NODES node) and initial node sta
 
 test('buying pays exactly the shown cost from the skill points; damage = mult^Power (no floor); Play applies it (criteria 19, 21)', async ({ page }) => {
   await openTree(page, '?seed=1&nosave=1&tier=1&bank=1000000000000');
-  await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00T$/);
+  await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00D$/);
   const d0 = (await game(page)).derived.damage;
   expect(d0).toBe(1);
   let d1 = 0;
@@ -208,7 +208,7 @@ for (const [w, h] of [
       expect(bad).toEqual([]);
       // The header's "Points …" is not cut off, even with a big total; Play fits too.
       await page.locator('#btn-test-coins').tap();
-      await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00M$/);
+      await expect(page.locator('#tree-coins')).toHaveText(/^Points 1\.00B$/);
       const playCut = await page.locator('#tree-play').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
       expect(playCut).toBe(false);
       const cut = await page.locator('.tree-coins').evaluate((e) => e.scrollWidth > e.clientWidth + 1);

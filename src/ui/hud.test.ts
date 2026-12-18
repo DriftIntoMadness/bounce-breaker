@@ -13,7 +13,7 @@ describe('chip price', () => {
   it('label', () => {
     expect(priceLabel(0)).toBe('FREE');
     expect(priceLabel(-1)).toBe('MAX');
-    expect(priceLabel(1418)).toBe('1418');
+    expect(priceLabel(1418)).toBe('1.41A');
     expect(priceLabel(null)).toBe('');
   });
 });

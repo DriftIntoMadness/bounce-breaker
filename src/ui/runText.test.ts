@@ -74,9 +74,9 @@ describe('summaryModel', () => {
     expect(m.broken).toBe('Broken 734 / 812 (90%)');
     expect(m.fill).toBeCloseTo(0.9);
     expect(m.best).toBe('Best: 90%');
-    expect(m.earned).toBe('Coins earned +12.3K');
+    expect(m.earned).toBe('Coins earned +12.3A');
     expect(m.points).toBe('Skill points +7');
-    expect(m.pointsTotal).toBe('Points 45.6K');
+    expect(m.pointsTotal).toBe('Points 45.6A');
     expect(m.next).toBe('Try again');
   });
 

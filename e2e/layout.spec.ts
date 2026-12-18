@@ -136,7 +136,7 @@ for (const [w, h] of [
   [360, 640],
   [412, 915],
 ] as const) {
-  test(`${w}x${h}: the +100T test button and the zoom button sit in the tool row, never over the picture or another button`, async ({ page }) => {
+  test(`${w}x${h}: the +100D test button and the zoom button sit in the tool row, never over the picture or another button`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await runWithHeavy(page, '&bomb=1');
     const g = await game(page);

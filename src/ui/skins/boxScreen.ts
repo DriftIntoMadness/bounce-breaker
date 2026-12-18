@@ -9,6 +9,7 @@ import { BOX_BUILDUP_S, BOX_SKIP_AFTER_S, BOX_VIBRATE_MS, RARITIES, type Rarity,
 import { formatNumber } from '../../game/format';
 import type { BoxResult } from '../../game/skinState';
 import { skinById } from '../../skins';
+import type { SkinDef } from '../../skins/types';
 import { RARITY_COLOR } from '../../skins/catalog';
 import { STR } from '../../text/strings';
 import { SKINS_STR } from '../../text/skinsUi';
@@ -16,7 +17,7 @@ import { skinText } from '../../text/skins';
 import { button, el, setText } from '../dom';
 import { FxRand } from '../fx/rand';
 import type { SoundName } from '../sound';
-import { SkinPreview } from './preview';
+import { RevealBall, REVEAL_MARGIN_PX } from './revealBall';
 import { BURST_PARTICLES, oddsLine, pityLine, skinName } from './skinsModel';
 
 export type BoxState = 'closed' | 'ready' | 'building' | 'revealed' | 'saved';
@@ -57,8 +58,6 @@ const BOX_ART = [
 ];
 const BOX_PAL: Readonly<Record<string, string>> = { L: '#4a2a78', l: '#8f5cd1', B: '#3a1f63', b: '#6b3fa0', G: '#ffc83d' };
 const MAX_BURST = 160;
-/** Revealed skin: ball diameter as a share of the reveal frame's height. */
-const REVEAL_BALL_K = 0.34;
 const BURST_LIFE = 1.1;
 
 export class BoxScreen {
@@ -84,7 +83,9 @@ export class BoxScreen {
   private readonly doneBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
   private onClose: (() => void) | null = null;
-  private preview: SkinPreview | null = null;
+  private preview: RevealBall | null = null;
+  /** The window was resized / rotated: the reveal frame is measured again on the next frame. */
+  private resized = false;
   private rarity: Rarity = 'common';
   private t = 0;
   private dur = 1;
@@ -121,6 +122,7 @@ export class BoxScreen {
     this.previewCanvas.id = 'box-preview';
     this.fx = el('canvas', 'box-fx', this.stage);
     this.stage.addEventListener('pointerdown', () => this.skip());
+    if (typeof window !== 'undefined') window.addEventListener('resize', () => (this.resized = true));
     this.name = el('div', 'box-name', card);
     this.name.id = 'box-name';
     this.line = el('div', 'box-line', card);
@@ -266,9 +268,7 @@ export class BoxScreen {
       this.line.style.color = color;
       setText(this.flavour, text?.flavour ?? '');
       this.sizePreview();
-      // The moment to enjoy it: the ball about a third of the frame's height (effects scale with it).
-      const ballPx = Math.max(30 * dpr(), Math.round(Math.min(this.previewCanvas.height, this.previewCanvas.width) * REVEAL_BALL_K));
-      this.preview = def ? new SkinPreview(this.previewCanvas, def, ballPx, r.boxIndex) : null;
+      this.preview = def ? this.makeBall(def, r.boxIndex) : null;
       this.updateEquip();
     } else {
       setText(this.title, SKINS_STR.pointsTitle);
@@ -356,9 +356,20 @@ export class BoxScreen {
       }
       if (this.t >= this.dur) this.reveal();
     } else if (this.state === 'revealed') {
+      if (this.resized && this.preview) {
+        // New frame size (rotation): measure again and rebuild the ball for it (allocates; resize only).
+        this.sizePreview();
+        this.preview = this.makeBall(this.preview.def, this.result?.boxIndex ?? 0);
+      }
       this.preview?.frame(dt);
     }
+    this.resized = false;
     this.drawBurst(dt);
+  }
+
+  /** The moment to enjoy it: the ball floats in the middle, as big as its effects allow inside the frame. */
+  private makeBall(def: SkinDef, seed: number): RevealBall {
+    return new RevealBall(this.previewCanvas, def, Math.round(REVEAL_MARGIN_PX * dpr()), seed);
   }
 
   private sizePreview(): void {

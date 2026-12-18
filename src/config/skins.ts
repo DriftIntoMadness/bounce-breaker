@@ -246,7 +246,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
     brief: 'Red ball wrapped like a dynamite bundle, fuse spark blinks; smoke-puff dot trail.', estMinutes: 45,
   },
   {
-    id: 'explosive_1k', draftName: 'Big Bada Boom', counter: 'pixelsByClass', cls: 'explosive', threshold: 1_000,
+    id: 'explosive_1k', draftName: 'Supernova', counter: 'pixelsByClass', cls: 'explosive', threshold: 1_000,
     rewardClass: 'explosive', rewardRarity: 'epic', rewardSkinId: 'explosive.ach-supernova',
     brief: 'Red-hot core with a white-orange aura that flares; glowing ember trail; ambient sparks; breaks tinted fire-orange.', estMinutes: 48,
   },

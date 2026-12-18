@@ -183,7 +183,7 @@ Game designer, 2026-12-18. Every number below lives in `src/config/skins.ts` (cl
 | 9 | `pixels_25k` | Wrecking Crew | pixels broken ≥ 25,000 | ~32 min | `drill.ach-wrecking` | drill | epic | Hazard-striped steel, glowing glints; orange spark breaks |
 | 10 | `midas_500` | Gold Digger | pixels by Midas ≥ 500 | ~38 min | `midas.ach-nugget` | midas | rare | Lumpy gold nugget, travelling glint; coin-dot trail |
 | 11 | `bombs_500` | Demolition Pro | Bombs fired ≥ 500 | ~45 min | `explosive.ach-dynamite` | explosive | rare | Dynamite-bundle wrap, blinking fuse; smoke-puff trail |
-| 12 | `explosive_1k` | Big Bada Boom | pixels by Explosive (incl. splash) ≥ 1,000 | ~48 min | `explosive.ach-supernova` | explosive | epic | Red-hot core, flaring aura; ember trail, fire-tinted breaks |
+| 12 | `explosive_1k` | Supernova (was Big Bada Boom, a film quote) | pixels by Explosive (incl. splash) ≥ 1,000 | ~48 min | `explosive.ach-supernova` | explosive | epic | Red-hot core, flaring aura; ember trail, fire-tinted breaks |
 | 13 | `crits_5k` | Bullseye | critical hits ≥ 5,000 | ~50 min | `seeker.ach-bullseye` | seeker | epic | Glowing target rings round the eye; crosshair particles |
 | 14 | `heavy_100` | Heavyweight | Heavy balls summoned ≥ 100 | ~63 min | `heavy.ach-anvil` | heavy | epic | Anvil-stamped iron, glowing rim; falling dust motes |
 | 15 | `boxes_12` | Collector | boxes opened ≥ 12 | ~90 min | `midas.ach-treasure` | midas | epic | Gold ball with a glowing gem inlay; drifting coins, gold breaks |

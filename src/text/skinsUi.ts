@@ -54,9 +54,8 @@ export const SKINS_STR = {
   achievementsCount: (n: number, all: number): string => `${n} / ${all} unlocked`,
   unlocked: 'Unlocked',
   progress: (have: string, need: string): string => `${have} / ${need}`,
-  rewardLine: (skin: string): string => `Reward: ${skin} skin + a box`,
+  rewardLine: (skin: string | null): string => (skin ? `Reward: ${skin} + a box` : 'Reward: a new skin + a box'),
   toast: (name: string): string => `Achievement: ${name}. New skin!`,
-  mysterySkin: 'Mystery skin',
 } as const;
 
 /** Achievement names and conditions by achievement id (writer's final names; drafts in src/config/skins.ts). */

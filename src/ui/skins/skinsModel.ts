@@ -17,6 +17,7 @@ import {
 } from '../../config/skins';
 import { ACHIEVEMENT_RING, type AchievementTracker } from '../../game/achievements';
 import { CLASS_NAMES, CLS_MINI } from '../../game/economy';
+import { formatNumber } from '../../game/format';
 import { parseSave } from '../../game/save';
 import type { SkinAccount } from '../../game/skinAccount';
 import type { OldSlotStats } from '../../game/skinSave';
@@ -280,6 +281,12 @@ export function achievementName(k: number): string {
 export function achievementCondition(k: number): string {
   const a = ACHIEVEMENTS[k]!;
   return ACHIEVEMENT_TEXT[a.id]?.condition ?? `${a.counter} ≥ ${a.threshold}`;
+}
+
+/** A counter for progress lines: "1,000" up to a million, then the game's short format. */
+export function countText(n: number): string {
+  const v = Math.floor(Math.max(0, n));
+  return v < 1e6 ? v.toLocaleString('en-US') : formatNumber(v);
 }
 
 /** A skin's display name: its text, else a name made from the id slug ("basic.moon-blink" → "Moon Blink"). */

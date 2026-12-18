@@ -225,7 +225,7 @@ export class SkinsApp {
     this.panelTitle.hidden = boxes <= 0;
     setText(this.panelTitle, earned > 0 ? (earned === 1 ? SKINS_STR.boxEarned : SKINS_STR.boxesEarned(earned)) : SKINS_STR.boxesWaiting(boxes));
     p.dataset.earned = String(earned);
-    const showShards = acc.skins.tutorialBoxGiven;
+    const showShards = acc.skins.tutorialBoxGiven || acc.shards > 0 || boxes > 0;
     this.panelShards.hidden = !showShards;
     setText(this.panelShards, SKINS_STR.shards(acc.shards, SHARDS_PER_BOX));
     p.hidden = boxes <= 0 && !showShards;

@@ -8,7 +8,6 @@
  * and the shards line.
  */
 import { ACHIEVEMENTS, SHARDS_PER_BOX, SKIN_CLASSES, type SkinClassKey } from '../../config/skins';
-import { formatNumber } from '../../game/format';
 import type { SkinAccount } from '../../game/skinAccount';
 import { classId } from '../../skins/body';
 import { RARITY_COLOR } from '../../skins/catalog';
@@ -19,7 +18,7 @@ import { button, el, setText } from '../dom';
 import { ballLook } from '../fx/ballLooks';
 import { drawBallIcon } from '../skinsScreen';
 import { drawBody, SkinPreview } from './preview';
-import { achievementName, collectionGrid, gridCount, skinName, totalCount, type GridItem } from './skinsModel';
+import { achievementName, countText, collectionGrid, gridCount, skinName, totalCount, type GridItem } from './skinsModel';
 
 export interface CollectionDeps {
   account(): SkinAccount;
@@ -188,7 +187,7 @@ export class CollectionScreen {
         canvas.className = 'skin-cell-anim';
         canvas.width = Math.round(CELL_W * d);
         canvas.height = Math.round(CELL_H * d);
-        this.previews.push(new SkinPreview(canvas, it.def, Math.round(15 * d), k + 1));
+        this.previews.push(new SkinPreview(canvas, it.def, Math.round(20 * d), k + 1));
       } else {
         canvas.className = 'skin-cell-still';
         drawBody(canvas, it.def, true, color);
@@ -207,7 +206,7 @@ export class CollectionScreen {
         const have = Math.min(a.threshold, acc.ach.progress(it.ach));
         const bar = el('div', 'skin-cell-bar', cell);
         el('div', 'skin-cell-fill', bar).style.width = `${Math.round((have / a.threshold) * 100)}%`;
-        el('div', 'skin-cell-prog', cell, SKINS_STR.progress(formatNumber(have), formatNumber(a.threshold)));
+        el('div', 'skin-cell-prog', cell, SKINS_STR.progress(countText(have), countText(a.threshold)));
       }
       cell.disabled = locked || !it.owned;
       cell.addEventListener('click', (e) => {

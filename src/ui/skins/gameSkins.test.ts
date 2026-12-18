@@ -4,7 +4,7 @@ import { EXAMPLE_SKINS } from '../../skins/examples';
 import type { SkinDef } from '../../skins/types';
 import { BounceTracker } from '../fx/ballFx';
 import { fakeFactory } from './fakeCanvas.test-util';
-import { GameSkins, type SkinGameView } from './gameSkins';
+import { GameSkins, isRich, liteSkin, RICH_CAP, type SkinGameView } from './gameSkins';
 
 const leg = EXAMPLE_SKINS.find((s) => s.rarity === 'legendary')!;
 const common = EXAMPLE_SKINS.find((s) => s.rarity === 'common')!;
@@ -119,5 +119,37 @@ describe('GameSkins (renderer bridge)', () => {
     v.coinFx.head = 64;
     s.frame(v, bt, maxHp, wear, 1, 2, 1 / 60, 20, all, 0, 0, 1000, 1000);
     expect(s.engine!.stats.breaks).toBe(32);
+  });
+});
+
+describe('GameSkins crowd level of detail', () => {
+  it('gives the full look to at most RICH_CAP visible balls; the rest use the plain crowd version', () => {
+    expect(isRich(leg)).toBe(true);
+    expect(isRich(common)).toBe(false);
+    const lite = liteSkin(leg);
+    expect(lite.trail.kind).toBe('plain');
+    expect(lite.effects).toBeUndefined();
+    expect(lite.body.kind === 'pixels' && lite.body.glow).toBeFalsy();
+    expect(lite.body.kind === 'pixels' && leg.body.kind === 'pixels' && lite.body.rows).toBe(leg.body.kind === 'pixels' && leg.body.rows);
+
+    const s = new GameSkins(80, 400, fakeFactory().make);
+    s.setSkins(defsWith([[CLS_BASIC, leg]]));
+    const many = 300;
+    const f = (v: number): Float64Array => new Float64Array(many).fill(v);
+    const v: SkinGameView = {
+      balls: { count: many, cls: new Uint8Array(many), x: f(5), y: f(5), prevX: f(5), prevY: f(5), sx: f(1), sy: f(1), cos: f(1), sin: f(0), hp: new Float32Array(many).fill(10), speedMult: new Float32Array(many).fill(1) },
+      classStats: { speed: new Float64Array(CLASS_COUNT).fill(9) },
+      autoSpeed: 1,
+      spawnFx: { head: 0, cls: new Uint8Array(32) },
+      coinFx: { head: 0, x: new Float32Array(64), y: new Float32Array(64) },
+      board: { startX: 10, startY: 10 },
+    };
+    s.frame(v, new BounceTracker(many), maxHp, wear, 1, 1, 1 / 60, 20, all, 0, 0, 1000, 1000);
+    expect(s.drawn).toBe(many);
+    expect(s.crowded).toBe(many - RICH_CAP);
+    // A cheap skin has no crowd version.
+    s.setSkins(defsWith([[CLS_BASIC, common]]));
+    s.frame(v, new BounceTracker(many), maxHp, wear, 1, 2, 1 / 60, 20, all, 0, 0, 1000, 1000);
+    expect(s.crowded).toBe(0);
   });
 });

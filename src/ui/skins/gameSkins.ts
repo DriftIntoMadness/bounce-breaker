@@ -14,6 +14,26 @@ import { SKIN_PARTICLES } from './pool';
 
 /** Pixel breaks looked at per frame for skin break effects (older ones in a burst are skipped). */
 export const SKIN_BREAKS_PER_FRAME = 32;
+/**
+ * Crowd level of detail: per frame, only this many skinned balls get their full trail, glow, aura,
+ * orbits and ambient particles; the rest are drawn with the same body (same pixels, animation and
+ * wear) and a plain trail in the skin's first trail colour. Keeps 300 legendary balls near 60 FPS.
+ */
+export const RICH_CAP = 48;
+const PLAIN_TRAILS: ReadonlySet<string> = new Set(['plain', 'twoTone', 'tapered', 'dashed']);
+
+/** True when a skin has costly extras (glow, aura, orbit, ambient, a shaped / glowing trail). */
+export function isRich(d: SkinDef): boolean {
+  const e = d.effects;
+  return (d.body.kind === 'pixels' && d.body.glow !== undefined) || !!e?.aura || !!e?.orbit || !!e?.ambient || !PLAIN_TRAILS.has(d.trail.kind);
+}
+
+/** The crowd version of a skin: same body without glow, a plain trail, no effects. */
+export function liteSkin(d: SkinDef): SkinDef {
+  const body = d.body.kind === 'pixels' ? { ...d.body, glow: undefined } : d.body;
+  return { ...d, id: `${d.id}#lite`, body, trail: { kind: 'plain', colors: d.trail.colors.slice(0, 2), width: d.trail.width }, effects: undefined };
+}
+
 /** A break is credited to a skinned ball whose centre is within this many cells of the broken pixel's centre. */
 const BREAK_REACH = 1.6;
 
@@ -64,6 +84,10 @@ export class GameSkins {
   /** Indices of this frame's skinned balls whose skin has break effects. */
   private readonly breakers: Int32Array;
   private nBreakers = 0;
+  /** Crowd slot of each engine slot (−1: the skin is cheap, no crowd version). */
+  private liteOf: Int8Array = new Int8Array(0);
+  /** Balls drawn in their crowd version in the last frame (tests). */
+  crowded = 0;
   private lastSpawn = -1;
   private lastCoin = -1;
 
@@ -103,7 +127,14 @@ export class GameSkins {
       }
     }
     this.breakFx = breakFx;
-    this.active = list.length > 0;
+    const full = list.length;
+    this.liteOf = new Int8Array(full).fill(-1);
+    for (let k = 0; k < full; k++) {
+      if (!isRich(list[k]!)) continue;
+      this.liteOf[k] = list.length;
+      list.push(liteSkin(list[k]!));
+    }
+    this.active = full > 0;
     if (this.active && !this.engine) this.engine = new SkinRenderer(this.canvas ? { particles: this.particles, canvas: this.canvas } : { particles: this.particles });
     this.engine?.setSkins(list);
   }
@@ -139,7 +170,10 @@ export class GameSkins {
     const speed = g.classStats.speed;
     const auto = g.autoSpeed;
     const slotOf = this.slotOf;
+    const liteOf = this.liteOf;
     let nb = 0;
+    let rich = 0;
+    this.crowded = 0;
     for (let i = 0; i < b.count; i++) {
       const c = cls[i]! < CLASS_COUNT ? cls[i]! : 0;
       const s = slotOf[c]!;
@@ -157,7 +191,16 @@ export class GameSkins {
         continue;
       }
       const axis = i < bt.axis.length ? bt.axis[i]! : 0;
-      if (e.add(s, x, y, dx, dy, len, wear, squashK(since), axis, m, i)) this.drawn++;
+      let ds = s;
+      if (liteOf[s]! >= 0) {
+        // On screen and under the cap: full look; off screen (culled anyway) or over the cap: the crowd version.
+        if (rich < RICH_CAP && x >= view.minX - 1 && x <= view.maxX + 1 && y >= view.minY - 1 && y <= view.maxY + 1) rich++;
+        else {
+          ds = liteOf[s]!;
+          this.crowded++;
+        }
+      }
+      if (e.add(ds, x, y, dx, dy, len, wear, squashK(since), axis, m, i)) this.drawn++;
       // A bounce this frame: the wall normal points along the new direction on the bounce axis.
       if (i < bt.at.length && bt.at[i] === now && x >= view.minX && x <= view.maxX && y >= view.minY && y <= view.maxY) {
         e.bounce(s, x, y, axis === 0 ? (dx < 0 ? -1 : 1) : 0, axis === 1 ? (dy < 0 ? -1 : 1) : 0);

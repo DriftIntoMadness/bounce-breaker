@@ -4,7 +4,6 @@
  * unlocked state. Unlocked rows show their reward skin animated.
  */
 import { ACHIEVEMENTS } from '../../config/skins';
-import { formatNumber } from '../../game/format';
 import type { SkinAccount } from '../../game/skinAccount';
 import { skinById } from '../../skins';
 import { RARITY_COLOR } from '../../skins/catalog';
@@ -12,7 +11,7 @@ import { SKINS_STR } from '../../text/skinsUi';
 import { skinText } from '../../text/skins';
 import { button, el, setText } from '../dom';
 import { drawBody, SkinPreview } from './preview';
-import { achievementCondition, achievementName, skinName } from './skinsModel';
+import { achievementCondition, achievementName, countText, skinName } from './skinsModel';
 
 const PIC = 52;
 
@@ -115,8 +114,8 @@ export class AchievementsScreen {
       const bar = el('div', 'ach-bar', body);
       el('div', 'ach-fill', bar).style.width = `${done ? 100 : Math.round((have / a.threshold) * 100)}%`;
       const foot = el('div', 'ach-foot', body);
-      el('span', 'ach-prog', foot, done ? SKINS_STR.unlocked : SKINS_STR.progress(formatNumber(have), formatNumber(a.threshold)));
-      const reward = el('span', 'ach-reward', foot, SKINS_STR.rewardLine(def ? skinName(def.id, skinText(def.id)?.name) : SKINS_STR.mysterySkin));
+      el('span', 'ach-prog', foot, done ? SKINS_STR.unlocked : SKINS_STR.progress(countText(have), countText(a.threshold)));
+      const reward = el('span', 'ach-reward', foot, SKINS_STR.rewardLine(def ? skinName(def.id, skinText(def.id)?.name) : null));
       reward.style.color = color;
     });
     setText(this.count, SKINS_STR.achievementsCount(n, ACHIEVEMENTS.length));

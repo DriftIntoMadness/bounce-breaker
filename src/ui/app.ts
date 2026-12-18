@@ -7,8 +7,11 @@ import { botTurn, makeBotAction, treeBot } from '../game/bot';
 import { formatNumber } from '../game/format';
 import { COIN_FX_CAPACITY, Game } from '../game/game';
 import { loadLevelPictures } from '../game/levels';
-import { loadGame, LocalSaveStore, MemorySaveStore, saveToJson, type SaveStore } from '../game/save';
-import { NODE_BOMB_UNLOCK } from '../game/tree';
+import { Meta, META_KEY, SLOT_COUNT, slotFacts, slotKey, unlockedClassKeys } from '../game/meta';
+import { loadGame, LocalSaveStore, MemorySaveStore, saveToJson, type LoadOutcome, type SaveStore } from '../game/save';
+import { newGameSkippingTutorial } from '../game/slots';
+import { NODE_BOMB_UNLOCK, nodeIndex } from '../game/tree';
+import { MENU_STR } from '../text/menu';
 import { STR } from '../text/strings';
 import { Camera } from './camera';
 import { watchCanvasSize } from './canvasSize';
@@ -22,7 +25,9 @@ import { HintScheduler } from './hints';
 import { Hud } from './hud';
 import { computeLayout, inPlayArea, inRect, type GameLayout, type Insets } from './layout';
 import { OddsPanel } from './oddsPanel';
-import { Overlays, type Screen } from './overlays';
+import { ComingSoon, MainMenu } from './menu';
+import { menuHooks, setAppMeta } from './menuHooks';
+import { MENU_SCREENS, Overlays, type Screen } from './overlays';
 import { parseGameParams } from './params';
 import { Renderer, type RenderGame } from './renderer';
 import { playedTierFallback, type PlayedRun } from './runText';
@@ -34,7 +39,7 @@ import { SummonHold } from './summonHold';
 import { TapMessages } from './tapMessages';
 import { TreeScreen } from './treeScreen';
 
-const PAUSED_SCREENS: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'confirm-reset', 'confirm-end', 'odds']);
+const PAUSED_SCREENS: ReadonlySet<Screen> = new Set<Screen>(['pause', 'settings', 'confirm-reset', 'confirm-end', 'odds', ...MENU_SCREENS]);
 const BOT_TAP_EVERY = Math.round(AUTOPLAY_TAP_INTERVAL_S * STEP_HZ);
 
 /**
@@ -55,7 +60,17 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   game.setSeed(debug.seed);
   /** The same game, typed with the phase 2c run API (docs/specs/phase2c-api.md). */
   const g: DebugGame & RenderGame = game;
-  const store: SaveStore = params.nosave ? new MemorySaveStore() : new LocalSaveStore();
+  /** Phase 4f: one store per save slot (slot 1 = the pre-4f key) and the account-wide meta. */
+  const slotStores: SaveStore[] = [];
+  for (let n = 1; n <= SLOT_COUNT; n++) slotStores.push(params.nosave ? new MemorySaveStore(slotKey(n)) : new LocalSaveStore(undefined, slotKey(n)));
+  const metaStore: SaveStore = params.nosave ? new MemorySaveStore(META_KEY) : new LocalSaveStore(undefined, META_KEY);
+  const { meta, fresh: metaFresh } = await Meta.load(metaStore, game.settings);
+  setAppMeta(meta);
+  /** The slot loaded into `game` (1..SLOT_COUNT), or 0 while none is (the menu after a launch). */
+  let slot = 0;
+  let store: SaveStore = slotStores[0]!;
+  /** Debug / tests: skip the main menu and play a slot directly (menu=0, tier=N, autoplay=1). */
+  const direct = !params.menu || params.tier !== null || debug.autoplay;
   const clock = new FixedStepClock();
   const stats = new FrameStats();
   const messages = new TapMessages();
@@ -69,6 +84,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   (window as unknown as { __game: typeof api }).__game = api;
 
   let screen: Screen = 'game';
+  /** Where Settings' Back returns to (the pause menu or the main menu). */
+  let settingsFrom: Screen = 'pause';
   let hidden = document.visibilityState === 'hidden';
   let savedWhileHidden = false;
   let started = false;
@@ -135,8 +152,16 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const setScreen = (s: Screen): void => {
     const was = screen;
     screen = s;
-    if (s === 'pause') overlays.setEndRunVisible(g.tier > 0 && g.runPhase === 'playing');
+    if (s === 'pause') {
+      overlays.setEndRunVisible(g.tier > 0 && g.runPhase === 'playing');
+      // Phase 4f: the first tutorial leads to the menu by itself, so it has no Menu button.
+      overlays.mainMenuBtn.hidden = !meta.tutorialDone;
+    }
+    if (s === 'settings') overlays.setResetVisible(settingsFrom !== 'menu');
     overlays.show(s);
+    mainMenu.show(s === 'menu');
+    if (s === 'menu') mainMenu.setBadge(menuHooks().skinsBadgeCount());
+    if (s !== 'soon') soon.close();
     oddsPanel.show(s === 'odds', game);
     if (s !== 'game') hud.clearCombo();
     // Phase 4: the speed-up countdown never shows between runs (the HUD does not update there).
@@ -166,6 +191,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   /** TEMPORARY test button: in the tool row above the picture, or next to Play while the tree is open. */
   const placeTestButton = (): void => {
     if (!testBtn) return;
+    // Phase 4f: not on the menu screens.
+    testBtn.hidden = MENU_SCREENS.has(screen);
     if (screen === 'tree') {
       treeScreen.adoptIntoFoot(testBtn);
       testBtn.classList.add('in-foot');
@@ -223,8 +250,14 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       summaryFresh = true;
       hold.cancel();
       messages.clear();
+      // Phase 4f §1: the very first tutorial clear opens the tutorial box, then the main menu (not the summary).
+      const firstTutorial = !direct && !meta.tutorialDone && played.tier === 0;
+      if (firstTutorial) game.screen = 'tree'; // Play → slot 1 then opens the tree with the tutorial's points
       saveNow();
-      if (screen !== 'summary' && screen !== 'tree') setScreen('summary');
+      if (firstTutorial) {
+        setScreen('external');
+        menuHooks().openTutorialBox(() => setScreen('menu'));
+      } else if (screen !== 'summary' && screen !== 'tree') setScreen('summary');
     }
   };
 
@@ -264,6 +297,10 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       click();
       startNextRun();
     },
+    onMenu: () => {
+      click();
+      goToMenu();
+    },
   });
   const treeScreen = new TreeScreen(uiRoot, g, {
     onClose: () => {
@@ -287,6 +324,10 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       startNextRun();
     },
     onNode: click,
+    onMenu: () => {
+      click();
+      goToMenu();
+    },
   });
   const overlays = new Overlays(uiRoot, STR.buildLine(buildTime), {
     onResume: () => {
@@ -295,11 +336,16 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     },
     onSettings: () => {
       click();
+      settingsFrom = 'pause';
       setScreen('settings');
     },
     onBack: () => {
       click();
-      setScreen('pause');
+      setScreen(settingsFrom);
+    },
+    onMainMenu: () => {
+      click();
+      goToMenu();
     },
     onReset: () => {
       click();
@@ -332,13 +378,13 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       sound.setEnabled(game.settings.sound);
       overlays.setSound(game.settings.sound);
       click();
-      autosave.request();
+      saveSettings();
     },
     onShake: () => {
       game.settings.shake = !game.settings.shake;
       overlays.setShake(game.settings.shake);
       click();
-      autosave.request();
+      saveSettings();
     },
     onHaptics: () => {
       game.settings.haptics = !game.settings.haptics;
@@ -347,9 +393,78 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       click();
       // A short buzz confirms that vibration is on.
       if (game.settings.haptics) haptics.play('combo', performance.now());
-      autosave.request();
+      saveSettings();
     },
   });
+
+  // ------------------------------------------------------------ main menu (phase 4f)
+
+  const mainMenu = new MainMenu(uiRoot, {
+    onPlay: () => {
+      click();
+      // Piece 1: Play continues slot 1 (the 3-slot screen comes next).
+      void enterSlot(slot === 0 ? meta.data.lastSlot : slot);
+    },
+    onAchievements: () => {
+      click();
+      const open = menuHooks().openAchievements;
+      if (open) {
+        setScreen('external');
+        open(() => setScreen('menu'));
+      } else {
+        setScreen('soon');
+        soon.open(MENU_STR.achievements, MENU_STR.achievementsSoon);
+      }
+    },
+    onSkins: () => {
+      click();
+      // Piece 3 adds the Skins screen; for now it is "coming soon".
+      setScreen('soon');
+      soon.open(MENU_STR.skins, '');
+    },
+    onGallery: () => {
+      click();
+      setScreen('soon');
+      soon.open(MENU_STR.gallery, '');
+    },
+    onDaily: () => {
+      click();
+      setScreen('soon');
+      soon.open(MENU_STR.dailyRewards, MENU_STR.dailySoon);
+    },
+    onSettings: () => {
+      click();
+      settingsFrom = 'menu';
+      setScreen('settings');
+    },
+  });
+  const soon = new ComingSoon(uiRoot, () => {
+    click();
+    setScreen('menu');
+  });
+
+  /** Settings are account-wide (phase 4f): kept in the meta, copied into the loaded slot's game. */
+  const saveSettings = (): void => {
+    meta.data.settings = { ...game.settings };
+    meta.save();
+    autosave.request();
+  };
+
+  const applySettings = (): void => {
+    game.settings = { ...meta.data.settings };
+    overlays.setSound(game.settings.sound);
+    overlays.setShake(game.settings.shake);
+    overlays.setHaptics(game.settings.haptics);
+    haptics.enabled = game.settings.haptics;
+    sound.setEnabled(game.settings.sound);
+  };
+
+  /** Saves the slot in play (a run in progress is kept exactly) and opens the main menu. */
+  const goToMenu = (): void => {
+    hold.cancel();
+    saveNow();
+    setScreen('menu');
+  };
 
   // ------------------------------------------------------------ layout
 
@@ -414,6 +529,10 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const autosave = new AutosaveScheduler(performance.now());
 
   const saveNow = (): void => {
+    // Phase 4f: nothing to save while no slot is loaded (the menu right after a launch).
+    if (slot === 0) return;
+    // Account-wide: tutorial done, beaten pictures and unlocked classes (saved only when something is new).
+    if (meta.noteSlot(game.tier, unlockedClassKeys((id) => game.tree[nodeIndex(id)] ?? 0))) meta.save();
     const now = Date.now();
     let json: string;
     try {
@@ -432,6 +551,8 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
   const resetProgress = (): void => {
     store.clear().catch(() => {});
     game.reset();
+    // Phase 4f: once the tutorial is done, a reset slot starts like a new slot (Level 1 Tier 1, the tree open).
+    if (meta.tutorialDone && !direct) newGameSkippingTutorial(game);
     messages.clear();
     hold.cancel();
     hints.reset();
@@ -576,62 +697,132 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
 
   // ------------------------------------------------------------ load
 
-  let outcome = 'missing';
-  if (!params.nosave) outcome = await loadGame(store, game);
-  // Phase 2d §7: every first load shows the whole picture for 1 s, then zooms in (also mid-run).
-  let intro = outcome !== 'ok' || g.runPhase !== 'summary';
-  if (params.bomb && game.tree[NODE_BOMB_UNLOCK] === 0) {
-    game.tree[NODE_BOMB_UNLOCK] = 1;
-    game.refreshDerived();
+  /**
+   * Phase 4f: loads save slot `n` into the game (or resumes it when it is already loaded) and shows where it
+   * stopped: the run, its summary or the tree. `debugSetup` applies the URL debug params (direct play only).
+   */
+  const enterSlot = async (n: number, debugSetup = false): Promise<void> => {
+    if (n === slot) {
+      // Already loaded: resume where it stopped.
+      setScreen(g.runPhase === 'summary' ? (summaryValid && game.screen !== 'tree' ? 'summary' : 'tree') : 'game');
+      relayout();
+      if (g.runPhase !== 'summary') camera.startIntro();
+      return;
+    }
+    if (slot !== 0) saveNow();
+    slot = n;
+    store = slotStores[n - 1]!;
+    if (meta.data.lastSlot !== n) {
+      meta.data.lastSlot = n;
+      meta.save();
+    }
+    const outcome: LoadOutcome = await loadGame(store, game);
+    // A brand-new slot after the tutorial skips it (Level 1 Tier 1, the tree open with the tutorial's points).
+    if (outcome !== 'ok' && meta.tutorialDone && !direct) newGameSkippingTutorial(game);
+    applySettings();
+    messages.clear();
+    hold.cancel();
+    hints.reset();
+    lastSummonResult = null;
+    combo.resync();
+    hud.clearCombo();
+    summaryValid = false;
+    summarySrc = g;
+    summaryFresh = false;
+    treeScreen.resetView();
+    // Phase 2d §7: every first load shows the whole picture for 1 s, then zooms in (also mid-run).
+    let intro = outcome !== 'ok' || g.runPhase !== 'summary';
+    if (debugSetup) intro = applyDebugParams() || intro;
+    hud.invalidate();
+    // Between runs after a reload: the summary of the saved last run, or the tree with Play if there is none.
+    const lastRun = g.runPhase === 'summary' ? game.lastRun : null;
+    if (lastRun) {
+      const total = game.pictures.get(lastRun.mapId)?.pixelCount ?? 0;
+      played.tier = lastRun.tier;
+      played.mapId = lastRun.mapId;
+      played.pixelsTotal = total;
+      played.pixelsLeft = total - Math.round((Math.min(100, Math.max(0, lastRun.endProgress)) / 100) * total);
+      played.endedByPlayer = lastRun.endedByPlayer === true;
+      summarySrc = summaryFromLastRun(lastRun, () => g.skillPoints, () => game.anyNodeAffordable());
+      summaryValid = true;
+    } else if (g.runPhase === 'summary') {
+      played.tier = playedTierFallback(g);
+      played.mapId = game.board.picture.id;
+      played.pixelsTotal = game.pixelsTotal;
+      played.pixelsLeft = game.pixelsLeft;
+    }
+    lastPhase = g.runPhase;
+    // Phase 4: a reload on the tree reopens the tree (saved screen hint).
+    setScreen(g.runPhase === 'summary' ? (lastRun && game.screen !== 'tree' ? 'summary' : 'tree') : 'game');
+    relayout();
+    if (intro) camera.startIntro();
+    else camera.snap();
+    syncDebugApi(api, g, stats, camera, sound);
+    // A new or reset slot is written at once, so the Play screen shows it.
+    if (outcome !== 'ok') saveNow();
+  };
+
+  /** URL debug params on the loaded slot (direct play); true when they started a fresh run (intro). */
+  const applyDebugParams = (): boolean => {
+    let intro = false;
+    if (params.bomb && game.tree[NODE_BOMB_UNLOCK] === 0) {
+      game.tree[NODE_BOMB_UNLOCK] = 1;
+      game.refreshDerived();
+    }
+    if (params.tier !== null) {
+      // A fresh run on tier N (also sets the highest tier to N).
+      game.setTier(params.tier);
+      intro = true;
+    }
+    // Phase 4c preview 3 debug: ?specials=1 owns the three special pixel Unlock nodes (and places them now).
+    if (new URLSearchParams(search).get('specials') === '1') game.debugUnlockSpecials();
+    if (!params.wear) game.setWear(false);
+    // ?bank=N sets the skill points, ?coins=N this run's coins (phase 3b).
+    if (params.bank !== null) game.setSkillPoints(params.bank);
+    if (params.balls !== null && g.runPhase === 'playing') {
+      const heavy = g.ballsAlive.heavy;
+      game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
+    }
+    if (params.coins !== null) game.setCoins(params.coins);
+    // Phase 4c debug: ?force=<class key> makes every Summon spawn that class (applied only while it is unlocked).
+    const force = new URLSearchParams(search).get('force');
+    if (force !== null) game.setForceClass(force);
+    return intro;
+  };
+
+  // Phase 4f: account-wide facts from every slot (old saves count for the gallery and unlocked classes);
+  // a fresh meta takes its settings from slot 1 (players from before the menu keep theirs).
+  if (!params.nosave) {
+    let changed = false;
+    for (let n = 1; n <= SLOT_COUNT; n++) {
+      let raw: string | null;
+      try {
+        raw = await slotStores[n - 1]!.load();
+      } catch {
+        raw = null;
+      }
+      const facts = slotFacts(raw);
+      if (!facts) continue;
+      if (meta.noteSlot(facts.tier, facts.classes)) changed = true;
+      if (n === 1 && metaFresh) {
+        meta.data.settings = { ...meta.data.settings, ...facts.settings };
+        changed = true;
+      }
+    }
+    if (changed || metaFresh) meta.save();
   }
-  if (params.tier !== null) {
-    // A fresh run on tier N (also sets the highest tier to N).
-    game.setTier(params.tier);
-    intro = true;
+
+  if (direct) {
+    // Debug / tests: straight into a slot, like before the menu existed.
+    await enterSlot(params.slot ?? 1, true);
+  } else if (!meta.tutorialDone) {
+    // First launch (or a tutorial not finished yet): the tutorial in slot 1, no menu first.
+    await enterSlot(1);
+  } else {
+    applySettings();
+    setScreen('menu');
+    syncDebugApi(api, g, stats, camera, sound);
   }
-  // Phase 4c preview 3 debug: ?specials=1 owns the three special pixel Unlock nodes (and places them now).
-  if (new URLSearchParams(search).get('specials') === '1') game.debugUnlockSpecials();
-  if (!params.wear) game.setWear(false);
-  // ?bank=N sets the skill points, ?coins=N this run's coins (phase 3b).
-  if (params.bank !== null) game.setSkillPoints(params.bank);
-  if (params.balls !== null && g.runPhase === 'playing') {
-    const heavy = g.ballsAlive.heavy;
-    game.setBallCounts(Math.min(params.balls, MAX_BALLS - heavy), heavy);
-  }
-  if (params.coins !== null) game.setCoins(params.coins);
-  // Phase 4c debug: ?force=<class key> makes every Summon spawn that class (applied only while it is unlocked).
-  const force = new URLSearchParams(search).get('force');
-  if (force !== null) game.setForceClass(force);
-  overlays.setSound(game.settings.sound);
-  overlays.setShake(game.settings.shake);
-  overlays.setHaptics(game.settings.haptics);
-  haptics.enabled = game.settings.haptics;
-  sound.setEnabled(game.settings.sound);
-  hud.invalidate();
-  // Between runs after a reload: the summary of the saved last run, or the tree with Play if there is none.
-  const lastRun = g.runPhase === 'summary' ? game.lastRun : null;
-  if (lastRun) {
-    const total = game.pictures.get(lastRun.mapId)?.pixelCount ?? 0;
-    played.tier = lastRun.tier;
-    played.mapId = lastRun.mapId;
-    played.pixelsTotal = total;
-    played.pixelsLeft = total - Math.round((Math.min(100, Math.max(0, lastRun.endProgress)) / 100) * total);
-    played.endedByPlayer = lastRun.endedByPlayer === true;
-    summarySrc = summaryFromLastRun(lastRun, () => g.skillPoints, () => game.anyNodeAffordable());
-    summaryValid = true;
-  } else if (g.runPhase === 'summary') {
-    played.tier = playedTierFallback(g);
-    played.mapId = game.board.picture.id;
-    played.pixelsTotal = game.pixelsTotal;
-    played.pixelsLeft = game.pixelsLeft;
-  }
-  lastPhase = g.runPhase;
-  // Phase 4: a reload on the tree reopens the tree (saved screen hint).
-  setScreen(g.runPhase === 'summary' ? (lastRun && game.screen !== 'tree' ? 'summary' : 'tree') : 'game');
-  relayout();
-  if (intro) camera.startIntro();
-  else camera.snap();
-  syncDebugApi(api, g, stats, camera, sound);
 
   // ------------------------------------------------------------ frame loop
 
@@ -762,18 +953,20 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
     camera.setOpen(b.openMinCol, b.openMaxCol, b.openMinRow, b.openMaxRow);
     camera.update(Math.min(dt, 0.25));
 
-    renderer.render(clock.alpha, t0 / 1000);
+    // Phase 4f: nothing of the game is drawn under the (opaque) menu screens.
+    const inMenu = MENU_SCREENS.has(screen);
+    if (!inMenu) renderer.render(clock.alpha, t0 / 1000);
     // Phase 4c spawn reveal: one chime per frame for the best rarity summoned (uncommon and up), rising with
     // rarity; a legendary also vibrates (the renderer drew the rings and label and kicked the shake).
     const best = renderer.reveal.frameBest;
-    if (best >= R_UNCOMMON) {
+    if (!inMenu && best >= R_UNCOMMON) {
       sound.play('reveal', t0, revealRate(best));
       if (best === R_LEGENDARY) haptics.play('legendary', t0);
     }
     // Between runs the HUD keeps showing how the run ended (the tier has already moved on after a win).
     if (screen === 'tree') treeScreen.update();
     else if (screen === 'summary') summary.update(summarySrc, t0);
-    else hud.update(g, camera, messages, hints.update(g, game.gameTime), t0);
+    else if (!inMenu) hud.update(g, camera, messages, hints.update(g, game.gameTime), t0);
 
     api.taps = game.stats.taps;
     api.lastSummonResult = lastSummonResult;

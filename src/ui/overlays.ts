@@ -1,8 +1,31 @@
 import { STR } from '../text/strings';
+import { MENU_STR } from '../text/menu';
 import { button, el } from './dom';
 
-/** UI screens. 'summary' and 'tree' are between runs; the rest are over a run ('odds': the Summon odds panel, phase 4c). */
-export type Screen = 'game' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'odds' | 'summary' | 'tree';
+/**
+ * UI screens. 'summary' and 'tree' are between runs; 'pause' … 'odds' are over a run ('odds': the Summon odds
+ * panel, phase 4c). Phase 4f menu screens: 'menu' (main menu), 'soon' (coming soon), 'slots', 'confirm-slot',
+ * 'skins', 'gallery', and 'external' (a screen of another feature opened through a menu hook, e.g. a box).
+ */
+export type Screen =
+  | 'game'
+  | 'pause'
+  | 'settings'
+  | 'confirm-reset'
+  | 'confirm-end'
+  | 'odds'
+  | 'summary'
+  | 'tree'
+  | 'menu'
+  | 'soon'
+  | 'slots'
+  | 'confirm-slot'
+  | 'skins'
+  | 'gallery'
+  | 'external';
+
+/** Phase 4f: screens of the main menu (the game is paused and not drawn under them). */
+export const MENU_SCREENS: ReadonlySet<Screen> = new Set<Screen>(['menu', 'soon', 'slots', 'confirm-slot', 'skins', 'gallery', 'external']);
 
 export interface OverlayHandlers {
   onResume(): void;
@@ -17,6 +40,8 @@ export interface OverlayHandlers {
   onEndRun(): void;
   onConfirmEnd(): void;
   onCancelEnd(): void;
+  /** Phase 4f: pause menu "Menu" (save and go to the main menu). */
+  onMainMenu(): void;
 }
 
 /** Pause (with End run), Settings and the reset / end-run confirmations: HTML cards over a dimmed screen. */
@@ -30,6 +55,9 @@ export class Overlays {
   private readonly soundBtn: HTMLButtonElement;
   private readonly shakeBtn: HTMLButtonElement;
   private readonly hapticsBtn: HTMLButtonElement;
+  private readonly resetBtn: HTMLButtonElement;
+  /** Pause menu "Menu" (phase 4f). */
+  readonly mainMenuBtn: HTMLButtonElement;
 
   constructor(parent: HTMLElement, buildLine: string, h: OverlayHandlers) {
     this.pause = this.card(parent, 'pause-screen', STR.paused);
@@ -38,6 +66,8 @@ export class Overlays {
     this.endRunBtn = button('menu-btn danger', pc, STR.endRun, h.onEndRun);
     this.endRunBtn.id = 'btn-end-run';
     button('menu-btn', pc, STR.settings, h.onSettings).id = 'btn-settings';
+    this.mainMenuBtn = button('menu-btn', pc, MENU_STR.mainMenu, h.onMainMenu);
+    this.mainMenuBtn.id = 'btn-main-menu';
     el('div', 'build-line', pc, buildLine).id = 'build-line';
 
     this.settings = this.card(parent, 'settings-screen', STR.settings);
@@ -48,7 +78,8 @@ export class Overlays {
     this.shakeBtn.id = 'btn-shake';
     this.hapticsBtn = button('menu-btn', sc, STR.vibration(true), h.onHaptics);
     this.hapticsBtn.id = 'btn-haptics';
-    button('menu-btn danger', sc, STR.resetProgress, h.onReset).id = 'btn-reset';
+    this.resetBtn = button('menu-btn danger', sc, STR.resetProgress, h.onReset);
+    this.resetBtn.id = 'btn-reset';
     button('menu-btn', sc, STR.back, h.onBack).id = 'btn-back';
 
     this.confirm = this.card(parent, 'confirm-screen', '');
@@ -69,6 +100,11 @@ export class Overlays {
   /** End run exists only on tiers ≥ 1 (the tutorial cannot be ended). */
   setEndRunVisible(on: boolean): void {
     if (this.endRunBtn.hidden === on) this.endRunBtn.hidden = !on;
+  }
+
+  /** Phase 4f: Settings opened from the main menu hides "Reset progress" (slots are deleted on the Play screen). */
+  setResetVisible(on: boolean): void {
+    if (this.resetBtn.hidden === on) this.resetBtn.hidden = !on;
   }
 
   private card(parent: HTMLElement, id: string, title: string): HTMLElement {

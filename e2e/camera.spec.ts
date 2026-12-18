@@ -13,7 +13,7 @@ for (const [w, h] of [
   test.describe(`${w}x${h}`, () => {
     test.use({ viewport: { width: w, height: h } });
     test('fresh start: whole picture for ~1 s, then dives in to 7 cells across S (criteria 3, 4)', async ({ page }) => {
-      await page.goto(`./?seed=1&nosave=1`);
+      await page.goto(`./?seed=1&nosave=1&menu=0`);
       // Sample from the very first frames, in the page.
       await page.waitForFunction(() => !!(window as unknown as { __game?: { layout: unknown } }).__game?.layout);
       const samples = await page.evaluate(async () => {

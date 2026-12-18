@@ -1,4 +1,5 @@
 import { formatNumber } from '../game/format';
+import { MENU_STR } from '../text/menu';
 import { STR } from '../text/strings';
 import { button, el, setText, show } from './dom';
 import { summaryModel, type PlayedRun } from './runText';
@@ -65,6 +66,8 @@ export class SummaryScreen {
   readonly root: HTMLElement;
   readonly upgradeBtn: HTMLButtonElement;
   readonly nextBtn: HTMLButtonElement;
+  /** Phase 4f "Menu" (only when an onMenu handler is given). */
+  readonly menuBtn: HTMLButtonElement | null = null;
   private readonly title: HTMLElement;
   private readonly mapLine: HTMLElement;
   private readonly fill: HTMLElement;
@@ -83,7 +86,7 @@ export class SummaryScreen {
   private lastShownBalance = NaN;
   private played: PlayedRun = { tier: 0, mapId: 'p0', pixelsTotal: 0, pixelsLeft: 0, endedByPlayer: false };
 
-  constructor(parent: HTMLElement, handlers: { onUpgrade(): void; onNext(): void }) {
+  constructor(parent: HTMLElement, handlers: { onUpgrade(): void; onNext(): void; onMenu?(): void }) {
     this.root = el('div', 'screen overlay summary-screen', parent);
     this.root.id = 'summary-screen';
     this.root.hidden = true;
@@ -117,6 +120,9 @@ export class SummaryScreen {
     this.dot.id = 'summary-upgrade-dot';
     this.nextBtn = button('menu-btn primary summary-btn', row, STR.nextTier, handlers.onNext);
     this.nextBtn.id = 'btn-summary-next';
+    // Phase 4f: back to the main menu (small, under the main buttons).
+    if (handlers.onMenu) this.menuBtn = button('text-btn summary-menu', card, MENU_STR.mainMenu, handlers.onMenu);
+    if (this.menuBtn) this.menuBtn.id = 'btn-summary-menu';
   }
 
   /**

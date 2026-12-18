@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGameParams } from './params';
 
-const NONE = { coins: null, bank: null, balls: null, tier: null, wear: true, nosave: false, bomb: false };
+const NONE = { coins: null, bank: null, balls: null, tier: null, wear: true, nosave: false, bomb: false, menu: true, slot: null };
 
 describe('parseGameParams', () => {
   it('returns nothing set for an empty query', () => {
@@ -17,7 +17,16 @@ describe('parseGameParams', () => {
       wear: false,
       nosave: true,
       bomb: false,
+      menu: true,
+      slot: null,
     });
+  });
+
+  it('reads menu=0 and slot=N (phase 4f)', () => {
+    expect(parseGameParams('?menu=0&slot=2')).toMatchObject({ menu: false, slot: 2 });
+    expect(parseGameParams('?slot=4').slot).toBeNull();
+    expect(parseGameParams('?slot=0').slot).toBeNull();
+    expect(parseGameParams('?menu=1').menu).toBe(true);
   });
 
   it('floors balls and tier, accepts big numbers and tier 0', () => {

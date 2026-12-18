@@ -401,3 +401,14 @@
   transform: translate(-50%, 0);
   opacity: 1;
 }
+
+/* Open buttons while no new skin can come out yet ("New skins coming soon"). */
+.skins-summary .menu-btn:disabled,
+.skins-overlay .menu-btn:disabled,
+.skins-overlay .text-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.skins-summary .menu-btn:disabled {
+  font-size: 14px;
+}

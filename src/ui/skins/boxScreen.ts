@@ -19,12 +19,14 @@ import type { SoundName } from '../sound';
 import { SkinPreview } from './preview';
 import { BURST_PARTICLES, oddsLine, pityLine, skinName } from './skinsModel';
 
-export type BoxState = 'closed' | 'ready' | 'building' | 'revealed';
+export type BoxState = 'closed' | 'ready' | 'building' | 'revealed' | 'saved';
 
 export interface BoxDeps {
   /** Opens one waiting box (applies and saves); null when none is waiting. */
   openBox(): BoxResult | null;
   boxesLeft(): number;
+  /** A waiting box may be opened now (false while no new skin can come out: content still landing). */
+  canOpen(): boolean;
   /** The equipped skin id of a class. */
   equippedOf(cls: SkinClassKey): string;
   equip(cls: SkinClassKey, id: string): void;
@@ -162,8 +164,24 @@ export class BoxScreen {
     }
   }
 
+  /** "Box saved for later": no new skin can come out yet, so the box stays waiting. OK closes. */
+  showSaved(onClose: () => void): void {
+    this.onClose = onClose;
+    this.root.hidden = false;
+    this.result = null;
+    setText(this.title, SKINS_STR.savedTitle);
+    setText(this.sub, SKINS_STR.savedSub);
+    setText(this.doneBtn, SKINS_STR.ok);
+    this.setState('saved');
+    this.loop();
+  }
+
   /** Opens the next waiting box and starts the build-up. */
   private start(): void {
+    if (!this.deps.canOpen()) {
+      this.updateOpen();
+      return;
+    }
     const r = this.deps.openBox();
     if (!r) {
       this.close();
@@ -192,25 +210,36 @@ export class BoxScreen {
     this.state = s;
     this.root.dataset.state = s;
     const revealed = s === 'revealed';
+    const saved = s === 'saved';
     const r = this.result;
+    if (!saved) setText(this.doneBtn, SKINS_STR.done);
     this.boxCanvas.hidden = revealed;
     this.previewCanvas.hidden = !revealed || !r || r.skinId === null;
     this.openBtn.hidden = s !== 'ready';
     this.equipBtn.hidden = !revealed || !r || r.skinId === null;
-    this.doneBtn.hidden = !revealed;
+    this.doneBtn.hidden = !revealed && !saved;
     this.name.hidden = !revealed;
     this.line.hidden = !revealed;
     this.flavour.hidden = !revealed;
-    this.odds.hidden = revealed;
-    this.pity.hidden = revealed || this.pity.textContent === '';
+    this.odds.hidden = revealed || saved;
+    this.pity.hidden = revealed || saved || this.pity.textContent === '';
     this.sub.hidden = revealed;
     const left = this.deps.boxesLeft();
     this.nextBtn.hidden = !revealed || left <= 0;
-    setText(this.nextBtn, SKINS_STR.openNext(left));
+    this.updateOpen();
     if (!revealed) {
       this.boxCanvas.style.filter = '';
       this.boxCanvas.style.transform = '';
     }
+  }
+
+  /** Open / Open next: disabled with "New skins coming soon" while no new skin can come out. */
+  private updateOpen(): void {
+    const ok = this.deps.canOpen();
+    this.openBtn.disabled = !ok;
+    setText(this.openBtn, ok ? SKINS_STR.open : SKINS_STR.comingSoon);
+    this.nextBtn.disabled = !ok;
+    setText(this.nextBtn, ok ? SKINS_STR.openNext(this.deps.boxesLeft()) : SKINS_STR.comingSoon);
   }
 
   private reveal(): void {

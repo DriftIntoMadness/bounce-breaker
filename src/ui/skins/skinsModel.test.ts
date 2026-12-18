@@ -8,8 +8,12 @@ import { saveToJson } from '../../game/save';
 import { SkinAccount } from '../../game/skinAccount';
 import { C_PIXELS } from '../../game/skinCounters';
 import { EXAMPLE_SKINS } from '../../skins/examples';
+import { makeSkinCatalog, type SkinCatalogEntry } from '../../game/skinState';
+import { BOX_SKINS_PER_CLASS, RARITIES } from '../../config/skins';
 import {
   applySkinParams,
+  boxOutcome,
+  canOpenBox,
   catalogEntries,
   CheckTimer,
   collectionGrid,
@@ -185,5 +189,49 @@ describe('text helpers', () => {
     expect(skinName('basic.moon-blink', undefined)).toBe('Moon Blink');
     expect(skinName('heavy.ach-titan', undefined)).toBe('Titan');
     expect(skinName('basic.x', 'Given')).toBe('Given');
+  });
+});
+
+describe('box guard (never waste a box while content is landing)', () => {
+  it('no Basic box skins in the catalogue: the tutorial box and rolled boxes wait', () => {
+    const acc = new SkinAccount(makeSkinCatalog([]), () => false, 1);
+    acc.grantTutorialBox();
+    expect(boxOutcome(acc)).toBe('wait');
+    expect(canOpenBox(acc)).toBe(false);
+    acc.skins.tutorialBoxPending = false;
+    expect(boxOutcome(acc)).toBe('wait');
+    expect(acc.boxes).toBe(1);
+  });
+
+  it('with the examples: a skin can come out until all 5 are owned, then it waits (Basic has fewer than 20)', () => {
+    const acc = account(true);
+    acc.grantTutorialBox();
+    expect(boxOutcome(acc)).toBe('skin');
+    expect(canOpenBox(acc)).toBe(true);
+    for (const id of exIds) acc.skins.owned.add(id);
+    expect(boxOutcome(acc)).toBe('wait');
+    expect(canOpenBox(acc)).toBe(false);
+  });
+
+  it('a skin of any unlocked class is enough; locked classes do not count', () => {
+    const entries: SkinCatalogEntry[] = [{ id: 'bouncy.a', cls: 'bouncy', rarity: 'common', source: 'box' }];
+    let bouncy = false;
+    const acc = new SkinAccount(makeSkinCatalog(entries), (c) => c === 'bouncy' && bouncy, 1);
+    acc.addBoxes(1);
+    expect(boxOutcome(acc)).toBe('wait');
+    bouncy = true;
+    expect(boxOutcome(acc)).toBe('skin');
+  });
+
+  it('everything owned with every unlocked class complete (20): skill points (D2.7) and the box opens', () => {
+    const entries: SkinCatalogEntry[] = [];
+    for (const r of RARITIES) for (let k = 0; k < BOX_SKINS_PER_CLASS[r]; k++) entries.push({ id: `basic.${r}-${k}`, cls: 'basic', rarity: r, source: 'box' });
+    const acc = new SkinAccount(makeSkinCatalog(entries), () => false, 1);
+    for (const e of entries) acc.skins.owned.add(e.id);
+    acc.addBoxes(1);
+    expect(boxOutcome(acc)).toBe('points');
+    expect(canOpenBox(acc)).toBe(true);
+    expect(acc.openBox(5)!.points).toBeGreaterThan(0);
+    expect(canOpenBox(acc)).toBe(false); // no box left
   });
 });

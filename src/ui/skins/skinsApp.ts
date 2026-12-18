@@ -25,6 +25,8 @@ import { CollectionScreen } from './collectionScreen';
 import type { SkinDef } from '../../skins/types';
 import {
   achievementName,
+  boxOutcome,
+  canOpenBox,
   applySkinParams,
   catalogEntries,
   CheckTimer,
@@ -109,6 +111,7 @@ export class SkinsApp {
     this.box = new BoxScreen(d.uiRoot, {
       openBox: () => this.openBox(),
       boxesLeft: () => this.account.boxes,
+      canOpen: () => canOpenBox(this.account),
       equippedOf: (c) => this.account.skins.equipped[c],
       equip: (c, id) => this.equip(c, id),
       play: (n, r) => d.play(n, r),
@@ -127,6 +130,7 @@ export class SkinsApp {
     });
     this.collection = new CollectionScreen(d.uiRoot, {
       account: acc,
+      canOpen: () => canOpenBox(this.account),
       examples,
       isUnlocked: (c) => c === 'basic' || meta.unlockedClasses.includes(c),
       equip: (c, id) => this.equip(c, id),
@@ -166,8 +170,9 @@ export class SkinsApp {
 
     setMenuHooks({
       openTutorialBox: (done) => {
-        if (this.account.boxes > 0) this.box.show(true, this.account.skins.tutorialBoxPending, done);
-        else done();
+        if (this.account.boxes <= 0) done();
+        else if (canOpenBox(this.account)) this.box.show(true, this.account.skins.tutorialBoxPending, done);
+        else this.box.showSaved(done);
       },
       openSkinCollection: (key: BallClassKey, onClose: () => void) => {
         const c = (SKIN_CLASSES as readonly string[]).includes(key) ? (key as SkinClassKey) : 'basic';
@@ -222,6 +227,12 @@ export class SkinsApp {
     const earned = Math.max(0, boxes - this.boxesAtStart);
     const offer = boxes > 0 && !this.laterPressed;
     this.panelBtns.hidden = !offer;
+    const ok = canOpenBox(acc);
+    const openBtn = this.panelBtns.firstElementChild as HTMLButtonElement | null;
+    if (openBtn) {
+      openBtn.disabled = !ok;
+      setText(openBtn, ok ? SKINS_STR.open : SKINS_STR.comingSoon);
+    }
     this.panelTitle.hidden = boxes <= 0;
     setText(this.panelTitle, earned > 0 ? (earned === 1 ? SKINS_STR.boxEarned : SKINS_STR.boxesEarned(earned)) : SKINS_STR.boxesWaiting(boxes));
     p.dataset.earned = String(earned);
@@ -265,6 +276,8 @@ export class SkinsApp {
 
   /** Opens one waiting box: applies it, adds full-collection points to the slot, saves. */
   openBox(): BoxResult | null {
+    // Never waste a box while content is landing (no new skin can come out yet).
+    if (!canOpenBox(this.account)) return null;
     const r = this.account.openBox(this.d.game.tier);
     if (!r) return null;
     if (r.points > 0) this.d.addPoints(r.points);
@@ -297,6 +310,10 @@ export class SkinsApp {
       },
       get boxesOpened(): number {
         return me().account.skins.boxesOpened;
+      },
+      /** What the next box would do: 'skin' | 'wait' | 'points'. */
+      get outcome(): string {
+        return boxOutcome(me().account);
       },
       get tutorialBoxPending(): boolean {
         return me().account.skins.tutorialBoxPending;

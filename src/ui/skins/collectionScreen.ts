@@ -22,6 +22,8 @@ import { achievementName, countText, collectionGrid, gridCount, skinName, totalC
 
 export interface CollectionDeps {
   account(): SkinAccount;
+  /** A waiting box may be opened now. */
+  canOpen(): boolean;
   /** The example skins are in the catalogue (debug). */
   readonly examples: boolean;
   /** Class unlocked in any save slot. */
@@ -162,7 +164,9 @@ export class CollectionScreen {
     setText(this.shards, SKINS_STR.shards(acc.shards, SHARDS_PER_BOX));
     const boxes = acc.boxes;
     this.openBtn.hidden = boxes <= 0;
-    setText(this.openBtn, SKINS_STR.openBox(boxes));
+    const ok = this.deps.canOpen();
+    this.openBtn.disabled = !ok;
+    setText(this.openBtn, ok ? SKINS_STR.openBox(boxes) : SKINS_STR.comingSoon);
     this.build(items, locked, acc);
   }
 

@@ -12,6 +12,11 @@ export const SKINS_STR = {
   boxesWaiting: (n: number): string => (n === 1 ? '1 box to open' : `${n} boxes to open`),
   open: 'Open',
   tapToOpen: 'Tap to open faster',
+  /** Open buttons while no new skin can come out yet (skins still being made). */
+  comingSoon: 'New skins coming soon',
+  savedTitle: 'Box saved!',
+  savedSub: 'Your box is saved for later: skins are coming soon.',
+  ok: 'OK',
   equip: 'Equip',
   equipped: 'Equipped',
   done: 'Done',

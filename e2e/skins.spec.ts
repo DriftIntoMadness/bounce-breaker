@@ -11,6 +11,8 @@ interface SkinsApi {
   boxes: number;
   shards: number;
   boxesOpened: number;
+  outcome: string;
+  tutorialBoxPending: boolean;
   owned: string[];
   equipped: Record<string, string>;
   drawn: string[];
@@ -251,4 +253,38 @@ test('FPS: 300 balls in the legendary example skin vs Default', async ({ page })
   await page.screenshot({ path: `${SHOTS}/skins-300-legendary.png` });
   // Relative to Default on the same machine (busy CI / parallel runs lower both).
   expect(leg.fps).toBeGreaterThan(Math.min(45, base.fps * 0.75));
+});
+
+test('no skins to give yet (no exskins): the tutorial box is saved for later, the summary Open is disabled', async ({ page }) => {
+  test.setTimeout(240_000);
+  await boot(page, '?seed=1&speed=16');
+  const t0 = Date.now();
+  while ((await skins(page)).box.state === 'closed') {
+    expect(Date.now() - t0).toBeLessThan(100_000);
+    if ((await game(page)).screen === 'game') await page.locator('#btn-summon').click({ force: true }).catch(() => {});
+    await page.waitForTimeout(250);
+  }
+  let s = await skins(page);
+  expect(s.box.state).toBe('saved');
+  expect(s.outcome).toBe('wait');
+  await expect(page.locator('#box-title')).toHaveText('Box saved!');
+  await expect(page.locator('#box-open')).toBeHidden();
+  await page.screenshot({ path: `${SHOTS}/skins-box-saved.png` });
+  await page.locator('#box-done').click();
+  await screenIs(page, 'menu');
+  s = await skins(page);
+  expect(s.boxes).toBe(1);
+  expect(s.boxesOpened).toBe(0);
+  expect(s.tutorialBoxPending).toBe(true);
+
+  // A Tier 3 clear: the box is earned but cannot be opened yet.
+  await open(page, '?seed=1&nosave=1&tier=3&balls=300&wear=0&speed=16');
+  await until(page, 'g.runState === "summary"', 110_000);
+  await expect(page.locator('#summary-box-title')).toHaveText('Box earned!');
+  await expect(page.locator('#summary-box-open')).toBeDisabled();
+  await expect(page.locator('#summary-box-open')).toHaveText('New skins coming soon');
+  s = await skins(page);
+  expect(s.boxes).toBe(1);
+  expect(s.boxesOpened).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/skins-summary-coming-soon.png` });
 });

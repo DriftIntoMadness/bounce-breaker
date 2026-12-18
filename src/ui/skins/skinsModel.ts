@@ -6,12 +6,14 @@
  */
 import {
   ACHIEVEMENT_CHECK_INTERVAL_S,
+  BOX_SKINS_PER_CLASS,
   ACHIEVEMENTS,
   BOX_ODDS,
   BOX_PITY,
   DEFAULT_SKIN_ID,
   RARITIES,
   SKIN_CLASSES,
+  TUTORIAL_BOX_CLASS,
   type Rarity,
   type SkinClassKey,
 } from '../../config/skins';
@@ -181,6 +183,44 @@ export class ToastQueue {
     this.count--;
     return k;
   }
+}
+
+// ------------------------------------------------------------------ box guard
+
+/** Box skins per class once a class's content is finished (20). */
+const FULL_CLASS = RARITIES.reduce((n, r) => n + BOX_SKINS_PER_CLASS[r], 0);
+
+/**
+ * What opening the next box would do (lead, 2026-12-18: never waste a box while content is landing):
+ * - 'skin': some unlocked class (the tutorial box: Basic only) has a not-owned box skin;
+ * - 'wait': none has, and some unlocked class has fewer than 20 box skins in the catalogue (content not
+ *   finished): the box stays waiting ("New skins coming soon");
+ * - 'points': everything owned with every unlocked class complete: D2.7 skill points.
+ */
+export type BoxOutcome = 'skin' | 'wait' | 'points';
+
+export function boxOutcome(acc: SkinAccount): BoxOutcome {
+  const cat = acc.catalog;
+  const classes: readonly SkinClassKey[] = acc.skins.tutorialBoxPending
+    ? [TUTORIAL_BOX_CLASS]
+    : SKIN_CLASSES.filter((c) => c === 'basic' || acc.isUnlocked(c));
+  let incomplete = false;
+  for (const c of classes) {
+    let total = 0;
+    for (const r of RARITIES) {
+      for (const id of cat.boxSkins(c, r)) {
+        total++;
+        if (!acc.skins.owned.has(id)) return 'skin';
+      }
+    }
+    if (total < FULL_CLASS) incomplete = true;
+  }
+  return incomplete ? 'wait' : 'points';
+}
+
+/** True when a waiting box may be opened now. */
+export function canOpenBox(acc: SkinAccount): boolean {
+  return acc.boxes > 0 && boxOutcome(acc) !== 'wait';
 }
 
 // ------------------------------------------------------------------ in-game skins

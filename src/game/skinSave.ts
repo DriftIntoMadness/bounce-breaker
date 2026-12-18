@@ -23,6 +23,9 @@ import { freshSkinState, type SkinCatalog } from './skinState';
 /** Version of the skins section. Bump + add a migration when the shape changes. */
 export const SKIN_SAVE_VERSION = 1;
 
+/** Waiting boxes kept on load (D5: a corrupt or edited save can't hand out endless boxes). */
+export const MAX_SAVED_BOXES = 999;
+
 /**
  * Where the section lives. Real one (one line): `{ load: () => meta.getSection('skins'), save: (o) => meta.setSection('skins', o) }`.
  * load() returns null / undefined when nothing is stored yet.
@@ -141,7 +144,7 @@ function pityMax(rarity: string): number {
 
 /**
  * Loads a stored section into `acc` with D5's rules (unknown ids dropped against the catalogue,
- * bad numbers → 0, pity and shards clamped, bad equipped → 'default'). Returns false (acc untouched)
+ * bad numbers → 0, pity, shards and boxes clamped, bad equipped → 'default'). Returns false (acc untouched)
  * when `raw` is missing or not a skins section: the caller then migrates (initFromOldSaves).
  */
 export function applySkinSave(acc: SkinAccount, raw: unknown, catalog: SkinCatalog = acc.catalog): boolean {
@@ -155,7 +158,7 @@ export function applySkinSave(acc: SkinAccount, raw: unknown, catalog: SkinCatal
   const ac = isObj(o.achievements) ? o.achievements : {};
 
   const s = freshSkinState(typeof sk.boxSeed === 'number' && Number.isFinite(sk.boxSeed) ? sk.boxSeed >>> 0 : 0);
-  s.boxes = num(sk.boxes);
+  s.boxes = clamp(num(sk.boxes), MAX_SAVED_BOXES);
   s.shards = clamp(num(sk.shards), SHARDS_PER_BOX - 1);
   s.tutorialBoxGiven = sk.tutorialBoxGiven === true;
   s.tutorialBoxPending = s.tutorialBoxGiven && sk.tutorialBoxPending === true;

@@ -13,6 +13,8 @@ import type { TapMessages } from './tapMessages';
 export interface HudHandlers {
   onPause(): void;
   onZoom(): void;
+  /** Phase 4c: the "%" button beside Summon (opens the odds panel). */
+  onOdds(): void;
 }
 
 /** What the HUD reads from the game: the phase 2c run API plus existing Game members. */
@@ -79,7 +81,7 @@ export function priceState(price: number | null, coins: number): PriceState {
 
 /**
  * HTML HUD over the canvas during a run: top bar (coins, progress with the ×3/×5 auto speed badge with the
- * 90% marker, pause), bottom bar (Summon, Bomb), the hint
+ * 90% marker, pause), bottom bar (Summon, the odds "%" button, Bomb), the hint
  * above Summon, and the win / fail banner. The Bomb is a recharge indicator (it fires by itself, phase 3). Positioned from the computed layout; updated every frame but only
  * touches the DOM when a shown value changes.
  */
@@ -99,6 +101,8 @@ export class Hud {
   /** Summon and Bomb buttons (the app attaches pointer handlers). */
   readonly summon: HTMLButtonElement;
   private readonly summonPrice: HTMLElement;
+  /** Phase 4c: "%" button that opens the odds panel. */
+  readonly odds: HTMLButtonElement;
   /** Bomb recharge indicator (not tappable since phase 3: the bomb fires by itself). */
   readonly bomb: HTMLElement;
   private readonly bombSub: HTMLElement;
@@ -181,6 +185,10 @@ export class Hud {
     this.summonPrice = el('span', 'summon-price', sub);
     this.summonPrice.id = 'summon-price';
 
+    this.odds = button('odds-btn', root, STR.oddsButton, handlers.onOdds);
+    this.odds.id = 'btn-odds';
+    this.odds.setAttribute('aria-label', STR.oddsLabel);
+
     this.bomb = el('div', 'bomb-btn bomb-gauge', root);
     this.bomb.id = 'btn-bomb';
     this.bomb.setAttribute('role', 'status');
@@ -231,6 +239,7 @@ export class Hud {
     place(this.progress, l.progress);
     place(this.pause, l.buttons.pause);
     place(this.summon, l.buttons.summon);
+    place(this.odds, l.buttons.odds);
     if (l.buttons.bomb) place(this.bomb, l.buttons.bomb);
     place(this.zoom, l.buttons.zoom);
     place(this.hint, l.hint);

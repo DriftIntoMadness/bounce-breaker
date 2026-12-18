@@ -82,7 +82,7 @@ describe('nodeEffect (spec phase 2c panel lines)', () => {
     expect(nodeEffect(view({ speed: lv }), 'speed')).toBe(`Speed +${Math.round(SPEED_PER_LEVEL * lv * 100)}%`);
     expect(nodeEffect(view({ extraBall: maxOf('extraBall') }), 'extraBall')).toMatch(/^Free balls \d+$/);
     expect(nodeEffect(view({ toughness: maxOf('toughness') }), 'toughness')).toMatch(/^Ball HP \d+$/);
-    expect(nodeEffect(view({ power: 5, heavyUnlock: 1 }), 'heavyUnlock')).toBe('Heavy balls unlocked');
+    expect(nodeEffect(view({ power: 5, heavyUnlock: 1 }), 'heavyUnlock')).toBe('Heavy in Summon (Legendary)');
     expect(nodeEffect(view({}), 'root').length).toBeGreaterThan(0);
   });
 
@@ -95,9 +95,11 @@ describe('nodeEffect phase 4 (classes and crit, values from the game formulas)',
   it('Crit Chance / Crit Damage now → next; class unlocks describe the class', () => {
     expect(nodeEffect(view({}), 'critChance')).toMatch(/^Crit chance 0% → [\d.]+%$/);
     expect(nodeEffect(view({ critChance: 1 }), 'critDamage')).toMatch(/^Crit damage ×[\d.]+ → ×[\d.]+$/);
-    expect(nodeEffect(view({}), 'explosiveUnlock')).toMatch(/^Unlocks Explosive balls/);
-    expect(nodeEffect(view({}), 'burningUnlock')).toMatch(/burns \d+ times$/);
-    expect(nodeEffect(view({ midasUnlock: 1 }), 'midasUnlock')).toBe('Midas balls unlocked');
+    expect(nodeEffect(view({}), 'explosiveUnlock')).toBe('Adds Explosive to Summon (Epic, 2%): every hit splashes the pixels around it');
+    expect(nodeEffect(view({}), 'burningUnlock')).toMatch(/^Adds Burning to Summon \(Uncommon, 8%\): .*burns \d+ times$/);
+    expect(nodeEffect(view({}), 'heavyUnlock')).toMatch(/^Adds Heavy to Summon \(Legendary, 1%\): [\d.]+× damage, plows through$/);
+    expect(nodeEffect(view({}), 'splitterUnlock')).toMatch(/^Adds Splitter to Summon \(Rare, 4%\): /);
+    expect(nodeEffect(view({ midasUnlock: 1 }), 'midasUnlock')).toBe('Midas in Summon (Rare)');
   });
   it('upgrade lines grow from now to next and show one value at max', () => {
     for (const id of ['explosivePower', 'bouncySpeed', 'burnDamage', 'miniLifespan', 'drillDepth', 'seekerTurn', 'midasTouch', 'midasDamage'] as const) {
@@ -105,6 +107,14 @@ describe('nodeEffect phase 4 (classes and crit, values from the game formulas)',
       expect(nodeEffect(view({ [id]: maxOf(id) }), id), id).not.toContain('→');
     }
     expect(nodeEffect(view({}), 'splitRate')).toMatch(/^Mini ball every \d+ breaks → \d+ breaks$/);
+  });
+});
+
+describe('Chance nodes (phase 4c)', () => {
+  it('show the class chance now → next, one value at max', () => {
+    expect(nodeEffect(view({ bouncyUnlock: 1 }), 'bouncyChance')).toBe('Bouncy chance 8% → 9%');
+    expect(nodeEffect(view({ heavyUnlock: 1 }), 'heavyChance')).toBe('Heavy chance 1% → 1.5%');
+    expect(nodeEffect(view({ bouncyUnlock: 1, bouncyChance: maxOf('bouncyChance') }), 'bouncyChance')).toBe('Bouncy chance 15%');
   });
 });
 

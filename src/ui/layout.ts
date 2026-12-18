@@ -23,9 +23,9 @@ export interface Insets {
 
 export interface GameButtons {
   pause: Rect;
-  chipBasic: Rect;
-  chipHeavy: Rect | null;
   summon: Rect;
+  /** Phase 4c: small "%" button right of Summon that opens the odds panel. */
+  odds: Rect;
   /** null until the Bomb is unlocked. */
   bomb: Rect | null;
   /** Rect of the zoom button ("Show all" / "Follow") in the tool row; the HUD hides it when not needed. */
@@ -54,26 +54,21 @@ export interface GameLayout {
   coins: Rect;
   progress: Rect;
   buttons: GameButtons;
-  /**
-   * "Need <price>" / "Max balls" text, centred over Summon, bottom edge 8 px
-   * above the bottom bar (directly above Summon would cover the chip row).
-   */
+  /** "Need <price>" / "Max balls" text, centred over Summon, bottom edge 8 px above the bottom bar. */
   messageRect: Rect;
   /** "Ready in Ns" text above the Bomb button (null until unlocked). */
   bombMessageRect: Rect | null;
-  /** First-launch hint "Tap Summon!", centred over Summon just above the bottom bar (never over a chip). */
+  /** First-launch hint "Tap Summon!", centred over Summon just above the bottom bar. */
   hint: Rect;
 }
 
 export const TOP_BAR_H = 56;
-/** Row A (ball chips; the tree opens from the run summary since phase 2c) 56, gap 8, row B (Summon/Bomb) 64, margin 8. */
-export const BOTTOM_BAR_H = 136;
-export const ROW_A_H = 56;
+/** Margin 8, one row (Summon, odds "%", Bomb) 64, margin 8 (phase 4c: the class picker row is gone). */
 export const ROW_B_H = 64;
+export const BOTTOM_BAR_H = ROW_B_H + 16;
 export const PAUSE_SIZE = 44;
-export const CHIP_MIN_W = 120;
-export const CHIP_MAX_W = 140;
-export const CHIP_H = 56;
+/** The odds "%" button right of Summon (square, centred in the row). */
+export const ODDS_SIZE = 48;
 /** Share of row B the Bomb button takes once unlocked. */
 export const BOMB_SHARE = 0.35;
 export const ZOOM_BUTTON_W = 96;
@@ -90,8 +85,6 @@ export interface LayoutInput {
   /** Device px per CSS px. */
   dpr: number;
   insets: Insets;
-  /** Heavy chip shown (Heavy class unlocked). */
-  heavyChip: boolean;
   /** Bomb button shown (Bomb unlocked). */
   bombButton: boolean;
 }
@@ -123,25 +116,15 @@ export function computeLayout(inp: LayoutInput): GameLayout {
   const progX = coins.x + coins.w + 8;
   const progress = rect(progX, topBar.y + 8, Math.max(0, pause.x - 12 - progX), TOP_BAR_H - 16);
 
-  // Row A: ball chips from the left (no tree button during runs, phase 2c).
-  const rowAY = bottomBar.y;
-  const chipCount = inp.heavyChip ? 2 : 1;
-  const chipSpace = bottomBar.w - 2 * BAR_PAD - BAR_PAD * (chipCount - 1);
-  const chipW = Math.floor(Math.min(CHIP_MAX_W, Math.max(CHIP_MIN_W, chipSpace / chipCount)));
-  const chipBasic = rect(bottomBar.x + BAR_PAD, rowAY, chipW, CHIP_H);
-  const chipHeavy = inp.heavyChip ? rect(chipBasic.x + chipW + BAR_PAD, rowAY, chipW, CHIP_H) : null;
-
-  // Row B: Summon (full width, or left part next to the Bomb).
-  const rowBY = rowAY + ROW_A_H + BAR_PAD;
+  // The row: Summon, the odds "%" button, then the Bomb once unlocked (right 35%).
+  const rowBY = bottomBar.y + BAR_PAD;
   const rowX = bottomBar.x + BAR_PAD;
   const rowW = Math.max(0, bottomBar.w - 2 * BAR_PAD);
-  let summon = rect(rowX, rowBY, rowW, ROW_B_H);
-  let bomb: Rect | null = null;
-  if (inp.bombButton) {
-    const bombW = Math.floor(rowW * BOMB_SHARE);
-    summon = rect(rowX, rowBY, rowW - bombW - BAR_PAD, ROW_B_H);
-    bomb = rect(rowX + rowW - bombW, rowBY, bombW, ROW_B_H);
-  }
+  const bombW = inp.bombButton ? Math.floor(rowW * BOMB_SHARE) : 0;
+  const bomb: Rect | null = inp.bombButton ? rect(rowX + rowW - bombW, rowBY, bombW, ROW_B_H) : null;
+  const summonW = Math.max(0, rowW - (bomb ? bombW + BAR_PAD : 0) - ODDS_SIZE - BAR_PAD);
+  const summon = rect(rowX, rowBY, summonW, ROW_B_H);
+  const odds = rect(rowX + summonW + BAR_PAD, rowBY + (ROW_B_H - ODDS_SIZE) / 2, ODDS_SIZE, ODDS_SIZE);
 
   const toolH = Math.min(TOOL_ROW_H, playArea.h);
   const toolRow = rect(playArea.x, playArea.y, playArea.w, toolH);
@@ -161,7 +144,7 @@ export function computeLayout(inp: LayoutInput): GameLayout {
     view,
     coins,
     progress,
-    buttons: { pause, chipBasic, chipHeavy, summon, bomb, zoom, testCoins },
+    buttons: { pause, summon, odds, bomb, zoom, testCoins },
     messageRect: above(summon, bottomBar.y, MESSAGE_H),
     bombMessageRect: bomb ? above(bomb, bottomBar.y, MESSAGE_H) : null,
     hint: above(summon, bottomBar.y, 40),

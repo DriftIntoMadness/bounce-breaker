@@ -199,7 +199,7 @@ button {
   border: 2px solid var(--btn-line);
 }
 .icon-btn:active,
-.chip:active,
+.odds-btn:active,
 .menu-btn:active,
 .node:active {
   filter: brightness(1.25);
@@ -222,77 +222,6 @@ button {
   border-radius: 50%;
   background: var(--coin);
   border: 2px solid var(--bar);
-}
-
-.chip {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  grid-template-rows: 1fr 1fr;
-  align-items: center;
-  column-gap: 8px;
-  padding: 4px 12px;
-  border-radius: 12px;
-  background: var(--btn);
-  border: 3px solid var(--btn-line);
-  text-align: left;
-}
-.chip.selected {
-  border-color: var(--accent);
-  background: #3a2e58;
-}
-.chip-dot {
-  grid-row: 1 / span 2;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-.chip-dot.basic {
-  background: #ffffff;
-}
-.chip-dot.heavy {
-  width: 22px;
-  height: 22px;
-  background: #5a5f6e;
-  border: 2px solid #c9cfdb;
-}
-.chip-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--muted);
-}
-.chip-count {
-  font-size: 18px;
-  font-weight: 800;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.chip-price {
-  grid-column: 2 / span 2;
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--coin);
-  white-space: nowrap;
-}
-/* Bright when FREE or affordable; dimmed when unaffordable or MAX. */
-.chip-price[data-state='unaffordable'],
-.chip-price[data-state='max'] {
-  color: var(--muted);
-}
-.chip-new {
-  position: absolute;
-  top: -10px;
-  right: -6px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.5px;
-  background: var(--danger);
-  color: #ffffff;
-}
-.chip {
-  position: absolute;
 }
 
 .hint {
@@ -380,9 +309,19 @@ button {
   background: #ffffff;
   border: 2px solid #2a1a05;
 }
-.summon-dot.heavy {
-  background: #5a5f6e;
-  border-color: #c9cfdb;
+/* Phase 4c: the "%" button beside Summon opens the odds panel. */
+.odds-btn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--btn);
+  border: 2px solid var(--btn-line);
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--accent);
 }
 .bomb-btn {
   background: #ff8a2a;
@@ -1155,35 +1094,6 @@ button {
   font-weight: 800;
 }
 
-/* Phase 4: class picker above Summon: one chip per unlocked ball class, scrolled sideways. */
-.class-picker {
-  position: absolute;
-  box-sizing: border-box;
-  display: flex;
-  gap: 8px;
-  padding-top: 10px; /* NEW_BADGE_ROOM in hud.ts: the "NEW" badge pokes above its chip */
-  overflow-x: auto;
-  overflow-y: hidden;
-  touch-action: pan-x;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-  pointer-events: auto;
-}
-.class-picker::-webkit-scrollbar {
-  display: none;
-}
-.class-picker .chip {
-  position: relative;
-  flex: none;
-  box-sizing: border-box;
-}
-.class-picker .chip-new {
-  top: -9px;
-  right: 4px;
-}
-.chip-dot {
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25);
-}
 /* "from Power": the branch grows from a node of another branch (phase 4 polish). */
 .tree-section-from {
   margin-top: -6px;
@@ -1197,16 +1107,76 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The class picker hints that it scrolls: a fade at the edge that has more chips behind it. */
-.class-picker.fade-right {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+
+/* ------------------------------------------------------------ odds panel (phase 4c) */
+
+.odds-card {
+  gap: 10px;
+  padding: 20px 16px;
+  max-height: calc(100% - 32px);
 }
-.class-picker.fade-left {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+.odds-sub {
+  margin: -8px 0 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
 }
-.class-picker.fade-left.fade-right {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+.odds-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+.odds-row {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--btn);
+  border: 2px solid var(--btn-line);
+}
+.odds-dot {
+  grid-row: 1 / span 2;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid rgba(0, 0, 0, 0.35);
+}
+.odds-name {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.odds-rarity {
+  grid-column: 2;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.3px;
+}
+.odds-chance {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.odds-row.locked {
+  opacity: 0.55;
+  border-style: dashed;
+}
+.odds-row.locked .odds-chance {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+  max-width: 110px;
+  white-space: normal;
+  line-height: 1.15;
 }

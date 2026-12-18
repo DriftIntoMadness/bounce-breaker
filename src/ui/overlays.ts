@@ -1,8 +1,8 @@
 import { STR } from '../text/strings';
 import { button, el } from './dom';
 
-/** UI screens. 'summary' and 'tree' are between runs; the rest are over a run. */
-export type Screen = 'game' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'summary' | 'tree';
+/** UI screens. 'summary' and 'tree' are between runs; the rest are over a run ('odds': the Summon odds panel, phase 4c). */
+export type Screen = 'game' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'odds' | 'summary' | 'tree';
 
 export interface OverlayHandlers {
   onResume(): void;

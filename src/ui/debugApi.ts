@@ -1,4 +1,7 @@
-import { TREE_NODES, type TreeNodeId } from '../config/balance';
+import { RARITIES, type Rarity, TREE_NODES, type TreeNodeId } from '../config/balance';
+import { STR } from '../text/strings';
+import { RANK_COLORS, type SpawnReveal } from './fx/spawnReveal';
+import type { OddsPanel, OddsRow } from './oddsPanel';
 import { CLASS_COUNT } from '../game/economy';
 import type { BallSnapshot, BombState, Game } from '../game/game';
 import type { Camera, CameraMode } from './camera';
@@ -41,9 +44,9 @@ export interface DebugLayout {
     pause: Rect;
     /** No tree button during runs since phase 2c (the tree opens from the summary). */
     tree: Rect | null;
-    chipBasic: Rect;
-    chipHeavy: Rect | null;
     summon: Rect;
+    /** Phase 4c: the "%" button beside Summon. */
+    odds: Rect;
     bomb: Rect | null;
     zoom: Rect | null;
     /** TEMPORARY "+100T (test)" button (in the tool row). */
@@ -188,6 +191,24 @@ export interface DebugApi {
   /** Bomb indicator flashes (one per automatic launch). */
   bombFlashes: number;
   // phase 3 UI – end
+  // phase 4c UI (screens engineer) – begin
+  /** Spawn reveal: rarity of the last summoned ball ('' none yet), the label on screen ('' none) and its colour, counts. */
+  reveal: {
+    last: Rarity | '';
+    label: string;
+    labelRarity: Rarity | '';
+    labelColor: string;
+    counts: Record<Rarity, number>;
+    labels: number;
+    rings: number;
+    ringsSkipped: number;
+    kicks: number;
+  };
+  /** Odds panel: open, and the rows it showed when it last opened. */
+  odds: { open: boolean; rows: OddsRow[] };
+  /** Skill tree node press: a press / a hold (2 s buy max) in progress. */
+  treePress: { pressing: boolean; holding: boolean };
+  // phase 4c UI – end
   // fx (effects engineer) – begin
   /** Effect counters (particles, breaks/hits seen, shake, cracks); the renderer updates this object in place. */
   fx: FxStats;
@@ -298,13 +319,26 @@ export function createDebugApi(game: DebugGame, seed: number, sound: SoundEngine
     layout: null,
     // phase 3 UI (screens engineer) – begin
     combo: { count: 0, best: 0, milestones: 0, lastPop: 0 },
-    haptics: { supported: false, enabled: true, fired: { bomb: 0, ballBreak: 0, combo: 0, clear: 0 } },
+    haptics: { supported: false, enabled: true, fired: { bomb: 0, ballBreak: 0, combo: 0, clear: 0, legendary: 0 } },
     settings: { sound: true, shake: true, haptics: true },
     coinBumps: 0,
     skillPoints: 0,
     pointsEarned: 0,
     bombFlashes: 0,
     // phase 3 UI – end
+    reveal: {
+      last: '',
+      label: '',
+      labelRarity: '',
+      labelColor: '',
+      counts: { common: 0, uncommon: 0, rare: 0, epic: 0, legendary: 0 },
+      labels: 0,
+      rings: 0,
+      ringsSkipped: 0,
+      kicks: 0,
+    },
+    odds: { open: false, rows: [] },
+    treePress: { pressing: false, holding: false },
     // fx (effects engineer) – begin
     fx: fxStats,
     fxAddBalls: (cls, n) => {
@@ -496,9 +530,33 @@ export function syncPhase3Ui(api: DebugApi, game: DebugGame, combo: ComboTracker
   h.fired.ballBreak = haptics.fired.ballBreak;
   h.fired.combo = haptics.fired.combo;
   h.fired.clear = haptics.fired.clear;
+  h.fired.legendary = haptics.fired.legendary;
   const st = game.settings;
   api.settings.sound = st.sound;
   api.settings.shake = st.shake;
   api.settings.haptics = st.haptics;
 }
 // phase 3 UI – end
+
+// phase 4c UI (screens engineer) – begin
+const REVEAL_LABEL_TEXT: readonly string[] = ['', '', STR.revealLabels.rare, STR.revealLabels.epic, STR.revealLabels.legendary];
+
+/** Copies the spawn reveal, odds panel and tree press state into the API (no allocations). */
+export function syncPhase4cUi(api: DebugApi, reveal: SpawnReveal, odds: OddsPanel, tree: { readonly pressing: boolean; readonly holding: boolean }): void {
+  const r = api.reveal;
+  r.last = reveal.lastRank >= 0 ? RARITIES[reveal.lastRank]! : '';
+  const lr = reveal.labelRank;
+  r.label = lr >= 0 ? REVEAL_LABEL_TEXT[lr]! : '';
+  r.labelRarity = lr >= 0 ? RARITIES[lr]! : '';
+  r.labelColor = lr >= 0 ? RANK_COLORS[lr]! : '';
+  for (let k = 0; k < RARITIES.length; k++) r.counts[RARITIES[k]!] = reveal.counts[k]!;
+  r.labels = reveal.labels;
+  r.rings = reveal.rings;
+  r.ringsSkipped = reveal.ringsSkipped;
+  r.kicks = reveal.kicks;
+  api.odds.open = odds.isOpen;
+  api.odds.rows = odds.shown;
+  api.treePress.pressing = tree.pressing;
+  api.treePress.holding = tree.holding;
+}
+// phase 4c UI – end

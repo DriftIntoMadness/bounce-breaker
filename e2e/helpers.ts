@@ -21,7 +21,7 @@ export interface Ball {
   nudges: number;
 }
 
-export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak' | 'combo';
+export type SoundName = 'hit' | 'break' | 'summon' | 'bomb' | 'explosion' | 'purchase' | 'clear' | 'click' | 'denied' | 'ballBreak' | 'combo' | 'reveal';
 
 export type NodeId =
   | 'power'
@@ -37,6 +37,8 @@ export type NodeId =
   | 'blastRadius'
   | 'recharge';
 
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
 export type RunState = 'playing' | 'won-banner' | 'fail-banner' | 'summary' | 'tree';
 
 /** The parts of `window.__game` the tests read (phase 2, 2b and 2c specs). */
@@ -48,7 +50,7 @@ export interface GameApi {
   gameTime: number;
   steps: number;
   paused: boolean;
-  screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'summary';
+  screen: 'game' | 'tree' | 'pause' | 'settings' | 'confirm-reset' | 'confirm-end' | 'odds' | 'summary';
   runState: RunState;
   /** This run's coins (phase 3b). */
   coins: number;
@@ -140,7 +142,21 @@ export interface GameApi {
   };
   /** Phase 3 UI: combo chain, haptics, settings. */
   combo: { count: number; best: number; milestones: number; lastPop: number };
-  haptics: { supported: boolean; enabled: boolean; fired: { bomb: number; ballBreak: number; combo: number; clear: number } };
+  haptics: { supported: boolean; enabled: boolean; fired: { bomb: number; ballBreak: number; combo: number; clear: number; legendary: number } };
+  /** Phase 4c spawn reveal, odds panel and tree press state. */
+  reveal: {
+    last: Rarity | '';
+    label: string;
+    labelRarity: Rarity | '';
+    labelColor: string;
+    counts: Record<Rarity, number>;
+    labels: number;
+    rings: number;
+    ringsSkipped: number;
+    kicks: number;
+  };
+  odds: { open: boolean; rows: { key: string; name: string; rarity: Rarity; rarityName: string; color: string; unlocked: boolean; chance: string; frac: number }[] };
+  treePress: { pressing: boolean; holding: boolean };
   settings: { sound: boolean; shake: boolean; haptics: boolean };
   coinBumps: number;
   bombFlashes: number;
@@ -157,9 +173,9 @@ export interface GameApi {
     buttons: {
       pause: Rect;
       tree: Rect | null;
-      chipBasic: Rect;
-      chipHeavy: Rect | null;
       summon: Rect;
+      /** Phase 4c: the "%" odds button beside Summon. */
+      odds: Rect;
       bomb: Rect | null;
       zoom: Rect | null;
       testCoins: Rect | null;

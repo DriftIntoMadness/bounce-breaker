@@ -44,7 +44,7 @@ test('loads full-screen on a phone in the fresh first-launch state (criteria 1, 
   expect(g.summonPrice).toBe(0);
   expect(g.spawnChance[0]).toBe(1); // phase 4c: only Basic can spawn on a fresh save
   expect(g.screen).toBe('game');
-  expect(g.layout.buttons.chipHeavy).toBeNull();
+  expect(g.layout.buttons.odds).not.toBeNull(); // phase 4c: the "%" odds button beside Summon
   expect(g.layout.buttons.bomb).toBeNull();
   await expect(page.locator('#class-picker')).toHaveCount(0); // phase 4c: no class picker
   await expect(page.locator('#btn-summon')).toContainText('Summon');
@@ -188,10 +188,9 @@ test('taps on the play area, bars and buttons never buy (criterion 9)', async ({
   await tap(page, mid(b.pause).x, mid(b.pause).y);
   await expect(page.locator('#pause-screen')).toBeVisible();
   await page.locator('#btn-resume').tap();
-  await tap(page, mid(b.chipBasic).x, mid(b.chipBasic).y);
-  // Empty parts of both bars (row A right of the chip: no tree button during runs).
+  // Empty part of the top bar. (Phase 4c: the bottom bar is one button row with 8 px margins; the browser's
+  // touch adjustment rightly snaps a tap there onto the nearest button, so it has no empty part to test.)
   await tap(page, l.topBar.x + l.topBar.w * 0.55, l.topBar.y + 4);
-  await tap(page, (b.chipBasic.x + b.chipBasic.w + l.bottomBar.x + l.bottomBar.w) / 2, l.bottomBar.y + 20);
   await frames(page, 2);
   const g = await game(page);
   expect(g.balls).toBe(0);

@@ -1,11 +1,12 @@
 /**
  * Vibration on big moments only (phase 3, owner's call): bomb explosion,
- * a ball wearing out (rate-limited), combo milestones and a picture clear.
+ * a ball wearing out (rate-limited), combo milestones, a picture clear and
+ * (phase 4c) a legendary ball spawning.
  * Never per pixel. Uses `navigator.vibrate` when the browser has it
  * (feature-checked; iOS Safari has none, then this does nothing).
  */
 
-export type HapticKind = 'bomb' | 'ballBreak' | 'combo' | 'clear';
+export type HapticKind = 'bomb' | 'ballBreak' | 'combo' | 'clear' | 'legendary';
 
 /** Patterns in ms (vibrate, pause, vibrate, …). Constant arrays: no allocation per call. */
 export const HAPTIC_PATTERNS: Readonly<Record<HapticKind, number | readonly number[]>> = {
@@ -13,10 +14,11 @@ export const HAPTIC_PATTERNS: Readonly<Record<HapticKind, number | readonly numb
   ballBreak: 15,
   combo: 25,
   clear: [60, 50, 60, 50, 120],
+  legendary: [30, 40, 30, 40, 90],
 };
 
 /** Minimum gap between two vibrations of one kind (ms); a ball break buzzes at most ~3× per second. */
-export const HAPTIC_GAP_MS: Readonly<Record<HapticKind, number>> = { bomb: 120, ballBreak: 350, combo: 200, clear: 0 };
+export const HAPTIC_GAP_MS: Readonly<Record<HapticKind, number>> = { bomb: 120, ballBreak: 350, combo: 200, clear: 0, legendary: 400 };
 
 type VibrateFn = (pattern: number | number[]) => boolean;
 
@@ -36,8 +38,8 @@ export class Haptics {
    */
   armed = false;
   /** Vibrations actually requested, per kind (tests, debug API). */
-  readonly fired: Record<HapticKind, number> = { bomb: 0, ballBreak: 0, combo: 0, clear: 0 };
-  private readonly lastMs: Record<HapticKind, number> = { bomb: -1e9, ballBreak: -1e9, combo: -1e9, clear: -1e9 };
+  readonly fired: Record<HapticKind, number> = { bomb: 0, ballBreak: 0, combo: 0, clear: 0, legendary: 0 };
+  private readonly lastMs: Record<HapticKind, number> = { bomb: -1e9, ballBreak: -1e9, combo: -1e9, clear: -1e9, legendary: -1e9 };
 
   constructor(private readonly vibrate: VibrateFn | null) {}
 

@@ -82,7 +82,6 @@ test('settings: Reset progress → Cancel changes nothing, Delete returns to the
   expect(g.progress).toBe(0);
   expect(g.summonPrice).toBe(0);
   expect(g.spawnChance[0]).toBe(1);
-  expect(g.layout.buttons.chipHeavy).toBeNull();
   for (const [id, lv] of Object.entries(g.tree)) expect(lv, id).toBe(0);
   await expect(page.locator('#progress-text')).toHaveText('0% · Tutorial');
   expect(g.saves).toBeGreaterThan(saves);

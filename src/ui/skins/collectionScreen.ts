@@ -191,7 +191,7 @@ export class CollectionScreen {
         canvas.className = 'skin-cell-anim';
         canvas.width = Math.round(CELL_W * d);
         canvas.height = Math.round(CELL_H * d);
-        this.previews.push(new SkinPreview(canvas, it.def, Math.round(20 * d), k + 1));
+        this.previews.push(new SkinPreview(canvas, it.def, Math.round(26 * d), k + 1));
       } else {
         canvas.className = 'skin-cell-still';
         drawBody(canvas, it.def, true, color);

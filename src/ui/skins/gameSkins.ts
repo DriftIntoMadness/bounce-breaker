@@ -162,7 +162,7 @@ export class GameSkins {
     const e = this.engine;
     this.drawn = 0;
     if (!this.active || !e) return;
-    e.setCell(cell);
+    e.setCell(cell, true);
     e.setClip(clipX0, clipY0, clipX1, clipY1);
     e.begin(now);
     const b = g.balls;

@@ -43,6 +43,9 @@ export class SkinPreview {
   ) {
     this.ctx = canvas.getContext('2d');
     const diam = classDiameter(def.cls);
+    // Big previews: a whole number of device px per art pixel, so the pixel art stays even.
+    const n = def.body.kind === 'pixels' ? def.body.rows.length : 0;
+    if (n > 0 && ballPx >= 2 * n) ballPx = Math.floor(ballPx / n) * n;
     this.cell = Math.max(1, Math.round(ballPx / diam));
     this.cols = canvas.width / this.cell;
     this.rows = canvas.height / this.cell;

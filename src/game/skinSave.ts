@@ -30,11 +30,22 @@ export const SKIN_SAVE_VERSION = 1;
 export interface SkinStore {
   load(): unknown;
   save(obj: unknown): void;
+  /**
+   * Keeps a stored section that is present but unusable (newer version, wrong type) before it is
+   * replaced (real: `meta.setSection('skinsBackup', raw)`). Without it, such a section is never
+   * overwritten: the account runs in memory only.
+   */
+  backup?(raw: unknown): void;
 }
 
 /** In-memory store (tests, `?nosave=1`). Stores a JSON copy, like localStorage would. */
 export class MemorySkinStore implements SkinStore {
   json: string | null = null;
+  /** Last backed-up section (JSON), or null. */
+  backupJson: string | null = null;
+  backup(raw: unknown): void {
+    this.backupJson = JSON.stringify(raw);
+  }
   load(): unknown {
     return this.json === null ? null : (JSON.parse(this.json) as unknown);
   }
@@ -232,7 +243,9 @@ export function initFromOldSaves(acc: SkinAccount, slots: readonly OldSlotStats[
 /**
  * Loads the account from `store`, or migrates from the slot saves when nothing valid is stored
  * (and saves the result). Runs the "once after load" achievement check. `oldSlots` is only called
- * when migrating.
+ * when migrating. A section that is present but unusable (e.g. from a newer version of the game)
+ * is backed up through `store.backup` before it is replaced; a store without `backup` is then left
+ * as it is (the account is not saved here).
  */
 export function loadSkinAccount(
   store: SkinStore,
@@ -242,10 +255,17 @@ export function loadSkinAccount(
   oldSlots: () => readonly OldSlotStats[],
 ): SkinAccount {
   const acc = new SkinAccount(catalog, isUnlocked, boxSeed);
-  if (!applySkinSave(acc, store.load())) {
+  const raw = store.load();
+  let save = true;
+  if (!applySkinSave(acc, raw)) {
+    if (raw !== null && raw !== undefined) {
+      // Present but unusable: never lose it silently.
+      if (store.backup) store.backup(raw);
+      else save = false;
+    }
     initFromOldSaves(acc, oldSlots(), boxSeed);
   }
   acc.check();
-  store.save(serializeSkinAccount(acc));
+  if (save) store.save(serializeSkinAccount(acc));
   return acc;
 }

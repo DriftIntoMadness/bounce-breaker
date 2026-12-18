@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import { ALL_SKINS } from '../src/skins';
+import { SKIN_CLASSES } from '../src/skins/types';
 import { expect, game, measure, open, SHOTS, summon, test, until } from './helpers';
 
 /**
@@ -19,6 +21,7 @@ interface SkinsApi {
   drawnBalls: number;
   achievements: string[];
   box: { state: string; skinId: string | null; rarity: string | null; cls: string | null; points: number; opened: number };
+  equip(cls: string, id: string): void;
   collection: { open: boolean; cls: string; items: { id: string; owned: boolean; equipped: boolean; kind: string }[] };
   achievementsOpen: boolean;
   toasts: number;
@@ -281,4 +284,49 @@ test('real content (no exskins): the tutorial box gives a real Uncommon Basic sk
   const r = await skins(page);
   expect(r.owned).toContain(s.box.skinId);
   expect(r.equipped.basic).toBe(s.box.skinId);
+});
+
+test('zoom with a legendary skin on every class: no sprite rebuild per zoom frame (frame times logged)', async ({ page }) => {
+  test.setTimeout(90_000);
+  // The legendary with the most body frames per class (the costliest sprites to rebuild).
+  const frames = (d: (typeof ALL_SKINS)[number]): number => (d.body.kind === 'pixels' ? 1 + (d.body.anim?.frames.length ?? 0) : 1);
+  const legs = SKIN_CLASSES.map((c) => ALL_SKINS.filter((d) => d.cls === c && d.rarity === 'legendary').sort((a, b) => frames(b) - frames(a))[0]).filter((d) => d !== undefined);
+  expect(legs.length).toBe(SKIN_CLASSES.length);
+  // Real frame intervals from page start (rAF deltas).
+  await page.addInitScript(() => {
+    const w = window as unknown as { __ft: number[] };
+    w.__ft = [];
+    let last = -1;
+    const loop = (t: number): void => {
+      if (last >= 0) w.__ft.push(t - last);
+      last = t;
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
+  const q = '?seed=1&tier=5&balls=20&wear=0&allskins=1';
+  await open(page, q);
+  await page.evaluate((list) => {
+    const s = (window as unknown as Win).__skins;
+    for (const [c, id] of list) s.equip(c, id);
+  }, legs.map((d) => [d.cls, d.id] as [string, string]));
+  const s = await skins(page);
+  for (const d of legs) expect(s.equipped[d.cls]).toBe(d.id);
+  // Reload: the picture starts with the intro (whole picture, then the zoom in) with every skin equipped.
+  await page.reload();
+  await page.waitForFunction(() => {
+    const g = (window as unknown as { __game?: { frames: number; camera: { mode: string } } }).__game;
+    return !!g && g.frames > 3;
+  });
+  await until(page, 'g.camera.mode === "auto" && g.camera.cellPx === g.camera.autoCellPx', 15_000);
+  await page.waitForTimeout(300);
+  const ft = await page.evaluate(() => (window as unknown as { __ft: number[] }).__ft.slice(3));
+  const max = Math.max(...ft);
+  const avg = ft.reduce((a, b) => a + b, 0) / ft.length;
+  const slow = ft.filter((t) => t > 50).length;
+  console.log(`intro zoom, legendary skins on ${legs.length} classes: ${ft.length} frames, avg ${avg.toFixed(1)} ms, max ${max.toFixed(1)} ms, frames over 50 ms: ${slow}`);
+  await page.screenshot({ path: `${SHOTS}/skins-zoom-legendary.png` });
+  // Before the fix every zoom frame rebuilt every sprite (~67 ms per frame on a desktop); now only a
+  // few one-skin rebuilds once the zoom settles.
+  expect(slow).toBeLessThanOrEqual(5);
 });

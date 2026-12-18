@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { wearStage } from './renderer';
+import { CLS_BASIC, CLS_MINI } from '../game/economy';
+import { EXAMPLE_SKINS } from '../skins/examples';
+import { BALL_LOOKS } from './fx/ballLooks';
+import { shardColors, wearStage } from './renderer';
 
 describe('wearStage (spec phase 2c "Readout")', () => {
   it('4 stages by HP left / max', () => {
@@ -16,5 +19,18 @@ describe('wearStage (spec phase 2c "Readout")', () => {
   it('a missing max HP shows the normal sprite', () => {
     expect(wearStage(10, 0)).toBe(0);
     expect(wearStage(10, NaN)).toBe(0);
+  });
+});
+
+describe('ball-break shards', () => {
+  it('use the equipped skin\'s main body colours; Default classes keep the class look', () => {
+    const lk = BALL_LOOKS[CLS_BASIC]!;
+    expect(shardColors(CLS_BASIC, null)).toEqual([lk.fill, lk.rim ?? lk.fill]);
+    const leg = EXAMPLE_SKINS.find((s) => s.rarity === 'legendary')!;
+    const c = shardColors(CLS_BASIC, leg);
+    expect(c).not.toEqual([lk.fill, lk.rim ?? lk.fill]);
+    if (leg.body.kind === 'pixels') expect(Object.values(leg.body.palette)).toContain(c[0]);
+    const m = shardColors(CLS_MINI, { ...leg, body: { ...leg.body, mini: { fill: '#123456', rim: '#abcdef' } } as typeof leg.body });
+    expect(m).toEqual(['#123456', '#abcdef']);
   });
 });

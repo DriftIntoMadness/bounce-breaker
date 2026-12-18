@@ -41,6 +41,13 @@ export interface Hsl {
 }
 
 export function rgbToHsl(r: number, g: number, b: number): Hsl {
+  const t = [0, 0, 0];
+  rgbToHslInto(r, g, b, t);
+  return { h: t[0]!, s: t[1]!, l: t[2]! };
+}
+
+/** rgbToHsl into out = [h, s, l] (no allocation; for per-pixel loops). */
+export function rgbToHslInto(r: number, g: number, b: number, out: number[]): void {
   const R = r / 255;
   const G = g / 255;
   const B = b / 255;
@@ -48,15 +55,20 @@ export function rgbToHsl(r: number, g: number, b: number): Hsl {
   const min = Math.min(R, G, B);
   const l = (max + min) / 2;
   const d = max - min;
-  if (d === 0) return { h: 0, s: 0, l };
-  const s = Math.min(1, d / (1 - Math.abs(2 * l - 1)));
+  out[2] = l;
+  if (d === 0) {
+    out[0] = 0;
+    out[1] = 0;
+    return;
+  }
+  out[1] = Math.min(1, d / (1 - Math.abs(2 * l - 1)));
   let h: number;
   if (max === R) h = ((G - B) / d) % 6;
   else if (max === G) h = (B - R) / d + 2;
   else h = (R - G) / d + 4;
   h *= 60;
   if (h < 0) h += 360;
-  return { h, s, l };
+  out[0] = h;
 }
 
 /** '#rrggbb' of a colour (alpha dropped). */

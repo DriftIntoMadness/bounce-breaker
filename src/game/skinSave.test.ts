@@ -141,6 +141,34 @@ describe('migration from old slot saves (D6 #16, Lead update)', () => {
     expect(again.ach.events).toBe(0);
   });
 
+  it('a present but unusable section (newer v: 2, wrong type) is backed up, not lost', () => {
+    const slots = (): { tier: number; pixelsBroken: number; bombsLaunched: number; runsFailed: number }[] => [{ tier: 4, pixelsBroken: 0, bombsLaunched: 0, runsFailed: 0 }];
+    const newer = { v: 2, skins: { boxes: 50, owned: ['x'] }, achievements: { unlocked: ['pixels_1k'] } };
+    const store = new MemorySkinStore();
+    store.save(newer);
+    loadSkinAccount(store, cat, () => false, 9, slots);
+    expect(JSON.parse(store.backupJson!)).toEqual(newer);
+    expect((store.load() as { v: number }).v).toBe(SKIN_SAVE_VERSION);
+
+    const odd = new MemorySkinStore();
+    odd.save('garbage');
+    loadSkinAccount(odd, cat, () => false, 9, slots);
+    expect(JSON.parse(odd.backupJson!)).toBe('garbage');
+
+    // A store that cannot back up is left as it is (the account runs in memory).
+    const raw = JSON.stringify(newer);
+    const plain = { json: raw, saved: 0, load: () => JSON.parse(raw) as unknown, save: (): void => void plain.saved++ };
+    const acc = loadSkinAccount(plain, cat, () => false, 9, slots);
+    expect(plain.saved).toBe(0);
+    expect(acc.skins.tutorialBoxGiven).toBe(true);
+
+    // Missing: migrates and saves, nothing to back up.
+    const empty = new MemorySkinStore();
+    loadSkinAccount(empty, cat, () => false, 9, slots);
+    expect(empty.backupJson).toBeNull();
+    expect(empty.json).not.toBeNull();
+  });
+
   it('migration before the check gives exactly 4 boxes', () => {
     const acc = fakeAccount();
     initFromOldSaves(acc, [{ tier: 13, pixelsBroken: 30_000, bombsLaunched: 0, runsFailed: 2 }], 1);

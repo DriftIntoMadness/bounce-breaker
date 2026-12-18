@@ -19,7 +19,7 @@
  * Wear: 'hsl' = lightness × brightness (keeps hue and saturation); 'overlay' = rgb × brightness (old).
  */
 import { isTransparent } from '../../skins/body';
-import { hslToRgbInto, parseColor, rgbToHsl } from '../../skins/color';
+import { hslToRgbInto, parseColor, rgbToHsl, rgbToHslInto } from '../../skins/color';
 import type { Color, PixelGrid } from '../../skins/types';
 import { WEAR_BRIGHTNESS, WEAR_RIM, WEAR_STAGES } from './wear';
 
@@ -213,44 +213,74 @@ function rescue(grid: Int32Array, n: number, rgba: number[][], count: number[], 
   }
 }
 
-/** The finished body sprite pixels (D × D RGBA). */
-export function rasterBody(rows: PixelGrid, palette: Readonly<Record<string, Color>>, D: number, stage: number, outline: Color | undefined, opts: RasterOpts): Uint8ClampedArray {
-  const out = downscaleGrid(rows, palette, D, opts.downscale);
-  const c = D / 2;
-  const cover = new Float32Array(D * D);
-  for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) cover[y * D + x] = ringCover(x, y, c, -1, c);
-  if (outline !== undefined && D >= OUTLINE_MIN_PX) {
-    const oc = rgbaOf(outline);
-    const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < D && y < D && out[(y * D + x) * 4 + 3]! >= 128 && cover[y * D + x]! >= 0.5;
-    const edge = new Uint8Array(D * D);
+/** Circle cover (0–1 per device pixel) and the outer 1-px ring (wear rim, 'circle' outline) of a D px ball. */
+interface CircleMasks {
+  cover: Float32Array;
+  ring: Float32Array;
+}
+const circleCache = new Map<number, CircleMasks>();
+/** Masks per diameter, computed once (a handful of diameters per session). */
+export function circleMasks(D: number): CircleMasks {
+  let m = circleCache.get(D);
+  if (m === undefined) {
+    const c = D / 2;
+    const cover = new Float32Array(D * D);
+    const ring = new Float32Array(D * D);
     for (let y = 0; y < D; y++) {
       for (let x = 0; x < D; x++) {
-        if (opts.outline === 'shape') {
+        cover[y * D + x] = ringCover(x, y, c, -1, c);
+        ring[y * D + x] = ringCover(x, y, c, c - 1, c);
+      }
+    }
+    m = { cover, ring };
+    if (circleCache.size > 64) circleCache.clear();
+    circleCache.set(D, m);
+  }
+  return m;
+}
+
+const hslTmp = [0, 0, 0];
+const rgbTmp = [0, 0, 0];
+
+/** The finished body sprite pixels (D × D RGBA). */
+export function rasterBody(rows: PixelGrid, palette: Readonly<Record<string, Color>>, D: number, stage: number, outline: Color | undefined, opts: RasterOpts): Uint8ClampedArray {
+  return finishBody(downscaleGrid(rows, palette, D, opts.downscale), D, stage, outline, opts);
+}
+
+/**
+ * Circle cut, outline and wear applied in place to a downscaled grid (downscaleGrid's output,
+ * or a copy of it: one downscale serves every wear stage). Returns `out`.
+ */
+export function finishBody(out: Uint8ClampedArray, D: number, stage: number, outline: Color | undefined, opts: RasterOpts): Uint8ClampedArray {
+  const { cover, ring } = circleMasks(D);
+  if (outline !== undefined && D >= OUTLINE_MIN_PX) {
+    const oc = rgbaOf(outline);
+    if (opts.outline === 'shape') {
+      const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < D && y < D && out[(y * D + x) * 4 + 3]! >= 128 && cover[y * D + x]! >= 0.5;
+      const edge = new Uint8Array(D * D);
+      for (let y = 0; y < D; y++) {
+        for (let x = 0; x < D; x++) {
           if (inside(x, y) && !(inside(x + 1, y) && inside(x - 1, y) && inside(x, y + 1) && inside(x, y - 1))) edge[y * D + x] = 1;
         }
       }
-    }
-    for (let y = 0; y < D; y++) {
-      for (let x = 0; x < D; x++) {
-        const o = (y * D + x) * 4;
-        if (opts.outline === 'shape') {
-          if (edge[y * D + x]) blend(out, o, oc, 1);
-        } else {
-          const k = ringCover(x, y, c, c - 1, c);
-          if (k > 0) blend(out, o, oc, k);
-        }
+      for (let i = 0; i < D * D; i++) if (edge[i]) blend(out, i * 4, oc, 1);
+    } else {
+      for (let i = 0; i < D * D; i++) {
+        const k = ring[i]!;
+        if (k > 0) blend(out, i * 4, oc, k);
       }
     }
   }
   const bright = WEAR_BRIGHTNESS[Math.max(0, Math.min(WEAR_STAGES - 1, stage))]!;
-  const tmp = [0, 0, 0];
+  const h = hslTmp;
+  const tmp = rgbTmp;
   for (let i = 0; i < D * D; i++) {
     const o = i * 4;
     out[o + 3] = out[o + 3]! * cover[i]!;
     if (bright < 1 && out[o + 3]! > 0) {
       if (opts.wear === 'hsl') {
-        const h = rgbToHsl(out[o]!, out[o + 1]!, out[o + 2]!);
-        hslToRgbInto(h.h, h.s, h.l * bright, tmp);
+        rgbToHslInto(out[o]!, out[o + 1]!, out[o + 2]!, h);
+        hslToRgbInto(h[0]!, h[1]!, h[2]! * bright, tmp);
         out[o] = tmp[0]!;
         out[o + 1] = tmp[1]!;
         out[o + 2] = tmp[2]!;
@@ -263,11 +293,9 @@ export function rasterBody(rows: PixelGrid, palette: Readonly<Record<string, Col
   }
   if (stage === WEAR_STAGES - 1) {
     const rim = rgbaOf(WEAR_RIM);
-    for (let y = 0; y < D; y++) {
-      for (let x = 0; x < D; x++) {
-        const k = ringCover(x, y, c, c - 1, c);
-        if (k > 0) blend(out, (y * D + x) * 4, rim, k);
-      }
+    for (let i = 0; i < D * D; i++) {
+      const k = ring[i]!;
+      if (k > 0) blend(out, i * 4, rim, k);
     }
   }
   return out;

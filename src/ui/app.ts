@@ -990,6 +990,7 @@ export async function startApp(canvas: HTMLCanvasElement, uiRoot: HTMLElement, b
       game,
       renderer,
       addPoints: (n) => void addSkinPoints(n),
+      slotLoaded: () => slot !== 0,
       click,
       play: (name, rate) => sound.play(name, performance.now(), rate),
       unmute: () => sound.setMuted(hidden),

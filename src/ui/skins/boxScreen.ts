@@ -57,6 +57,8 @@ const BOX_ART = [
 ];
 const BOX_PAL: Readonly<Record<string, string>> = { L: '#4a2a78', l: '#8f5cd1', B: '#3a1f63', b: '#6b3fa0', G: '#ffc83d' };
 const MAX_BURST = 160;
+/** Revealed skin: ball diameter as a share of the reveal frame's height. */
+const REVEAL_BALL_K = 0.34;
 const BURST_LIFE = 1.1;
 
 export class BoxScreen {
@@ -179,7 +181,9 @@ export class BoxScreen {
   /** Opens the next waiting box and starts the build-up. */
   private start(): void {
     if (!this.deps.canOpen()) {
-      this.updateOpen();
+      // Shown but nothing to open (no new skin can come out): say so, never a bare overlay.
+      if (this.state === 'closed') this.showSaved(this.onClose ?? ((): void => {}));
+      else this.updateOpen();
       return;
     }
     const r = this.deps.openBox();
@@ -262,7 +266,9 @@ export class BoxScreen {
       this.line.style.color = color;
       setText(this.flavour, text?.flavour ?? '');
       this.sizePreview();
-      this.preview = def ? new SkinPreview(this.previewCanvas, def, 30 * dpr(), r.boxIndex) : null;
+      // The moment to enjoy it: the ball about a third of the frame's height (effects scale with it).
+      const ballPx = Math.max(30 * dpr(), Math.round(Math.min(this.previewCanvas.height, this.previewCanvas.width) * REVEAL_BALL_K));
+      this.preview = def ? new SkinPreview(this.previewCanvas, def, ballPx, r.boxIndex) : null;
       this.updateEquip();
     } else {
       setText(this.title, SKINS_STR.pointsTitle);
@@ -292,7 +298,8 @@ export class BoxScreen {
   }
 
   close(): void {
-    if (this.state === 'closed') return;
+    // Also when shown but never started (state still 'closed'): hide it.
+    if (this.state === 'closed' && this.root.hidden) return;
     this.state = 'closed';
     this.root.hidden = true;
     this.preview = null;

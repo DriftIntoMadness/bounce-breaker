@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rgbToHsl } from '../../skins/color';
-import { downscaleGrid, NEW_RASTER, OLD_RASTER, rasterBody } from './raster';
+import { circleMasks, downscaleGrid, finishBody, NEW_RASTER, OLD_RASTER, rasterBody } from './raster';
 import { EFFECT_REF_DIAM, fxDiameter, OLD_STYLE } from './sprites';
 
 const blank = (ch = 'a'): string[] => Array.from({ length: 12 }, () => ch.repeat(12));
@@ -96,5 +96,19 @@ describe('effect size floor', () => {
     expect(fxDiameter(0.5)).toBe(EFFECT_REF_DIAM);
     expect(fxDiameter(0.7)).toBe(0.7);
     expect(fxDiameter(0.5, OLD_STYLE)).toBe(0.5);
+  });
+});
+
+describe('finishBody', () => {
+  it('matches rasterBody from one shared downscale per frame, and caches the circle masks per diameter', () => {
+    const rows = ['..aa..', '.abba.', 'abccba', 'abccba', '.abba.', '..aa..'];
+    const pal = { a: '#204060', b: '#e0c040', c: '#ff2020' };
+    for (const opts of [NEW_RASTER, OLD_RASTER]) {
+      const base = downscaleGrid(rows, pal, 9, opts.downscale);
+      for (let stage = 0; stage < 4; stage++) {
+        expect([...finishBody(base.slice(), 9, stage, '#000000', opts)]).toEqual([...rasterBody(rows, pal, 9, stage, '#000000', opts)]);
+      }
+    }
+    expect(circleMasks(9)).toBe(circleMasks(9));
   });
 });

@@ -5,6 +5,9 @@
  *
  * Per frame (positions in cells, drawing in device px with the grid origin gx, gy):
  *   r.setCell(cellPx)                // re-renders sprites only when it changed
+ *   (game: r.setCell(cellPx, true): while the cell keeps changing (camera zoom, pinch) the
+ *    sprites built for the old cell are drawn scaled; they are rebuilt, one skin per frame,
+ *    once the cell has stayed the same for REBUILD_STABLE_FRAMES frames)
  *   r.begin(nowSeconds)
  *   r.add(slot, x, y, dirX, dirY, trailCells, wear, squash, axis, boost, seed)  // per ball
  *   r.update(dtSeconds)              // emits ambient/trail particles, moves particles
@@ -34,6 +37,8 @@ const TAU = Math.PI * 2;
 export const CROWD = 60;
 /** Trail emitters (embers, comet sparks): particles per second per ball. */
 const TRAIL_EMIT_RATE = 14;
+/** Deferred setCell: frames the cell must stay unchanged before sprites are rebuilt for it. */
+export const REBUILD_STABLE_FRAMES = 6;
 
 export interface RandomSource {
   next(): number;
@@ -87,6 +92,13 @@ export class SkinRenderer {
   private readonly rand: RandomSource;
   private readonly emitBudget: number;
   private cell = 0;
+  /** Deferred setCell: last cell seen and for how many frames in a row. */
+  private lastCell = 0;
+  private stable = 0;
+  /** Per slot: current cell / the cell its sprites were built at (1 when up to date). */
+  private ks = new Float32Array(0);
+  /** Same for the particle stamps. */
+  private kSt = 1;
   private now = 0;
   private frame = 0;
   // Clip rect (device px); balls fully outside are skipped.
@@ -161,16 +173,22 @@ export class SkinRenderer {
    * Builds sprites and stamps (allocates; call when the equipped set changes, not per frame).
    */
   setSkins(defs: readonly SkinDef[]): void {
-    this.sprites = defs.map((d) => new SkinSprites(d, this.make, this.style));
+    // A crowd copy ('<id>#lite', same body) shares the body canvases of its full skin.
+    const byId = new Map<string, SkinSprites>();
+    this.sprites = defs.map((d) => {
+      const base = d.id.endsWith('#lite') ? byId.get(d.id.slice(0, -5)) : undefined;
+      const sp = new SkinSprites(d, this.make, this.style, base ?? null);
+      byId.set(d.id, sp);
+      return sp;
+    });
+    // Old stamps go with the old skins (particles using them are cleared below).
+    this.particles.clear();
+    this.stamps.clear();
     this.fx = defs.map((d, i) => this.buildFx(d, this.sprites[i]!.fxDiam));
     this.head = new Int32Array(defs.length).fill(-1);
-    this.particles.clear();
+    this.ks = new Float32Array(defs.length).fill(1);
     this.evCount = 0;
-    if (this.cell > 0) {
-      const c = this.cell;
-      this.cell = 0;
-      this.setCell(c);
-    }
+    if (this.cell > 0) this.buildAll(this.cell);
   }
 
   private buildFx(d: SkinDef, diam: number): SkinFx {
@@ -194,12 +212,64 @@ export class SkinRenderer {
     };
   }
 
-  /** Device px per cell (whole number). Re-renders sprites and stamps when it changed. */
-  setCell(cell: number): void {
-    if (cell === this.cell || !(cell > 0)) return;
+  /**
+   * Device px per cell (whole number). Re-renders sprites and stamps when it changed.
+   * `defer` (the game, every frame): while the cell keeps changing, draw the sprites built for an
+   * earlier cell scaled to this one; rebuild once it has been stable for REBUILD_STABLE_FRAMES
+   * frames, one skin per frame (stamps last). The first build is never deferred.
+   */
+  setCell(cell: number, defer = false): void {
+    if (!(cell > 0)) return;
+    if (cell !== this.lastCell) {
+      this.lastCell = cell;
+      this.stable = 0;
+    } else if (this.stable < REBUILD_STABLE_FRAMES) this.stable++;
     this.cell = cell;
+    if (!defer || this.stamps.cell === 0) this.buildAll(cell);
+    else if (this.stable >= REBUILD_STABLE_FRAMES) this.rebuildStep(cell);
+    this.updateScales();
+  }
+
+  private buildAll(cell: number): void {
     for (const s of this.sprites) s.setCell(cell);
     this.stamps.setCell(cell);
+    this.updateScales();
+  }
+
+  /** Rebuilds the next out-of-date skin (crowd copies sharing its body come along cheaply), else the stamps. */
+  private rebuildStep(cell: number): void {
+    for (const sp of this.sprites) {
+      if (sp.cell === cell) continue;
+      sp.setCell(cell);
+      if (!sp.shared) return;
+    }
+    this.stamps.setCell(cell);
+  }
+
+  private updateScales(): void {
+    const c = this.cell;
+    for (let s = 0; s < this.sprites.length; s++) {
+      const b = this.sprites[s]!.cell;
+      this.ks[s] = b > 0 ? c / b : 1;
+    }
+    const b = this.stamps.cell;
+    this.kSt = b > 0 ? c / b : 1;
+  }
+
+  /** Total sprite rebuilds so far (tests): per skin plus the stamps. */
+  get builds(): number {
+    let n = this.stamps.builds;
+    for (const s of this.sprites) n += s.builds;
+    return n;
+  }
+
+  /**
+   * Draws a pre-rendered sprite whose top-left sits `half` (build px) up-left of (X, Y), scaled by k
+   * (k = 1: unscaled, the exact old call). Smoothing stays as the caller set it (off).
+   */
+  private blit(ctx: CanvasRenderingContext2D, img: SpriteCanvas, X: number, Y: number, half: number, k: number): void {
+    if (k === 1) ctx.drawImage(img as CanvasImageSource, Math.round(X - half), Math.round(Y - half));
+    else ctx.drawImage(img as CanvasImageSource, Math.round(X - half * k), Math.round(Y - half * k), Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k)));
   }
 
   /** Balls whose sprite lies fully outside this device-px rect are not drawn. */
@@ -521,19 +591,20 @@ export class SkinRenderer {
   /** Afterimage: fading copies of the body along the trail. */
   private ghosts(ctx: CanvasRenderingContext2D, s: number, gx: number, gy: number, count: number): void {
     const sp = this.sprites[s]!;
+    const ks = this.ks[s]!;
     const hs = sp.bodyHalf;
     for (let i = this.head[s]!; i >= 0; i = this.next[i]!) {
       if (this.mini[i]) continue;
       const L = this.lpx[i]!;
-      if (L < hs) continue;
+      if (L < hs * ks) continue;
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
-      if (!this.visible(X, Y, L + hs)) continue;
-      const img = sp.body[this.frameOf(sp, i) * WEAR_STAGES + this.wear[i]!]! as CanvasImageSource;
+      if (!this.visible(X, Y, L + hs * ks)) continue;
+      const img = sp.body[this.frameOf(sp, i) * WEAR_STAGES + this.wear[i]!]!;
       for (let k = count; k >= 1; k--) {
         const t = k / count;
         ctx.globalAlpha = 0.5 * (1 - t) + 0.1;
-        ctx.drawImage(img, Math.round(X - this.dx[i]! * L * t - hs), Math.round(Y - this.dy[i]! * L * t - hs));
+        this.blit(ctx, img, X - this.dx[i]! * L * t, Y - this.dy[i]! * L * t, hs, ks);
       }
     }
     ctx.globalAlpha = 1;
@@ -548,7 +619,7 @@ export class SkinRenderer {
         const b = sp.def.body;
         const color = pass === 0 ? (b.mini?.trail ?? sp.def.trail.colors[0]) : (b.mini?.trailCore ?? (b.mini ? undefined : sp.def.trail.colors[1]));
         if (color === undefined) continue;
-        const md = sp.miniHalf * 2 - 2;
+        const md = (sp.miniHalf * 2 - 2) * this.ks[s]!;
         ctx.strokeStyle = color;
         ctx.lineWidth = Math.max(1, Math.round(md * (pass === 0 ? 0.9 : 0.45)));
         ctx.beginPath();
@@ -597,7 +668,7 @@ export class SkinRenderer {
         if (this.mini[i] || sp.lod || !sp.glow) continue;
         const X = gx + this.bx[i]! * cell;
         const Y = gy + this.by[i]! * cell;
-        if (this.visible(X, Y, sp.glowHalf)) this.drawGlow(ctx, sp, i, X, Y);
+        if (this.visible(X, Y, sp.glowHalf * this.ks[this.slot[i]!]!)) this.drawGlow(ctx, sp, i, X, Y);
       }
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
@@ -612,17 +683,19 @@ export class SkinRenderer {
     }
     for (let i = 0; i < n; i++) {
       const sp = this.sprites[this.slot[i]!]!;
+      const ks = this.ks[this.slot[i]!]!;
       const X = gx + this.bx[i]! * cell;
       const Y = gy + this.by[i]! * cell;
       const w = this.wear[i]!;
       if (this.mini[i]) {
         const img = sp.mini.length > 0 ? sp.mini[w]! : sp.lodBody[w]!;
-        const hs = sp.mini.length > 0 ? sp.miniHalf : sp.lodHalf;
-        if (this.visible(X, Y, hs)) ctx.drawImage(img as CanvasImageSource, Math.round(X - hs), Math.round(Y - hs));
+        const hm = sp.mini.length > 0 ? sp.miniHalf : sp.lodHalf;
+        if (this.visible(X, Y, hm * ks)) this.blit(ctx, img, X, Y, hm, ks);
         continue;
       }
-      const img = (sp.lod ? sp.lodBody[w]! : sp.body[this.frameOf(sp, i) * WEAR_STAGES + w]!) as CanvasImageSource;
-      const hs = sp.lod ? sp.lodHalf : sp.bodyHalf;
+      const img = sp.lod ? sp.lodBody[w]! : sp.body[this.frameOf(sp, i) * WEAR_STAGES + w]!;
+      const hb = sp.lod ? sp.lodHalf : sp.bodyHalf;
+      const hs = hb * ks;
       if (!this.visible(X, Y, hs * 1.3)) continue;
       const k = this.sq[i]!;
       if (k > 0) {
@@ -631,9 +704,9 @@ export class SkinRenderer {
         const across = d * (1 + 0.2 * k);
         const ww = Math.round(this.axis[i] === 0 ? along : across);
         const hh = Math.round(this.axis[i] === 0 ? across : along);
-        ctx.drawImage(img, Math.round(X - ww / 2), Math.round(Y - hh / 2), ww, hh);
+        ctx.drawImage(img as CanvasImageSource, Math.round(X - ww / 2), Math.round(Y - hh / 2), ww, hh);
       } else {
-        ctx.drawImage(img, Math.round(X - hs), Math.round(Y - hs));
+        this.blit(ctx, img, X, Y, hb, ks);
       }
       const b = sp.def.body;
       if (b.kind === 'classic' && b.sparkle !== undefined && hs >= 3) {
@@ -657,7 +730,8 @@ export class SkinRenderer {
       if (this.mini[i] || sp.lod || !sp.def.effects?.orbit) continue;
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
-      if (this.visible(X, Y, sp.E * 2)) this.drawOrbit(ctx, sp, i, X, Y, front);
+      const ks = this.ks[this.slot[i]!]!;
+      if (this.visible(X, Y, sp.E * ks * 2)) this.drawOrbit(ctx, sp, i, X, Y, front, ks);
     }
   }
 
@@ -666,8 +740,7 @@ export class SkinRenderer {
     const g = sp.def.body.kind === 'pixels' ? sp.def.body.glow : undefined;
     const p = g?.pulse ?? 0;
     ctx.globalAlpha = p > 0 ? 0.65 + 0.35 * Math.sin((this.now * p + (this.seed[i]! * 0.618) % 1) * TAU) : 1;
-    const h = sp.glowHalf;
-    ctx.drawImage(sp.glow! as CanvasImageSource, Math.round(X - h), Math.round(Y - h));
+    this.blit(ctx, sp.glow!, X, Y, sp.glowHalf, this.ks[this.slot[i]!]!);
   }
 
   /** Auras of every ball of skin s (rays batched into one stroke). */
@@ -675,8 +748,8 @@ export class SkinRenderer {
     const sp = this.sprites[s]!;
     const a = sp.def.effects!.aura!;
     if (a.kind === 'rays') {
-      const D = sp.D;
-      const E = sp.E;
+      const D = sp.D * this.ks[s]!;
+      const E = sp.E * this.ks[s]!;
       ctx.strokeStyle = a.color;
       ctx.lineWidth = Math.max(1, Math.round(E * 0.07));
       ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.now * 5);
@@ -705,15 +778,15 @@ export class SkinRenderer {
       if (this.mini[i]) continue;
       const X = gx + this.bx[i]! * this.cell;
       const Y = gy + this.by[i]! * this.cell;
-      if (this.visible(X, Y, sp.E * 3)) this.drawAura(ctx, s, i, X, Y);
+      if (this.visible(X, Y, sp.E * this.ks[s]! * 3)) this.drawAura(ctx, s, i, X, Y);
     }
   }
 
   private drawAura(ctx: CanvasRenderingContext2D, s: number, i: number, X: number, Y: number): void {
     const sp = this.sprites[s]!;
     const a = sp.def.effects!.aura!;
-    const D = sp.D;
-    const E = sp.E;
+    const D = sp.D * this.ks[s]!;
+    const E = sp.E * this.ks[s]!;
     const ph = (this.seed[i]! * 0.618) % 1;
     switch (a.kind) {
       case 'pulseRing': {
@@ -734,7 +807,7 @@ export class SkinRenderer {
         for (let k = 0; k < a.count; k++) {
           const ang = base + (k * TAU) / a.count;
           const img = this.stamps.canvases[st[k % st.length]!]!;
-          ctx.drawImage(img as CanvasImageSource, Math.round(X + Math.cos(ang) * R - img.width / 2), Math.round(Y + Math.sin(ang) * R - img.height / 2));
+          this.blit(ctx, img, X + Math.cos(ang) * R, Y + Math.sin(ang) * R, img.width / 2, this.kSt);
         }
         break;
       }
@@ -756,26 +829,26 @@ export class SkinRenderer {
   }
 
   /** Orbit sprites; `front` picks the half in front of the ball (tilted rings pass behind it). */
-  private drawOrbit(ctx: CanvasRenderingContext2D, sp: SkinSprites, i: number, X: number, Y: number, front: boolean): void {
+  private drawOrbit(ctx: CanvasRenderingContext2D, sp: SkinSprites, i: number, X: number, Y: number, front: boolean, ks: number): void {
     const o = sp.def.effects!.orbit!;
     const n = sp.orbit.length;
     const tilt = o.tilt ?? 1;
-    const R = o.radius * sp.E;
+    const R = o.radius * sp.E * ks;
     const base = (this.now * o.speed + ((this.seed[i]! * 0.618) % 1)) * TAU;
     for (let k = 0; k < n; k++) {
       const ang = base + (k * TAU) / n;
       const sn = Math.sin(ang);
       const isFront = tilt >= 1 || sn >= 0;
       if (isFront !== front) continue;
-      const img = sp.orbit[k]! as CanvasImageSource;
+      const img = sp.orbit[k]!;
       const h = sp.orbitHalf[k]!;
       if (o.smear && !this.crowded) {
         const a2 = ang - Math.sign(o.speed || 1) * 0.35;
         ctx.globalAlpha = 0.35;
-        ctx.drawImage(img, Math.round(X + Math.cos(a2) * R - h), Math.round(Y + Math.sin(a2) * R * tilt - h));
+        this.blit(ctx, img, X + Math.cos(a2) * R, Y + Math.sin(a2) * R * tilt, h, ks);
         ctx.globalAlpha = 1;
       }
-      ctx.drawImage(img, Math.round(X + Math.cos(ang) * R - h), Math.round(Y + sn * R * tilt - h));
+      this.blit(ctx, img, X + Math.cos(ang) * R, Y + sn * R * tilt, h, ks);
     }
   }
 
@@ -941,7 +1014,7 @@ export class SkinRenderer {
       const t = Math.min(1, Math.max(0, (this.now - this.evT[k]!) / this.evDur[k]!));
       const X = gx + this.evX[k]! * cell;
       const Y = gy + this.evY[k]! * cell;
-      const D = sp.E;
+      const D = sp.E * this.ks[this.evSlot[k]!]!;
       const e = sp.def.effects!;
       if (this.evKind[k] === 1) {
         ctx.globalCompositeOperation = 'lighter';
@@ -1008,7 +1081,7 @@ export class SkinRenderer {
       if (!st) continue;
       const t = p.age[i]! / p.life[i]!;
       ctx.globalAlpha = t < 0.6 ? 1 : (1 - t) / 0.4;
-      const sc = 1 - 0.45 * t;
+      const sc = (1 - 0.45 * t) * this.kSt;
       const w = Math.max(1, Math.round(st.width * sc));
       const h = Math.max(1, Math.round(st.height * sc));
       ctx.drawImage(st as CanvasImageSource, Math.round(gx + p.x[i]! * cell - w / 2), Math.round(gy + p.y[i]! * cell - h / 2), w, h);

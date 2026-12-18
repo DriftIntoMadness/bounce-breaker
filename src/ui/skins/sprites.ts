@@ -9,7 +9,7 @@ import { bodyFrames, classDiameter, frameOrder, isTransparent, lodColors, miniDi
 import { LOD_PX, SHAPE_MASKS } from '../../skins/catalog';
 import { parseColor } from '../../skins/color';
 import type { ClassicBody, Color, OrbitSprite, ParticleShape, PixelBody, PixelGrid, SkinDef } from '../../skins/types';
-import { NEW_RASTER, OLD_RASTER, rasterBody, wearColor, type RasterOpts } from './raster';
+import { downscaleGrid, finishBody, NEW_RASTER, OLD_RASTER, wearColor, type RasterOpts } from './raster';
 import { WEAR_RIM, WEAR_SHADE, WEAR_STAGES } from './wear';
 
 /**
@@ -71,7 +71,11 @@ export class StampCache {
   readonly canvases: SpriteCanvas[] = [];
   private readonly keys: StampKey[] = [];
   private readonly index = new Map<string, number>();
-  private cell = 0;
+  /** Canvases of cleared stamps, reused by get(). */
+  private readonly spare: SpriteCanvas[] = [];
+  private builtCell = 0;
+  /** Number of times the stamps were re-rendered for a new cell size (tests). */
+  builds = 0;
 
   constructor(
     private readonly make: CanvasFactory,
@@ -85,17 +89,31 @@ export class StampCache {
     if (i === undefined) {
       i = this.keys.length;
       this.keys.push({ shape, color, sizeK, diam });
-      this.canvases.push(this.make());
+      this.canvases.push(this.spare.pop() ?? this.make());
       this.index.set(k, i);
-      if (this.cell > 0) this.render(i);
+      if (this.builtCell > 0) this.render(i);
     }
     return i;
   }
 
   setCell(cell: number): void {
-    if (cell === this.cell) return;
-    this.cell = cell;
+    if (cell === this.builtCell) return;
+    this.builtCell = cell;
+    this.builds++;
     for (let i = 0; i < this.keys.length; i++) this.render(i);
+  }
+
+  /** Cell size the stamps are rendered at (0: not yet). */
+  get cell(): number {
+    return this.builtCell;
+  }
+
+  /** Forgets every stamp (indices restart at 0; canvases are kept for reuse). Live particles must be cleared too. */
+  clear(): void {
+    for (const c of this.canvases) this.spare.push(c);
+    this.canvases.length = 0;
+    this.keys.length = 0;
+    this.index.clear();
   }
 
   get size(): number {
@@ -104,7 +122,7 @@ export class StampCache {
 
   private render(i: number): void {
     const k = this.keys[i]!;
-    const px = Math.max(this.minPx, Math.round(k.sizeK * k.diam * this.cell));
+    const px = Math.max(this.minPx, Math.round(k.sizeK * k.diam * this.builtCell));
     let mask = SHAPE_MASKS[k.shape];
     if (px < mask.length + 1) mask = SHAPE_MASKS.dot;
     const u = Math.max(1, Math.round(px / mask.length));
@@ -234,15 +252,16 @@ function classicDetail(g: CanvasRenderingContext2D, b: ClassicBody, c: number, r
   }
 }
 
-/** A pixel body frame: rasterised (raster.ts) into a D × D sprite with a 1-px margin. */
-function paintPixels(c: SpriteCanvas, frame: PixelGrid, D: number, b: PixelBody, stage: number, opts: RasterOpts): number {
+/** A pixel body frame: rasterised (raster.ts) into a D × D sprite with a 1-px margin. `base` = downscaleGrid of the frame (shared by the wear stages). */
+function paintPixels(c: SpriteCanvas, base: Uint8ClampedArray, D: number, b: PixelBody, stage: number, opts: RasterOpts): number {
   const size = D + 2;
   c.width = size;
   c.height = size;
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, size, size);
   const img = g.createImageData(D, D);
-  img.data.set(rasterBody(frame, b.palette, D, stage, b.outline, opts));
+  img.data.set(base);
+  finishBody(img.data, D, stage, b.outline, opts);
   g.putImageData(img, 1, 1);
   return size / 2;
 }
@@ -293,13 +312,13 @@ export class SkinSprites {
   readonly order: Uint8Array;
   readonly fps: number;
   /** body[frame × WEAR_STAGES + stage]. */
-  readonly body: SpriteCanvas[] = [];
+  readonly body: SpriteCanvas[];
   bodyHalf = 0;
   /** Tiny-size body per wear stage. */
-  readonly lodBody: SpriteCanvas[] = [];
+  readonly lodBody: SpriteCanvas[];
   lodHalf = 0;
   /** Splitter minis per wear stage (Splitter skins only). */
-  readonly mini: SpriteCanvas[] = [];
+  readonly mini: SpriteCanvas[];
   miniHalf = 0;
   readonly glow: SpriteCanvas | null;
   glowHalf = 0;
@@ -308,9 +327,15 @@ export class SkinSprites {
   /** Number of times the sprites were (re)built (tests). */
   builds = 0;
   private readonly frames: PixelGrid[];
-  private cell = 0;
+  private builtCell = 0;
+  /** The skin whose body / tiny / mini canvases this one shares (a crowd copy of it), or null. */
+  private readonly share: SkinSprites | null;
 
-  constructor(def: SkinDef, make: CanvasFactory, style: SpriteStyle = NEW_STYLE) {
+  /**
+   * `share`: a skin with the same body (e.g. the full skin of a crowd copy): its body, tiny-size
+   * and mini canvases are used as they are, not painted again.
+   */
+  constructor(def: SkinDef, make: CanvasFactory, style: SpriteStyle = NEW_STYLE, share: SkinSprites | null = null) {
     this.def = def;
     this.style = style;
     this.diam = classDiameter(def.cls);
@@ -320,22 +345,42 @@ export class SkinSprites {
     const nFrames = Math.max(1, this.frames.length);
     this.order = Uint8Array.from(frameOrder(nFrames, b.kind === 'pixels' && !!b.anim?.pingPong));
     this.fps = b.kind === 'pixels' && b.anim ? b.anim.fps : 0;
-    for (let i = 0; i < nFrames * WEAR_STAGES; i++) this.body.push(make());
-    for (let s = 0; s < WEAR_STAGES; s++) this.lodBody.push(make());
-    if (def.cls === 'splitter') for (let s = 0; s < WEAR_STAGES; s++) this.mini.push(make());
+    this.share = share !== null && share.def.cls === def.cls && share.body.length === nFrames * WEAR_STAGES ? share : null;
+    if (this.share) {
+      this.body = this.share.body;
+      this.lodBody = this.share.lodBody;
+      this.mini = this.share.mini;
+    } else {
+      this.body = [];
+      this.lodBody = [];
+      this.mini = [];
+      for (let i = 0; i < nFrames * WEAR_STAGES; i++) this.body.push(make());
+      for (let s = 0; s < WEAR_STAGES; s++) this.lodBody.push(make());
+      if (def.cls === 'splitter') for (let s = 0; s < WEAR_STAGES; s++) this.mini.push(make());
+    }
     this.glow = b.kind === 'pixels' && b.glow ? make() : null;
     for (let i = 0; i < (def.effects?.orbit?.sprites.length ?? 0); i++) this.orbit.push(make());
   }
 
-  /** Number of canvases this skin holds. */
+  /** Number of canvases this skin holds (shared ones not counted). */
   get canvasCount(): number {
-    return this.body.length + this.lodBody.length + this.mini.length + (this.glow ? 1 : 0) + this.orbit.length;
+    return (this.share ? 0 : this.body.length + this.lodBody.length + this.mini.length) + (this.glow ? 1 : 0) + this.orbit.length;
+  }
+
+  /** Cell size (device px) the sprites are rendered at (0: not yet). */
+  get cell(): number {
+    return this.builtCell;
+  }
+
+  /** True when the body canvases belong to another skin's sprites. */
+  get shared(): boolean {
+    return this.share !== null;
   }
 
   /** Re-renders every sprite for a new cell size (device px per cell); no-op when unchanged. */
   setCell(cell: number): void {
-    if (cell === this.cell) return;
-    this.cell = cell;
+    if (cell === this.builtCell) return;
+    this.builtCell = cell;
     this.builds++;
     const b = this.def.body;
     const exact = this.diam * cell;
@@ -344,6 +389,16 @@ export class SkinSprites {
     this.E = Math.max(D, this.fxDiam * cell);
     const hw = this.style.plainWear === 'new' && b.kind === 'pixels';
     this.lod = b.kind === 'pixels' && D < LOD_PX;
+    if (this.share) {
+      // Same body: the owner paints it (once per cell size).
+      this.share.setCell(cell);
+      this.bodyHalf = this.share.bodyHalf;
+      this.lodHalf = this.share.lodHalf;
+      this.miniHalf = this.share.miniHalf;
+      if (this.glow && b.kind === 'pixels' && b.glow) this.glowHalf = paintGlow(this.glow, D, b.glow.color, b.glow.radius, this.style.glow);
+      this.paintOrbit();
+      return;
+    }
     const lc = lodColors(b);
     for (let s = 0; s < WEAR_STAGES; s++) {
       this.lodHalf = paintPlain(this.lodBody[s]!, Math.max(lc.rim !== null ? 3 : 2, exact), lc.fill, lc.rim, s, hw);
@@ -353,7 +408,8 @@ export class SkinSprites {
       for (let s = 0; s < WEAR_STAGES; s++) this.bodyHalf = paintClassic(this.body[s]!, d, b, s);
     } else {
       for (let f = 0; f < this.frames.length; f++) {
-        for (let s = 0; s < WEAR_STAGES; s++) this.bodyHalf = paintPixels(this.body[f * WEAR_STAGES + s]!, this.frames[f]!, D, b, s, this.style.raster);
+        const base = downscaleGrid(this.frames[f]!, b.palette, D, this.style.raster.downscale);
+        for (let s = 0; s < WEAR_STAGES; s++) this.bodyHalf = paintPixels(this.body[f * WEAR_STAGES + s]!, base, D, b, s, this.style.raster);
       }
       if (this.glow && b.glow) this.glowHalf = paintGlow(this.glow, D, b.glow.color, b.glow.radius, this.style.glow);
     }
@@ -362,6 +418,10 @@ export class SkinSprites {
       const md = Math.max(ml.rim !== null ? 3 : 2, miniDiameter() * cell);
       for (let s = 0; s < WEAR_STAGES; s++) this.miniHalf = paintPlain(this.mini[s]!, md, ml.fill, ml.rim, s, hw);
     }
+    this.paintOrbit();
+  }
+
+  private paintOrbit(): void {
     const orb = this.def.effects?.orbit;
     if (orb) {
       const px = Math.max(this.style.fx === 'new' ? 4 : 2, Math.round(orb.size * this.E));

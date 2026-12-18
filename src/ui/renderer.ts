@@ -1,7 +1,8 @@
 import { BOMB_RING_S, HIT_FLASH_S } from '../config/balance';
 import type { Board } from '../game/board';
 import { cellColor } from '../game/cellColor';
-import { CLASS_COUNT, CLS_MIDAS, CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY } from '../game/economy';
+import { CLASS_COUNT, CLS_MIDAS, CLS_BOUNCY, CLS_BURNING, CLS_DRILL, CLS_EXPLOSIVE, CLS_HEAVY, CLS_MINI } from '../game/economy';
+import { lodColors, miniLook } from '../skins/body';
 import { ballLook, BALL_LOOKS, type BallLook } from './fx/ballLooks';
 import type { Game } from '../game/game';
 import type { Camera } from './camera';
@@ -126,6 +127,13 @@ const SHARDS = 12;
 const DUST_BUDGET = 24;
 const DUST_MAX_FILL = 0.6;
 
+/** Ball-break shard colours [fill, rim] of class id `cls`: the skin's main body colours (the mini: its Splitter skin's mini look), else the class look. */
+export function shardColors(cls: number, def: SkinDef | null): [string, string] {
+  const lk = BALL_LOOKS[cls] ?? BALL_LOOKS[0]!;
+  const col = def ? (cls === CLS_MINI ? miniLook(def.body) : lodColors(def.body)) : { fill: lk.fill, rim: lk.rim };
+  return [col.fill, col.rim ?? col.fill];
+}
+
 /**
  * Wear stage of a ball by HP left / max: 0 above 0.75, 1 from 0.5 to 0.75,
  * 2 above 0.25 to 0.5, 3 at 0.25 and below.
@@ -226,6 +234,10 @@ export class Renderer {
   private readonly classMaxHp = new Float64Array(CLASS_COUNT);
   private readonly classCount = new Uint16Array(CLASS_COUNT);
   private classPalBase = 0;
+  /** Ball-break shard colours per class id (fill, rim): the equipped skin's main body colours, else the class look. */
+  private readonly shardCols: string[] = BALL_LOOKS.flatMap((lk) => [lk.fill, lk.rim ?? lk.fill]);
+  /** 1 = the class wears a skin (its shards use shardCols, also for Heavy). */
+  private readonly skinnedShards = new Uint8Array(CLASS_COUNT);
   private emberAt = 0;
   // Phase 4 piece 1: special pixel overlays, their break effects, CRIT! pops.
   private readonly specials = new SpecialList();
@@ -285,7 +297,7 @@ export class Renderer {
     for (const c of EXTRA_COLORS) this.palette.push(c);
     // Per class: fill, rim (shards).
     this.classPalBase = this.palette.length;
-    for (const lk of BALL_LOOKS) this.palette.push(lk.fill, lk.rim ?? lk.fill);
+    for (const c of this.shardCols) this.palette.push(c);
     const sp = this.specialPal;
     sp.white = this.paletteBase + PC_WHITE;
     sp.gold = this.paletteBase + PC_GOLD_DEEP;
@@ -334,6 +346,18 @@ export class Renderer {
   /** Skins drawn per game class id (null = the Default look drawn here). Call when the equipped set changes. */
   setSkins(defs: readonly (SkinDef | null)[]): void {
     this.skins.setSkins(defs);
+    // Ball-break shards in the skin's main body colours (the mini: its Splitter skin's mini look).
+    for (let c = 0; c < CLASS_COUNT && c < BALL_LOOKS.length; c++) {
+      const d = defs[c] ?? null;
+      const col = shardColors(c, d);
+      this.skinnedShards[c] = d ? 1 : 0;
+      this.shardCols[2 * c] = col[0];
+      this.shardCols[2 * c + 1] = col[1];
+      if (this.classPalBase > 0 && this.palette.length >= this.classPalBase + 2 * c + 2) {
+        this.palette[this.classPalBase + 2 * c] = this.shardCols[2 * c]!;
+        this.palette[this.classPalBase + 2 * c + 1] = this.shardCols[2 * c + 1]!;
+      }
+    }
   }
 
   /** New canvas backing-store size (device px) and layout. Never touches game state. */
@@ -804,7 +828,7 @@ export class Renderer {
         st.ballBreaks++;
         if (x < v.minX - 1 || x > v.maxX + 1 || y < v.minY - 1 || y > v.maxY + 1) continue;
         const bc = bf.cls[k]!;
-        const heavy = bc === CLS_HEAVY;
+        const heavy = bc === CLS_HEAVY && this.skinnedShards[bc] === 0;
         const cp = this.classPalBase + 2 * (bc < CLASS_COUNT ? bc : 0);
         for (let j = 0; j < SHARDS; j++) {
           const a = r.next() * Math.PI * 2;

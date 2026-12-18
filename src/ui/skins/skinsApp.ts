@@ -9,7 +9,7 @@
 import './skins.css';
 import { SHARDS_PER_BOX, SKIN_CLASSES, type SkinClassKey } from '../../config/skins';
 import type { BallClassKey } from '../../config/balance';
-import type { Meta } from '../../game/meta';
+import { slotFacts, type Meta } from '../../game/meta';
 import type { SkinAccount } from '../../game/skinAccount';
 import type { SkinCounters } from '../../game/skinCounters';
 import { loadSkinAccount, serializeSkinAccount, type OldSlotStats, type SkinStore } from '../../game/skinSave';
@@ -56,8 +56,10 @@ export interface SkinsAppDeps {
     readonly settings: { readonly shake: boolean };
   };
   renderer: { setSkins(defs: readonly (SkinDef | null)[]): void; readonly skins: { readonly idOf: readonly string[]; readonly drawn: number } };
-  /** Skill points from a full-collection box (the current slot's). */
+  /** Skill points from a full-collection box (the slot in play, or in the menu with no slot loaded the last slot played). */
   addPoints(n: number): void;
+  /** A slot is loaded (false: the menu at start-up, where addPoints credits the last slot played). */
+  slotLoaded(): boolean;
   click(): void;
   play(name: SoundName, rate?: number): void;
   unmute(): void;
@@ -94,7 +96,7 @@ export class SkinsApp {
     const meta = d.meta;
     this.params = parseSkinParams(d.search);
     const examples = this.params.examples;
-    this.store = { load: () => meta.getSection('skins'), save: (o) => meta.setSection('skins', o) };
+    this.store = { load: () => meta.getSection('skins'), save: (o) => meta.setSection('skins', o), backup: (raw) => meta.setSection('skinsBackup', raw) };
     const slots: OldSlotStats[] = [];
     for (const raw of d.slotRaws) {
       const s = oldSlotStats(raw);
@@ -278,12 +280,19 @@ export class SkinsApp {
   openBox(): BoxResult | null {
     // Never waste a box while content is landing (no new skin can come out yet).
     if (!canOpenBox(this.account)) return null;
-    const r = this.account.openBox(this.d.game.tier);
+    const r = this.account.openBox(this.pointsTier());
     if (!r) return null;
     if (r.points > 0) this.d.addPoints(r.points);
     this.persist();
     this.toasts.poll(this.account.ach);
     return r;
+  }
+
+  /** Tier for full-collection points: the slot addPoints credits (in play, else the last slot played). */
+  private pointsTier(): number {
+    if (this.d.slotLoaded()) return this.d.game.tier;
+    const raw = this.d.slotRaws[this.d.meta.data.lastSlot - 1] ?? this.d.slotRaws[0] ?? null;
+    return slotFacts(raw)?.tier ?? this.d.game.tier;
   }
 
   equip(cls: SkinClassKey, id: string): void {
@@ -350,6 +359,10 @@ export class SkinsApp {
       },
       get lastToast(): string {
         return me().lastToast;
+      },
+      /** Equips an owned skin (tests: e.g. legendaries for every class). */
+      equip(cls: SkinClassKey, id: string): void {
+        me().equip(cls, id);
       },
       /** Steps the box animation by `dt` seconds (tests). */
       boxFrame(dt: number): void {

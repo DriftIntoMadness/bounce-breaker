@@ -152,4 +152,56 @@ describe('GameSkins crowd level of detail', () => {
     s.frame(v, new BounceTracker(many), maxHp, wear, 1, 2, 1 / 60, 20, all, 0, 0, 1000, 1000);
     expect(s.crowded).toBe(0);
   });
+
+  it('does not rebuild sprites while the cell keeps changing (zoom); rebuilds once it is stable', () => {
+    const s = skins();
+    s.setSkins(defsWith([[CLS_BASIC, leg], [CLS_HEAVY, { ...leg, id: 'heavy.test', cls: 'heavy' }]]));
+    const bt = new BounceTracker(N);
+    const v = view([CLS_BASIC, CLS_HEAVY]);
+    let t = 1;
+    s.frame(v, bt, maxHp, wear, 1, t, 1 / 60, 8, all, 0, 0, 1000, 1000);
+    const e = s.engine!;
+    const first = e.builds;
+    expect(first).toBe(e.sprites.length + 1);
+    // 60 frames of an easing zoom: the cell changes every frame.
+    for (let i = 1; i <= 60; i++) {
+      t += 1 / 60;
+      s.frame(v, bt, maxHp, wear, 1, t, 1 / 60, 8 + i, all, 0, 0, 1000, 1000);
+      s.drawTrails(ctx, 0, 0);
+      s.drawBodies(ctx, 0, 0);
+      s.drawEffects(ctx, 0, 0);
+    }
+    expect(e.builds - first).toBeLessThanOrEqual(2);
+    // Stable at 68: every skin (one per frame, crowd copies with their full skin) and the stamps catch up.
+    for (let i = 0; i < 20; i++) {
+      t += 1 / 60;
+      s.frame(v, bt, maxHp, wear, 1, t, 1 / 60, 68, all, 0, 0, 1000, 1000);
+    }
+    for (const sp of e.sprites) {
+      expect(sp.cell).toBe(68);
+      expect(sp.builds).toBeLessThanOrEqual(2);
+    }
+    expect(e.stamps.cell).toBe(68);
+    expect(e.stamps.builds).toBe(2);
+  });
+
+  it('crowd copies share the body canvases of their full skin; a new skin set drops old stamps', () => {
+    const f = fakeFactory();
+    const s = new GameSkins(80, 64, f.make);
+    s.setSkins(defsWith([[CLS_BASIC, leg]]));
+    const e = s.engine!;
+    expect(e.sprites.length).toBe(2);
+    const [full, lite] = e.sprites;
+    expect(lite!.shared).toBe(true);
+    expect(lite!.body).toBe(full!.body);
+    expect(lite!.lodBody).toBe(full!.lodBody);
+    s.frame(view([CLS_BASIC]), new BounceTracker(N), maxHp, wear, 1, 1, 1 / 60, 20, all, 0, 0, 1000, 1000);
+    expect(full!.builds).toBe(1);
+    expect(lite!.bodyHalf).toBe(full!.bodyHalf);
+    const legStamps = e.stamps.size;
+    expect(legStamps).toBeGreaterThan(0);
+    s.setSkins(defsWith([[CLS_BASIC, common]]));
+    s.setSkins(defsWith([[CLS_BASIC, leg]]));
+    expect(e.stamps.size).toBe(legStamps);
+  });
 });
